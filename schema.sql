@@ -1,0 +1,57 @@
+-- schema.sql — Portal de contenido DaybyDay (D1/SQLite)
+CREATE TABLE IF NOT EXISTS clients (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  slug TEXT NOT NULL UNIQUE,
+  email TEXT NOT NULL UNIQUE,
+  code_hash TEXT NOT NULL,
+  strategy TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'active',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS pieces (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  client_id INTEGER NOT NULL REFERENCES clients(id),
+  day TEXT NOT NULL,                              -- YYYY-MM-DD
+  title TEXT NOT NULL,
+  stage TEXT NOT NULL DEFAULT 'educar',           -- educar|entretener|conectar|convertir
+  why TEXT DEFAULT '',                            -- info mínima para mentalizarse
+  bullets TEXT DEFAULT '[]',                      -- JSON array de strings
+  script TEXT DEFAULT '',                         -- guión palabra por palabra
+  format TEXT DEFAULT 'reel',
+  status TEXT NOT NULL DEFAULT 'planned',         -- planned|grabado|editing|scheduled|published
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(client_id, day)
+);
+CREATE INDEX IF NOT EXISTS idx_pieces_client_day ON pieces(client_id, day);
+
+CREATE TABLE IF NOT EXISTS assets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  piece_id INTEGER NOT NULL REFERENCES pieces(id),
+  client_id INTEGER NOT NULL,
+  r2_key TEXT NOT NULL,
+  filename TEXT NOT NULL,
+  size INTEGER DEFAULT 0,
+  uploaded_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_assets_piece ON assets(piece_id);
+
+CREATE TABLE IF NOT EXISTS metrics (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  piece_id INTEGER NOT NULL REFERENCES pieces(id),
+  views INTEGER DEFAULT 0,
+  likes INTEGER DEFAULT 0,
+  comments INTEGER DEFAULT 0,
+  shares INTEGER DEFAULT 0,
+  reach INTEGER DEFAULT 0,
+  captured_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_metrics_piece ON metrics(piece_id);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token TEXT PRIMARY KEY,
+  subject TEXT NOT NULL,        -- client:<id> | admin
+  role TEXT NOT NULL,           -- client | admin
+  exp INTEGER NOT NULL          -- epoch seconds
+);

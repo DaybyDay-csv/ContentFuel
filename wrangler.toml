@@ -1,0 +1,25 @@
+name = "portal-contenido"
+main = "src/worker.js"
+compatibility_date = "2026-09-01"
+workers_dev = true
+
+# Dominio propio (crea el DNS automáticamente en la zona daybydayconsulting.com).
+# Si el nombre del producto se decide más adelante, basta cambiar aquí y re-desplegar.
+routes = [
+  { pattern = "contenido.daybydayconsulting.com", custom_domain = true }
+]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "portal-contenido"
+database_id = "85f83434-c6e3-4a8f-9929-bdd3a487ba86"
+
+# R2 se activa cuando la cuenta tenga R2 habilitado en el dashboard (una vez):
+# [[r2_buckets]]
+# binding = "DROPS"
+# bucket_name = "portal-drops"
+
+[vars]
+PUBLIC_BASE = "https://contenido.daybydayconsulting.com"
+PABLO_CONTACT = "mailto:hola@daybydayconsulting.com"
+# SECRET (SESSION_SECRET, ADMIN_CODE, N8N_KEY): se fijan con `wrangler secret put`

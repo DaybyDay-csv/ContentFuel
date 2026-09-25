@@ -1,0 +1,66 @@
+# portal-contenido — Portal del cliente (sistema de contenido DaybyDay)
+
+El software del servicio de contenido para marcas personales: el cliente entra,
+ve "Hoy te toca grabar X" con su etapa de funnel, bullets o guión palabra por
+palabra, suelta el vídeo grabado, ve sus estados y el rendimiento de lo publicado.
+
+**Producción:** https://contenido.daybydayconsulting.com · admin en `/admin`
+**Fallback workers.dev:** https://portal-contenido.bitter-smoke-89c0.workers.dev
+
+## Stack
+
+Cloudflare Workers (una sola app, sin dependencias) + D1 (SQLite) + R2 (drops,
+pendiente de activar en la cuenta). Auth: email + código de acceso (hash SHA-256 en
+D1) y magic links (`/app?token=…`, `/admin?token=…`). Sesiones en D1 (30 días).
+
+## Estructura
+
+- `src/worker.js` — API + routing + auth + upload a R2. Sin frameworks.
+- `src/brand.js` — tokens de marca + helpers compartidos.
+- `src/pages-client.js` — login + app del cliente (HOY / CALENDARIO / ANÁLISIS).
+- `src/pages-admin.js` — panel interno (clientes, plan, estados, métricas, drops).
+- `schema.sql` — tablas D1 (clients, pieces, assets, metrics, sessions).
+- `seed/demo.sql` — cliente demo "Laura Martín" (15 piezas con guiones + métricas).
+
+## Estados de una pieza
+
+`planned → grabado (al soltar el cliente) → editing → scheduled → published`
+(métricas guardadas marcan automáticamente `published`).
+
+## API
+
+Cliente (sesión): `POST /api/login` `{email, code}` · `GET /api/me` · `GET /api/today` ·
+`GET /api/plan` · `GET /api/assets` · `POST /api/upload` (FormData pieceId+file) ·
+`GET /api/analysis`.
+
+Admin (sesión): `POST /api/admin/login` `{code}` · `GET /api/admin/overview` ·
+`POST /api/admin/clients` `{name,email,code,strategy}` · `POST /api/admin/pieces`
+`{client_id, pieces:[{day,title,stage,why,bullets,script,format}]}` (upsert por día) ·
+`PATCH /api/admin/pieces/:id` `{status}` · `POST /api/admin/metrics` `{piece_id, views,
+likes, comments, shares, reach}`.
+
+Hook n8n (header `X-API-KEY: $N8N_KEY`): `GET /api/hooks/pending-drops` → últimos
+drops con cliente, pieza y `r2_key` (para mover a NAS/ClickUp en sprint 2).
+
+## Operar
+
+```bash
+wrangler deploy                                   # desplegar
+wrangler d1 execute portal-contenido --remote -y --file=schema.sql
+wrangler d1 execute portal-contenido --remote -y --file=seed/demo.sql
+printf '%s' "NUEVOCODIGO" | wrangler secret put ADMIN_CODE   # rotar código admin
+wrangler tail                                     # logs en vivo
+```
+
+Secrets en el Worker: `ADMIN_CODE` (panel interno), `N8N_KEY` (hook). Para el botón
+"Hablar con Pablo", cambia `[vars].PABLO_CONTACT` en `wrangler.toml`
+(p. ej. `https://wa.me/346…`) y re-despliega.
+
+## Pendientes
+
+- **R2:** activar una vez en dash.cloudflare.com (R2 → activate). Después, descomentar
+  el bloque `[[r2_buckets]]` en `wrangler.toml`, crear el bucket
+  (`wrangler r2 bucket create portal-drops`) y re-desplegar: el drop se enciende solo.
+- **Nombre del producto:** cambiar `routes[0].pattern` + `PUBLIC_BASE` y re-desplegar
+  (el DNS del custom domain se crea solo).
+- **Calendario del cliente** (sync Google Calendar) y análisis de competidores: fase 2.

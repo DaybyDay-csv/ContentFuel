@@ -1,0 +1,300 @@
+// worker.js — Portal de contenido DaybyDay (API + páginas, sin dependencias)
+// Endpoints cliente: /api/login /api/logout /api/me /api/today /api/plan /api/assets /api/upload /api/analysis
+// Endpoints admin:   /api/admin/login /api/admin/overview /api/admin/clients /api/admin/pieces
+//                    /api/admin/pieces/:id /api/admin/metrics /api/admin/drops
+// Hook n8n:          /api/hooks/pending-drops (header X-API-KEY = env.N8N_KEY)
+
+import { head } from "./brand.js";
+import { loginPage, appPage } from "./pages-client.js";
+import { adminLoginPage, adminPage } from "./pages-admin.js";
+
+const enc = new TextEncoder();
+const JSONH = { "content-type": "application/json; charset=utf-8" };
+const COOKIE = "psid";
+const MAX_UPLOAD = 250 * 1024 * 1024; // 250 MB
+
+const j = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: JSONH });
+const err = (msg, status = 400) => j({ error: msg }, status);
+
+async function sha256hex(s) {
+  const b = await crypto.subtle.digest("SHA-256", enc.encode(s));
+  return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+const randHex = (n = 32) => [...crypto.getRandomValues(new Uint8Array(n))].map((x) => x.toString(16).padStart(2, "0")).join("");
+function cookies(req) {
+  const raw = req.headers.get("cookie") || "";
+  return Object.fromEntries(raw.split(";").map((p) => p.trim().split("=")).filter((p) => p[0]));
+}
+function madridToday() {
+  return new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Madrid" }); // YYYY-MM-DD
+}
+
+async function createSession(db, subject, role) {
+  const token = randHex();
+  const exp = Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 30;
+  await db.prepare("INSERT INTO sessions (token, subject, role, exp) VALUES (?,?,?,?)").bind(token, subject, role, exp).run();
+  const res = new Response(null, { status: 302, headers: { location: role === "admin" ? "/admin" : "/app" } });
+  res.headers.append("set-cookie", `${COOKIE}=${token}; Path=/; HttpOnly; Secure; Max-Age=${60 * 60 * 24 * 30}; SameSite=Lax`);
+  return res;
+}
+
+async function session(db, req) {
+  const t = cookies(req)[COOKIE];
+  if (!t) return null;
+  const row = await db.prepare("SELECT subject, role FROM sessions WHERE token = ? AND exp > ?").bind(t, Math.floor(Date.now() / 1000)).first();
+  return row || null;
+}
+async function requireRole(db, req, role) {
+  const s = await session(db, req);
+  if (!s || s.role !== role) return null;
+  return s;
+}
+async function clientFromSession(db, req) {
+  const s = await requireRole(db, req, "client");
+  if (!s) return null;
+  const id = Number(s.subject.split(":")[1]);
+  return db.prepare("SELECT id, name, slug, email, strategy, status FROM clients WHERE id = ? AND status = 'active'").bind(id).first();
+}
+
+const pieceShape = (p) => p && ({
+  id: p.id, day: p.day, title: p.title, stage: p.stage, why: p.why,
+  bullets: JSON.parse(p.bullets || "[]"), script: p.script, format: p.format, status: p.status,
+});
+
+async function latestMetrics(db, pieceIds) {
+  if (!pieceIds.length) return {};
+  const ph = pieceIds.map(() => "?").join(",");
+  const { results } = await db.prepare(
+    `SELECT m.* FROM metrics m
+     JOIN (SELECT piece_id, MAX(id) AS mid FROM metrics WHERE piece_id IN (${ph}) GROUP BY piece_id) t
+     ON m.id = t.mid`
+  ).bind(...pieceIds).all();
+  const out = {};
+  for (const m of results) out[m.piece_id] = { views: m.views, likes: m.likes, comments: m.comments, shares: m.shares, reach: m.reach, captured_at: m.captured_at };
+  return out;
+}
+
+export default {
+  async fetch(req, env) {
+    try { return await handle(req, env); }
+    catch (e) { return err("Error interno: " + (e?.message || e), 500); }
+  },
+};
+
+async function handle(req, env) {
+  const { pathname } = new URL(req.url);
+  const db = env.DB;
+  const method = req.method;
+
+  // ---------- páginas ----------
+  if (method === "GET" && pathname === "/") {
+    const s = await session(db, req);
+    return new Response(null, { status: 302, headers: { location: s ? (s.role === "admin" ? "/admin" : "/app") : "/login" } });
+  }
+  if (method === "GET" && pathname === "/login") return new Response(loginPage(), { headers: { "content-type": "text/html; charset=utf-8" } });
+  if (method === "GET" && pathname === "/app") {
+    // Magic link: /app?token=<token de sesión> — valida, fija cookie y redirige limpio
+    const tk = new URL(req.url).searchParams.get("token");
+    if (tk) {
+      const row = await db.prepare("SELECT subject, role FROM sessions WHERE token = ? AND exp > ? AND role = 'client'")
+        .bind(tk, Math.floor(Date.now() / 1000)).first();
+      if (row) {
+        const res = new Response(null, { status: 302, headers: { location: "/app" } });
+        res.headers.append("set-cookie", `${COOKIE}=${tk}; Path=/; HttpOnly; Secure; Max-Age=${60 * 60 * 24 * 30}; SameSite=Lax`);
+        return res;
+      }
+    }
+    const s = await requireRole(db, req, "client");
+    if (!s) return new Response(null, { status: 302, headers: { location: "/login" } });
+    return new Response(appPage(), { headers: { "content-type": "text/html; charset=utf-8" } });
+  }
+  if (method === "GET" && pathname === "/admin") {
+    const tk = new URL(req.url).searchParams.get("token");
+    if (tk) {
+      const row = await db.prepare("SELECT subject, role FROM sessions WHERE token = ? AND exp > ? AND role = 'admin'")
+        .bind(tk, Math.floor(Date.now() / 1000)).first();
+      if (row) {
+        const res = new Response(null, { status: 302, headers: { location: "/admin" } });
+        res.headers.append("set-cookie", `${COOKIE}=${tk}; Path=/; HttpOnly; Secure; Max-Age=${60 * 60 * 24 * 30}; SameSite=Lax`);
+        return res;
+      }
+    }
+    const s = await requireRole(db, req, "admin");
+    return new Response(s ? adminPage() : adminLoginPage(), { headers: { "content-type": "text/html; charset=utf-8" } });
+  }
+  if (method === "GET" && pathname === "/api/health") return j({ ok: true, time: new Date().toISOString() });
+
+  // ---------- auth cliente ----------
+  if (method === "POST" && pathname === "/api/login") {
+    const { email, code } = await req.json().catch(() => ({}));
+    if (!email || !code) return err("Email y código obligatorios");
+    const c = await db.prepare("SELECT id FROM clients WHERE lower(email) = lower(?) AND status = 'active'").bind(String(email).trim()).first();
+    if (!c) return err("Credenciales incorrectas", 401);
+    const h = await sha256hex(String(code));
+    const ok = await db.prepare("SELECT id FROM clients WHERE id = ? AND code_hash = ?").bind(c.id, h).first();
+    if (!ok) return err("Credenciales incorrectas", 401);
+    return createSession(db, `client:${c.id}`, "client");
+  }
+  if (method === "POST" && pathname === "/api/logout") {
+    const t = cookies(req)[COOKIE];
+    if (t) await db.prepare("DELETE FROM sessions WHERE token = ?").bind(t).run();
+    const res = new Response(null, { status: 302, headers: { location: "/login" } });
+    res.headers.append("set-cookie", `${COOKIE}=; Path=/; Max-Age=0`);
+    return res;
+  }
+
+  // ---------- hook n8n (API key, sin sesión) ----------
+  if (method === "GET" && pathname === "/api/hooks/pending-drops") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const { results } = await db.prepare(
+      `SELECT a.id, a.piece_id, a.r2_key, a.filename, a.size, a.uploaded_at, c.name AS client_name, c.slug,
+              p.day, p.title, p.format
+       FROM assets a JOIN clients c ON c.id = a.client_id JOIN pieces p ON p.id = a.piece_id
+       ORDER BY a.id DESC LIMIT 50`
+    ).all();
+    return j({ drops: results });
+  }
+
+  // ---------- endpoints cliente ----------
+  if (pathname.startsWith("/api/")) {
+    const isAdmin = pathname.startsWith("/api/admin/");
+    const me = pathname !== "/api/login" && !isAdmin ? await clientFromSession(db, req) : null;
+    if (!me && pathname !== "/api/login" && !isAdmin) {
+      return err("Sesión no válida", 401);
+    }
+
+    if (method === "GET" && pathname === "/api/me") {
+      return j({
+        name: me.name, slug: me.slug, email: me.email, strategy: me.strategy,
+        contact: env.PABLO_CONTACT || "mailto:hola@daybydayconsulting.com",
+      });
+    }
+
+    if (method === "GET" && pathname === "/api/today") {
+      const today = madridToday();
+      const p = await db.prepare("SELECT * FROM pieces WHERE client_id = ? AND day = ?").bind(me.id, today).first();
+      if (p) return j({ piece: pieceShape(p) });
+      const nx = await db.prepare("SELECT * FROM pieces WHERE client_id = ? AND day >= ? AND status = 'planned' ORDER BY day LIMIT 1").bind(me.id, today).first();
+      return j({ piece: null, next: pieceShape(nx) });
+    }
+
+    if (method === "GET" && pathname === "/api/plan") {
+      const { results } = await db.prepare("SELECT * FROM pieces WHERE client_id = ? ORDER BY day").bind(me.id).all();
+      return j({ today: madridToday(), pieces: results.map(pieceShape) });
+    }
+
+    if (method === "GET" && pathname === "/api/assets") {
+      const { results } = await db.prepare(
+        `SELECT p.id, p.day, p.title, p.status, a.filename, a.size, a.uploaded_at
+         FROM pieces p LEFT JOIN assets a ON a.piece_id = p.id
+         WHERE p.client_id = ? ORDER BY p.day`
+      ).bind(me.id).all();
+      return j({ pieces: results });
+    }
+
+    if (method === "POST" && pathname === "/api/upload") {
+      if (!env.DROPS) return err("El almacenamiento de vídeos (R2) todavía no está activado en la cuenta — avísanos y lo encendemos", 503);
+      const form = await req.formData();
+      const file = form.get("file");
+      const pieceId = Number(form.get("pieceId"));
+      if (!file || typeof file === "string" || !pieceId) return err("Archivo y pieza obligatorios");
+      const p = await db.prepare("SELECT id, day, title, status FROM pieces WHERE id = ? AND client_id = ?").bind(pieceId, me.id).first();
+      if (!p) return err("Pieza no encontrada", 404);
+      const key = `${me.slug}/${p.day}/${(randHex(6))}-${file.name.replace(/[^\w.\-]/g, "_")}`;
+      await env.DROPS.put(key, file.stream(), { httpMetadata: { contentType: file.type || "application/octet-stream" } });
+      await db.prepare("INSERT INTO assets (piece_id, client_id, r2_key, filename, size) VALUES (?,?,?,?,?)")
+        .bind(pieceId, me.id, key, file.name, file.size).run();
+      await db.prepare("UPDATE pieces SET status = 'grabado', updated_at = datetime('now') WHERE id = ?").bind(pieceId).run();
+      return j({ ok: true, filename: file.name, size: file.size, status: "grabado" });
+    }
+
+    if (method === "GET" && pathname === "/api/analysis") {
+      const { results } = await db.prepare("SELECT * FROM pieces WHERE client_id = ? ORDER BY day").bind(me.id).all();
+      const ids = results.map((p) => p.id);
+      const metrics = await latestMetrics(db, ids);
+      return j({
+        today: madridToday(),
+        pieces: results.map((p) => ({ ...pieceShape(p), metrics: metrics[p.id] || null })),
+      });
+    }
+  }
+
+  // ---------- auth admin ----------
+  if (method === "POST" && pathname === "/api/admin/login") {
+    const { code } = await req.json().catch(() => ({}));
+    if (!code || String(code) !== String(env.ADMIN_CODE)) return err("Código incorrecto", 401);
+    return createSession(db, "admin", "admin");
+  }
+
+  if (pathname.startsWith("/api/admin/")) {
+    const s = await requireRole(db, req, "admin");
+    if (!s) return err("No autorizado", 401);
+
+    if (method === "GET" && pathname === "/api/admin/overview") {
+      const clients = await db.prepare(
+        `SELECT c.*, (SELECT COUNT(*) FROM pieces p WHERE p.client_id = c.id) AS pieces_total,
+                (SELECT COUNT(*) FROM pieces p WHERE p.client_id = c.id AND p.status = 'grabado') AS waiting_edit
+         FROM clients c ORDER BY c.id DESC`
+      ).all();
+      const drops = await db.prepare(
+        `SELECT a.*, c.name AS client_name, p.day, p.title FROM assets a
+         JOIN clients c ON c.id = a.client_id JOIN pieces p ON p.id = a.piece_id
+         ORDER BY a.id DESC LIMIT 25`
+      ).all();
+      return j({ clients: clients.results || clients, drops: drops.results || drops });
+    }
+
+    if (method === "POST" && pathname === "/api/admin/clients") {
+      const b = await req.json().catch(() => ({}));
+      if (!b.name || !b.email || !b.code) return err("name, email y code obligatorios");
+      const slug = String(b.slug || b.name).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+      const h = await sha256hex(String(b.code));
+      const r = await db.prepare("INSERT INTO clients (name, slug, email, code_hash, strategy) VALUES (?,?,?,?,?)")
+        .bind(b.name, slug, String(b.email).trim(), h, b.strategy || "").run();
+      return j({ ok: true, id: r.meta?.last_row_id, slug });
+    }
+
+    if (method === "POST" && pathname === "/api/admin/pieces") {
+      const b = await req.json().catch(() => ({}));
+      const list = Array.isArray(b) ? b : b.pieces;
+      const clientId = Array.isArray(b) ? null : Number(b.client_id);
+      if (!list?.length || !clientId) return err("client_id y pieces[] obligatorios");
+      let n = 0;
+      for (const p of list) {
+        if (!p.day || !p.title) return err(`Pieza sin day/title: ${JSON.stringify(p)}`);
+        await db.prepare(
+          `INSERT INTO pieces (client_id, day, title, stage, why, bullets, script, format)
+           VALUES (?,?,?,?,?,?,?,?)
+           ON CONFLICT(client_id, day) DO UPDATE SET title=excluded.title, stage=excluded.stage,
+             why=excluded.why, bullets=excluded.bullets, script=excluded.script, format=excluded.format,
+             updated_at=datetime('now')`
+        ).bind(clientId, p.day, p.title, p.stage || "educar", p.why || "", JSON.stringify(p.bullets || []), p.script || "", p.format || "reel").run();
+        n++;
+      }
+      return j({ ok: true, inserted: n });
+    }
+
+    const mPatch = pathname.match(/^\/api\/admin\/pieces\/(\d+)$/);
+    if (mPatch) {
+      const id = Number(mPatch[1]);
+      const b = await req.json().catch(() => ({}));
+      if (b.status) {
+        const valid = ["planned", "grabado", "editing", "scheduled", "published"];
+        if (!valid.includes(b.status)) return err("Estado no válido");
+        await db.prepare("UPDATE pieces SET status = ?, updated_at = datetime('now') WHERE id = ?").bind(b.status, id).run();
+      }
+      return j({ ok: true });
+    }
+
+    if (method === "POST" && pathname === "/api/admin/metrics") {
+      const b = await req.json().catch(() => ({}));
+      if (!b.piece_id) return err("piece_id obligatorio");
+      await db.prepare("INSERT INTO metrics (piece_id, views, likes, comments, shares, reach) VALUES (?,?,?,?,?,?)")
+        .bind(Number(b.piece_id), b.views || 0, b.likes || 0, b.comments || 0, b.shares || 0, b.reach || 0).run();
+      await db.prepare("UPDATE pieces SET status = 'published', updated_at = datetime('now') WHERE id = ? AND status IN ('planned','grabado','editing','scheduled')").bind(Number(b.piece_id)).run();
+      return j({ ok: true });
+    }
+  }
+
+  return err("No encontrado", 404);
+}

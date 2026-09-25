@@ -5,7 +5,7 @@
 // Hook n8n:          /api/hooks/pending-drops (header X-API-KEY = env.N8N_KEY)
 
 import { head } from "./brand.js";
-import { loginPage, appPage } from "./pages-client.js";
+import { loginPage, appPage, landingPage } from "./pages-client.js";
 import { adminLoginPage, adminPage } from "./pages-admin.js";
 
 const enc = new TextEncoder();
@@ -61,6 +61,10 @@ const pieceShape = (p) => p && ({
   bullets: JSON.parse(p.bullets || "[]"), script: p.script, format: p.format, status: p.status,
 });
 
+async function aviso(db, clientId, pieceId, texto) {
+  await db.prepare("INSERT INTO avisos (client_id, piece_id, texto) VALUES (?,?,?)").bind(clientId, pieceId, texto).run();
+}
+
 async function latestAssets(db, pieceIds) {
   if (!pieceIds.length) return {};
   const ph = pieceIds.map(() => "?").join(",");
@@ -101,8 +105,7 @@ async function handle(req, env) {
 
   // ---------- páginas ----------
   if (method === "GET" && pathname === "/") {
-    const s = await session(db, req);
-    return new Response(null, { status: 302, headers: { location: s ? (s.role === "admin" ? "/admin" : "/app") : "/login" } });
+    return new Response(landingPage(), { headers: { "content-type": "text/html; charset=utf-8" } });
   }
   if (method === "GET" && pathname === "/login") return new Response(loginPage(), { headers: { "content-type": "text/html; charset=utf-8" } });
   if (method === "GET" && pathname === "/app") {
@@ -157,6 +160,21 @@ async function handle(req, env) {
   }
 
   // ---------- hook n8n (API key, sin sesión) ----------
+  if (method === "GET" && pathname === "/api/hooks/avisos") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const { results } = await db.prepare(
+      `SELECT a.id, a.texto, a.created_at, c.name AS client_name, c.contacto
+       FROM avisos a JOIN clients c ON c.id = a.client_id WHERE a.status = 'pendiente' ORDER BY a.id LIMIT 50`
+    ).all();
+    return j({ avisos: results });
+  }
+  if (method === "POST" && pathname === "/api/hooks/avisos-marcar") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const b = await req.json().catch(() => ({}));
+    if (!Array.isArray(b.ids) || !b.ids.length) return err("ids[] obligatorio");
+    for (const i of b.ids) await db.prepare("UPDATE avisos SET status = 'enviado' WHERE id = ?").bind(Number(i)).run();
+    return j({ ok: true, marcados: b.ids.length });
+  }
   if (method === "GET" && pathname === "/api/hooks/pending-drops") {
     if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
     const { results } = await db.prepare(
@@ -202,11 +220,54 @@ async function handle(req, env) {
 
     if (method === "GET" && pathname === "/api/assets") {
       const { results } = await db.prepare(
-        `SELECT p.id, p.day, p.title, p.status, a.filename, a.size, a.uploaded_at
+        `SELECT p.id, p.day, p.title, p.status, p.format, p.stage, a.filename, a.size, a.uploaded_at
          FROM pieces p LEFT JOIN assets a ON a.piece_id = p.id
          WHERE p.client_id = ? ORDER BY p.day`
       ).bind(me.id).all();
-      return j({ pieces: results });
+      const conArchivo = results.filter((r) => r.filename).map((r) => r.id);
+      const metrics = await latestMetrics(db, conArchivo);
+      const { results: fb } = await db.prepare(
+        `SELECT f.piece_id, f.vote FROM feedback f JOIN pieces p ON p.id = f.piece_id WHERE p.client_id = ?`
+      ).bind(me.id).all();
+      const votes = {};
+      for (const f of fb) votes[f.piece_id] = f.vote;
+      return j({ pieces: results.map((r) => ({ ...r, metrics: metrics[r.id] || null, vote: votes[r.id] || null })) });
+    }
+
+    const mAsset = pathname.match(/^\/api\/asset\/(\d+)$/);
+    if (method === "GET" && mAsset) {
+      const row = await db.prepare(
+        `SELECT r2_key, filename FROM assets WHERE piece_id = ? AND client_id = ? ORDER BY id DESC LIMIT 1`
+      ).bind(Number(mAsset[1]), me.id).first();
+      if (!row || !env.DROPS) return err("Vídeo no encontrado", 404);
+      const obj = await env.DROPS.get(row.r2_key);
+      if (!obj) return err("Vídeo no encontrado", 404);
+      return new Response(obj.body, {
+        headers: {
+          "content-type": obj.httpMetadata?.contentType || "application/octet-stream",
+          "content-disposition": `attachment; filename="${row.filename.replace(/[^\w.\-]/g, "_")}"`,
+        },
+      });
+    }
+
+    if (method === "POST" && pathname === "/api/feedback") {
+      const b = await req.json().catch(() => ({}));
+      if (!b.piece_id || !["mas", "menos"].includes(b.vote)) return err("piece_id y vote (mas|menos) obligatorios");
+      const p = await db.prepare("SELECT id FROM pieces WHERE id = ? AND client_id = ?").bind(Number(b.piece_id), me.id).first();
+      if (!p) return err("Pieza no encontrada", 404);
+      await db.prepare(
+        `INSERT INTO feedback (piece_id, client_id, vote) VALUES (?,?,?)
+         ON CONFLICT(piece_id, client_id) DO UPDATE SET vote = excluded.vote, created_at = datetime('now')`
+      ).bind(Number(b.piece_id), me.id, b.vote).run();
+      return j({ ok: true, vote: b.vote });
+    }
+
+    if (method === "POST" && pathname === "/api/requests") {
+      const b = await req.json().catch(() => ({}));
+      if (!["gancho", "pieza"].includes(b.tipo)) return err("tipo no válido");
+      await db.prepare("INSERT INTO requests (client_id, tipo, nota, para) VALUES (?,?,?,?)")
+        .bind(me.id, b.tipo, String(b.nota || "").slice(0, 2000), String(b.para || "").slice(0, 10)).run();
+      return j({ ok: true });
     }
 
     if (method === "POST" && pathname === "/api/upload") {
@@ -223,6 +284,7 @@ async function handle(req, env) {
       await db.prepare("INSERT INTO assets (piece_id, client_id, r2_key, filename, size) VALUES (?,?,?,?,?)")
         .bind(pieceId, me.id, key, file.name, file.size).run();
       await db.prepare("UPDATE pieces SET status = 'grabado', updated_at = datetime('now') WHERE id = ?").bind(pieceId).run();
+      await aviso(db, me.id, pieceId, "Tu vídeo «" + p.title + "» llegó bien — ya está con el equipo de edición.");
       return j({ ok: true, filename: file.name, size: file.size, status: "grabado" });
     }
 
@@ -230,9 +292,12 @@ async function handle(req, env) {
       const { results } = await db.prepare("SELECT * FROM pieces WHERE client_id = ? ORDER BY day").bind(me.id).all();
       const ids = results.map((p) => p.id);
       const metrics = await latestMetrics(db, ids);
+      const { results: fb } = await db.prepare("SELECT piece_id, vote FROM feedback WHERE client_id = ?").bind(me.id).all();
+      const votes = {};
+      for (const f of fb) votes[f.piece_id] = f.vote;
       return j({
         today: madridToday(),
-        pieces: results.map((p) => ({ ...pieceShape(p), metrics: metrics[p.id] || null })),
+        pieces: results.map((p) => ({ ...pieceShape(p), metrics: metrics[p.id] || null, vote: votes[p.id] || null })),
       });
     }
   }
@@ -283,10 +348,18 @@ async function handle(req, env) {
       for (const p of pub) { totales.vistas += metrics[p.id].views; totales.alcance += metrics[p.id].reach; totales.likes += metrics[p.id].likes; totales.compartidos += metrics[p.id].shares; }
       const top = [...pub].sort((a, b) => metrics[b.id].views - metrics[a.id].views).slice(0, 3)
         .map((p) => ({ id: p.id, day: p.day, title: p.title, views: metrics[p.id].views, likes: metrics[p.id].likes }));
+      const reqs = await db.prepare("SELECT * FROM requests WHERE client_id = ? ORDER BY id DESC LIMIT 25").bind(c.id).all();
+      const avPend = await db.prepare("SELECT * FROM avisos WHERE client_id = ? AND status = 'pendiente' ORDER BY id DESC LIMIT 25").bind(c.id).all();
+      const fbk = await db.prepare(
+        `SELECT f.piece_id, f.vote FROM feedback f JOIN pieces p ON p.id = f.piece_id WHERE p.client_id = ?`
+      ).bind(c.id).all();
       return j({
         client: c,
         pieces: pieces.map((p) => ({ ...pieceShape(p), metrics: metrics[p.id] || null })),
         totales, top,
+        requests: reqs.results || reqs,
+        avisos: avPend.results || avPend,
+        feedback: fbk.results || fbk,
       });
     }
     if (mC && method === "PATCH") {
@@ -342,6 +415,15 @@ async function handle(req, env) {
           return err("No se pudo guardar (¿día duplicado para este cliente?): " + (e?.message || e), 409);
         }
       }
+      if (b.status) {
+        const p = await db.prepare("SELECT client_id, title FROM pieces WHERE id = ?").bind(id).first();
+        const textos = {
+          editing: "Tu pieza «T» ya está en edición.",
+          scheduled: "Tu pieza «T» está programada — sale en la fecha acordada.",
+          published: "¡Tu pieza «T» está publicada! El rendimiento se refleja en Análisis.",
+        };
+        if (p && textos[b.status]) await aviso(db, p.client_id, id, textos[b.status].split("«T»").join("«" + p.title + "»"));
+      }
       return j({ ok: true });
     }
 
@@ -350,7 +432,24 @@ async function handle(req, env) {
       if (!b.piece_id) return err("piece_id obligatorio");
       await db.prepare("INSERT INTO metrics (piece_id, views, likes, comments, shares, reach) VALUES (?,?,?,?,?,?)")
         .bind(Number(b.piece_id), b.views || 0, b.likes || 0, b.comments || 0, b.shares || 0, b.reach || 0).run();
+      const p = await db.prepare("SELECT client_id, title FROM pieces WHERE id = ?").bind(Number(b.piece_id)).first();
       await db.prepare("UPDATE pieces SET status = 'published', updated_at = datetime('now') WHERE id = ? AND status IN ('planned','grabado','editing','scheduled')").bind(Number(b.piece_id)).run();
+      if (p) await aviso(db, p.client_id, Number(b.piece_id), "¡Tu pieza «" + p.title + "» está publicada! El rendimiento se refleja en Análisis.");
+      return j({ ok: true });
+    }
+
+    const mReq = pathname.match(/^\/api\/admin\/requests\/(\d+)$/);
+    if (mReq && method === "PATCH") {
+      const b = await req.json().catch(() => ({}));
+      if (!["nuevo", "hecho"].includes(b.status)) return err("Estado no válido");
+      await db.prepare("UPDATE requests SET status = ? WHERE id = ?").bind(b.status, Number(mReq[1])).run();
+      return j({ ok: true });
+    }
+    const mAv = pathname.match(/^\/api\/admin\/avisos\/(\d+)$/);
+    if (mAv && method === "PATCH") {
+      const b = await req.json().catch(() => ({}));
+      if (!["pendiente", "enviado"].includes(b.status)) return err("Estado no válido");
+      await db.prepare("UPDATE avisos SET status = ? WHERE id = ?").bind(b.status, Number(mAv[1])).run();
       return j({ ok: true });
     }
   }

@@ -114,6 +114,7 @@ export function adminPage() {
     const STAGE = ${JSON.stringify(STAGE_LABELS)};
     const STATUS = ${JSON.stringify(STATUS_LABELS)};
     const TIERS = { plan: 'PLAN', produccion: 'PRODUCCIÓN', full: 'FULL' };
+    const FORMATOS = { reel: 'REEL', story: 'STORY', short: 'SHORT', tiktok: 'TIKTOK', linkedin: 'LINKEDIN', carrusel: 'CARRUSEL' };
     const FICHA = ${JSON.stringify(FICHA)};
     const fmtK = (n) => n >= 1000 ? (n/1000).toFixed(1).replace('.', ',') + 'k' : String(n ?? 0);
     const mb = (b) => b ? (b / 1048576).toFixed(1) + ' MB' : '—';
@@ -213,6 +214,7 @@ export function adminPage() {
     function filaTabla(p) {
       const id = esc(String(p.id));
       const sel = (map, actual) => Object.entries(map).map(([k, v]) => '<option value="' + k + '"' + (actual === k ? ' selected' : '') + '>' + v + '</option>').join('');
+      const v = S.fbMap[p.id];
       return '<tr data-row="' + id + '">' +
         '<td class="c-dia"><input data-id="' + id + '" data-f="day" type="date" value="' + esc(p.day) + '"></td>' +
         '<td class="c-tit"><input data-id="' + id + '" data-f="title" value="' + esc(p.title) + '"></td>' +
@@ -220,9 +222,10 @@ export function adminPage() {
         '<td class="c-why"><textarea data-id="' + id + '" data-f="why" rows="2">' + esc(p.why) + '</textarea></td>' +
         '<td class="c-bul"><textarea data-id="' + id + '" data-f="bullets" rows="2">' + esc((p.bullets || []).join('\\n')) + '</textarea></td>' +
         '<td class="c-guion"><textarea data-id="' + id + '" data-f="script" rows="3">' + esc(p.script) + '</textarea></td>' +
-        '<td class="c-fmt"><input data-id="' + id + '" data-f="format" value="' + esc(p.format) + '"></td>' +
+        '<td class="c-fmt"><select data-id="' + id + '" data-f="format">' + Object.entries(FORMATOS).map(([k, v]) => '<option value="' + k + '"' + (p.format === k ? ' selected' : '') + '>' + v + '</option>').join('') + '</select></td>' +
         '<td><select class="mini" data-st="' + id + '">' + sel(STATUS, p.status) + '</select></td>' +
-        '<td class="rend">' + (p.metrics ? fmtK(p.metrics.views) + ' vistas<br>' + fmtK(p.metrics.likes) + ' likes · ' + fmtK(p.metrics.reach) + ' alc.' : '—') + '</td></tr>';
+        '<td class="rend">' + (p.metrics ? fmtK(p.metrics.views) + ' vistas<br>' + fmtK(p.metrics.likes) + ' likes · ' + fmtK(p.metrics.reach) + ' alc.' : '—') +
+        (v ? '<br><span style="color:var(--gris-suave);">▲' + v.mas + ' ▼' + v.menos + '</span>' : '') + '</td></tr>';
     }
     function siguienteDia() {
       let max = '';
@@ -233,6 +236,8 @@ export function adminPage() {
     }
     function renderCliente() {
       const c = S.D.client;
+      S.fbMap = {};
+      (S.D.feedback || []).forEach((f) => { S.fbMap[f.piece_id] = S.fbMap[f.piece_id] || { mas: 0, menos: 0 }; S.fbMap[f.piece_id][f.vote]++; });
       const filas = S.newRows.map((r) => filaTabla(r)).join('') + S.D.pieces.map((p) => filaTabla(p)).join('');
       const contenido = S.D.pieces.length || S.newRows.length
         ? '<div class="accionesplan">' +
@@ -259,7 +264,24 @@ export function adminPage() {
           '<div class="t"><div class="n">' + fmtK(S.D.totales.compartidos) + '</div><div class="k">compartidos</div></div></div>' +
           '<div class="top3"><b style="font-family:&quot;IBM Plex Mono&quot;,monospace;font-size:10px;letter-spacing:.14em;color:var(--gris);">TOP 3</b><br>' +
           (S.D.top.length ? S.D.top.map((p, i) => '<span class="i">' + (i + 1) + 'º</span>' + esc(p.day) + ' — ' + esc(p.title) + ' <span style="color:var(--gris);">(' + fmtK(p.views) + ' vistas)</span>').join('<br>') : '<span style="color:var(--gris);">Sin publicaciones con datos aún.</span>') + '</div></section>' +
-        '<section><h2>Plan mensual · redacción en tabla</h2>' + contenido + '</section>';
+        '<section><h2>Plan mensual · redacción en tabla</h2>' + contenido + '</section>' +
+        '<section><h2>Peticiones del cliente</h2>' +
+          (S.D.requests && S.D.requests.length
+            ? '<table><tr><th>Fecha</th><th>Tipo</th><th>Petición</th><th>Para</th><th>Estado</th></tr>' +
+              S.D.requests.map((r) => '<tr><td>' + esc(r.created_at.slice(0, 10)) + '</td><td class="rend">' + (r.tipo === 'gancho' ? 'GANCHO' : 'PIEZA') + '</td><td>' + esc(r.nota) + '</td><td>' + esc(r.para || '—') + '</td>' +
+              '<td><select class="mini" data-req="' + r.id + '">' + (r.status === 'hecho' ? '<option value="nuevo">nuevo</option><option value="hecho" selected>hecho</option>' : '<option value="nuevo" selected>nuevo</option><option value="hecho">hecho</option>') + '</select></td></tr>').join('') + '</table>'
+            : '<p style="color:var(--gris);">Sin peticiones. Las pide desde su portal (MIS VÍDEOS → "Necesito una pieza" o "Reutilizar gancho" en Análisis).</p>') + '</section>' +
+        '<section><h2>Avisos pendientes (email/WhatsApp)</h2>' +
+          (S.D.avisos && S.D.avisos.length
+            ? '<table><tr><th>Fecha</th><th>Aviso</th><th></th></tr>' +
+              S.D.avisos.map((a) => {
+                const esWa = (c.contacto || '').indexOf('https://wa.me') === 0;
+                const link = esWa ? c.contacto + '?text=' + encodeURIComponent(a.texto) : '#';
+                return '<tr><td>' + esc(a.created_at.slice(0, 10)) + '</td><td>' + esc(a.texto) + '</td>' +
+                '<td style="white-space:nowrap;">' + (esWa ? '<a class="btn sec mini" style="text-decoration:none;" target="_blank" rel="noopener" href="' + esc(link) + '">WhatsApp</a> ' : '') +
+                '<button class="btn mini" data-av="' + a.id + '">Enviado ✓</button></td></tr>';
+              }).join('') + '</table>'
+            : '<p style="color:var(--gris);">Sin avisos pendientes.</p>') + '</section>';
       $('#btnvolver').onclick = volverPanel;
       const crecerTodo = () => document.querySelectorAll('textarea.f, .tabla-c textarea').forEach((t) => {
         t.style.height = 'auto'; t.style.height = (t.scrollHeight + 2) + 'px';
@@ -293,6 +315,18 @@ export function adminPage() {
       };
       const desc = $('#descartar'); if (desc) desc.onclick = () => abrirFicha(S.cid);
       const guardar = $('#guardar'); if (guardar) guardar.onclick = guardarPlan;
+      document.querySelectorAll('[data-req]').forEach((sel) => sel.onchange = async () => {
+        try {
+          await api('/api/admin/requests/' + sel.dataset.req, {method:'PATCH', headers:{'content-type':'application/json'}, body: JSON.stringify({status: sel.value})});
+          fb('#f_fb', 'Petición marcada como ' + sel.value, true);
+        } catch (e) { fb('#f_fb', e.message, false); }
+      });
+      document.querySelectorAll('[data-av]').forEach((b) => b.onclick = async () => {
+        try {
+          await api('/api/admin/avisos/' + b.dataset.av, {method:'PATCH', headers:{'content-type':'application/json'}, body: JSON.stringify({status: 'enviado'})});
+          b.closest('tr').style.opacity = '.35'; b.disabled = true;
+        } catch (e) { fb('#f_fb', e.message, false); }
+      });
     }
     function refrescarBtns() {
       const hay = Object.keys(S.dirty).length + S.newRows.length;

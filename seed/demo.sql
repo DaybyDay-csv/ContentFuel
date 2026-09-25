@@ -119,3 +119,11 @@ INSERT INTO pieces (id, client_id, day, title, stage, why, bullets, script, form
  '["La escena de origen: el espejo, hace unos años","El momento del cambio: no fue una foto, fue una tarde en el parque","Aprender sola: lo que falló y lo que funcionó","Por qué entrenas delante de tus hijos ahora","A quién sirves hoy: a la que está en esa misma tarde de parque","CTA: cuéntame tu escena del parque"]',
  'Hoy quiero contarte cómo empezó todo, porque a veces el origen se pierde entre reels. Hace unos años yo pasaba del espejo. Delante, de lado, siempre. No es un detalle gracioso, es lo que había. Y el cambio no llegó con una báscula ni con una foto antes-después, que ya he hecho esas dietas. Llegó una tarde en el parque, cuando mi hija mayor me pidió que corriéramos a por el balón, y yo me quedé a medias. Sin aliento a los treinta metros. Esa noche decidí que no quería ese futuro, pero sin irme a matar al gimnasio, porque ya sabía cómo acababa eso. Aprendí sola, fallé mucho, y descubrí que 20 minutos bien puestos valen más que todo lo demás. Ahora entrenamos mi hija y yo en el salón, ella con su colchoneta, y ese rato es mi favorito del día. Hoy trabajo para la que está en su tarde de parque. Si es tu caso, cuéntamela, tu escena del parque. Yo te aseguro que hay salida, porque la encontré.',
  'reel', 'planned');
+
+-- Feedback demo (alimenta el futuro Optimization engine)
+INSERT INTO feedback (piece_id, client_id, vote) VALUES (3, 1, 'mas');
+INSERT INTO feedback (piece_id, client_id, vote) VALUES (1, 1, 'mas');
+INSERT INTO feedback (piece_id, client_id, vote) VALUES (2, 1, 'menos');
+
+-- Petición ad-hoc demo
+INSERT INTO requests (client_id, tipo, nota, para) VALUES (1, 'pieza', 'Necesito una pieza anunciando el reto de enero para las que se acaban de apuntar', '2026-10-02');

@@ -63,3 +63,33 @@ CREATE TABLE IF NOT EXISTS sessions (
   role TEXT NOT NULL,           -- client | admin
   exp INTEGER NOT NULL          -- epoch seconds
 );
+
+CREATE TABLE IF NOT EXISTS feedback (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  piece_id INTEGER NOT NULL REFERENCES pieces(id),
+  client_id INTEGER NOT NULL,
+  vote TEXT NOT NULL,           -- mas | menos
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(piece_id, client_id)
+);
+
+CREATE TABLE IF NOT EXISTS requests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  client_id INTEGER NOT NULL REFERENCES clients(id),
+  tipo TEXT NOT NULL,           -- gancho | pieza
+  nota TEXT DEFAULT '',
+  para TEXT DEFAULT '',         -- fecha objetivo (YYYY-MM-DD) o ''
+  status TEXT NOT NULL DEFAULT 'nuevo',  -- nuevo | hecho
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_requests_client ON requests(client_id, status);
+
+CREATE TABLE IF NOT EXISTS avisos (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  client_id INTEGER NOT NULL,
+  piece_id INTEGER,
+  texto TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pendiente',  -- pendiente | enviado
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_avisos_status ON avisos(status);

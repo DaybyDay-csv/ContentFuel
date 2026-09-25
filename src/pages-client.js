@@ -97,6 +97,35 @@ const APP_CSS = `
   .fcard button.go{padding:12px 18px;border:none;border-radius:8px;background:var(--tinta);color:var(--crema);font-family:'IBM Plex Mono',monospace;font-size:10px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;}
   .fcard button.go.lock{background:transparent;color:var(--tinta);border:1.5px solid var(--tinta);}
   .introf{font-size:17px;color:var(--gris);max-width:640px;line-height:1.55;}
+  /* ---- comparador de tiers ---- */
+  .tiers3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:26px 0 4px;}
+  .t3{border:1.5px solid var(--linea);border-radius:10px;background:#fff;padding:14px 16px;}
+  .t3.on{border-color:var(--tinta);border-width:2px;}
+  .t3 .nm{font-family:'IBM Plex Mono',monospace;font-size:9.5px;font-weight:600;letter-spacing:.16em;color:var(--gris);text-transform:uppercase;}
+  .t3 .pr{font-size:24px;font-weight:500;margin-top:4px;}
+  .t3 .pr small{font-size:12px;color:var(--gris);font-weight:400;}
+  .t3 .d{font-size:12.5px;color:var(--gris);margin-top:4px;line-height:1.4;}
+  .hint{font-family:'IBM Plex Mono',monospace;font-size:10.5px;color:var(--gris);letter-spacing:.04em;}
+  /* ---- galería ---- */
+  .gal{display:flex;flex-direction:column;gap:12px;margin-top:24px;}
+  .vrow{border:1.5px solid var(--linea);border-radius:12px;background:#fff;padding:18px 22px;display:flex;gap:18px;align-items:center;justify-content:space-between;flex-wrap:wrap;}
+  .vrow .meta{font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--gris);margin-top:6px;letter-spacing:.06em;text-transform:uppercase;}
+  .vacc{display:flex;gap:10px;}
+  .vacc a.go,.vacc button.go{padding:11px 16px;border-radius:8px;font-family:'IBM Plex Mono',monospace;font-size:10px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;text-decoration:none;}
+  .vacc a.go{background:var(--tinta);color:var(--crema);}
+  .vacc button.go{background:transparent;color:var(--tinta);border:1.5px solid var(--tinta);cursor:pointer;}
+  .fbx{margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;}
+  .fbb{background:none;border:1px solid var(--linea);border-radius:999px;padding:9px 13px;font-family:'IBM Plex Mono',monospace;font-size:10px;font-weight:600;letter-spacing:.08em;color:var(--gris);cursor:pointer;}
+  .fbb.on{background:var(--tinta);color:var(--crema);border-color:var(--tinta);}
+  /* ---- feedback + deltas ---- */
+  .pacc{margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;}
+  .pbtn{background:none;border:1px solid var(--linea);border-radius:999px;padding:8px 12px;font-family:'IBM Plex Mono',monospace;font-size:9.5px;font-weight:600;letter-spacing:.08em;color:var(--gris);cursor:pointer;}
+  .podio .p.p1 .pbtn{color:var(--gris-suave);border-color:#4A4854;}
+  .pbtn.on{background:var(--tinta);color:var(--crema);border-color:var(--tinta);}
+  .podio .p.p1 .pbtn.on{background:var(--crema);color:var(--tinta);border-color:var(--crema);}
+  .delta{font-family:'IBM Plex Mono',monospace;font-size:10.5px;font-weight:600;letter-spacing:.06em;padding:7px 13px;border-radius:999px;}
+  .delta.up{background:#EDF2EC;color:#2E6B4F;border:1px solid #C9D8CD;}
+  .delta.down{background:#F6EFEA;color:var(--rojo);border:1px solid #E5CFC9;}
   /* ---- modal tier ---- */
   .overlay{position:fixed;inset:0;background:rgba(20,19,26,.55);display:none;align-items:center;justify-content:center;z-index:20;padding:20px;}
   .overlay.on{display:flex;}
@@ -138,12 +167,15 @@ const TIER_ANYADE = {
   produccion: ["Drop de vídeos + edición profesional", "Publicación automática en tus redes", "Sync con tu calendario (fase 2)"],
   full: ["Informe mensual narrado + sesión de feedback", "Optimization engine: multiplica lo que funciona", "Vigilancia de competidores de tu nicho", "Email flows y anuncios con tu material"],
 };
+const PRICES = { plan: 690, produccion: 1690, full: 2990 };
+const GARANTIA = "Garantía de 30 días: si el motor no está rodando —plan entregado y primeros vídeos publicados— te devuelvo la parte proporcional del primer mes.";
+const FMT = { reel: "REEL", story: "STORY", short: "SHORT", tiktok: "TIKTOK", linkedin: "LINKEDIN", carrusel: "CARRUSEL" };
 const FEATURES = [
   { id: "hoy", nombre: "Tu pieza de hoy", desc: "Qué tocar grabar hoy: etapa del funnel, para quién es, bullets a tu manera o guión palabra por palabra.", tier: "plan", accion: "Abrir", vista: "hoy" },
   { id: "calendario", nombre: "Calendario del plan", desc: "El mes completo de un vistazo: qué toca cada día y en qué estado está.", tier: "plan", accion: "Abrir", vista: "calendario" },
   { id: "analisis", nombre: "Análisis y rendimiento", desc: "Top 3 por período y totales de vistas y alcance de tus publicaciones.", tier: "plan", accion: "Abrir", vista: "analisis" },
   { id: "drop", nombre: "Drop de vídeos", desc: "Suelta lo grabado y pasa a edición sin salir del portal. Tú solo grabas.", tier: "produccion", accion: "Abrir", vista: "hoy" },
-  { id: "publicacion", nombre: "Publicación automática", desc: "Programamos y publicamos cada pieza en tus redes según tu estrategia.", tier: "produccion", accion: "Abrir", vista: "calendario" },
+  { id: "publicacion", nombre: "Publicación automática", desc: "Programamos y publicamos cada pieza en tus redes — Reels, TikTok, Shorts y LinkedIn — según tu estrategia.", tier: "produccion", accion: "Abrir", vista: "calendario" },
   { id: "gcal", nombre: "Sync con tu calendario", desc: "Tu pieza del día, también en tu Google Calendar. Despierta, mira y graba.", tier: "produccion", accion: "Conectar", fase: "Fase 2" },
   { id: "informe", nombre: "Informe mensual + sesión", desc: "Top 3 del mes narrado por tu equipo y sesión de feedback en llamada.", tier: "full", accion: "Analizar", fase: "Fase 2" },
   { id: "optimization", nombre: "Optimization engine", desc: "Detecta el patrón que mejor te funciona y multiplica el plan siguiente.", tier: "full", accion: "Analizar", fase: "Fase 2" },
@@ -182,6 +214,7 @@ export function appPage() {
     <div class="brand">${LOGO_SVG}<span>Tu contenido</span></div>
     <nav>
       <button data-tab="hoy" class="on">HOY</button>
+      <button data-tab="videos">MIS VÍDEOS</button>
       <button data-tab="calendario">CALENDARIO</button>
       <button data-tab="analisis">ANÁLISIS</button>
       <button data-tab="funcionalidades">FUNCIONALIDADES</button>
@@ -201,7 +234,8 @@ export function appPage() {
   </main>
   <nav class="bottombar">
     <button data-tab="hoy" class="on">HOY</button>
-    <button data-tab="calendario">CALENDARIO</button>
+    <button data-tab="videos">VÍDEOS</button>
+    <button data-tab="calendario">PLAN</button>
     <button data-tab="analisis">ANÁLISIS</button>
     <button data-tab="funcionalidades">MÁS</button>
   </nav>
@@ -218,6 +252,9 @@ export function appPage() {
     const TIER_ORDER = ${JSON.stringify(TIER_ORDER)};
     const TIER_LABEL = ${JSON.stringify(TIER_LABEL)};
     const TIER_ANYADE = ${JSON.stringify(TIER_ANYADE)};
+    const PRICES = ${JSON.stringify(PRICES)};
+    const GARANTIA = ${JSON.stringify(GARANTIA)};
+    const FMT = ${JSON.stringify(FMT)};
     const DOT = {educar:'#8B8894', entretener:'#B3362B', conectar:'#14131A', convertir:'#B07D2B'};
     const MESES_C = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
     const fmtFecha = (day) => {
@@ -226,7 +263,7 @@ export function appPage() {
       const hoyAnio = new Date().toLocaleDateString('es-ES', { timeZone: 'Europe/Madrid' }).split('/')[2];
       return (y !== hoyAnio ? Number(d) + ' ' + MESES_C[Number(m) - 1] + ' ' + y : Number(d) + ' ' + MESES_C[Number(m) - 1]);
     };
-    const S = { me:null, today:null, next:null, plan:[], analysis:[], tab:'hoy', mes:null, periodo:'MES' };
+    const S = { me:null, today:null, next:null, plan:[], analysis:[], assets:[], tab:'hoy', mes:null, periodo:'MES' };
 
     async function api(path, opts) {
       const r = await fetch(path, opts);
@@ -250,7 +287,8 @@ export function appPage() {
     function tarjetaPieza(p, esHoy) {
       return '<div class="card">' +
         '<div class="chips"><span class="chip">' + (esHoy ? 'HOY TE TOCA GRABAR' : 'PRÓXIMA PIEZA') + '</span>' +
-        '<span class="chip ghost">' + (STAGE[p.stage] || p.stage) + ' · ' + esc(fmtFecha(p.day)) + '</span></div>' +
+        '<span class="chip ghost">' + (STAGE[p.stage] || p.stage) + ' · ' + esc(fmtFecha(p.day)) + '</span>' +
+        '<span class="chip ghost">' + (FMT[p.format] || esc(p.format || '')) + '</span></div>' +
         '<div class="titulo">' + esc(p.title) + '</div>' +
         (p.why ? '<div class="bloque"><div class="k">Para quién lo grabas</div><div class="v">' + esc(p.why) + '</div></div>' : '') +
         (p.bullets && p.bullets.length ? '<div class="bloque"><div class="k">Si quieres hacerlo con tus palabras</div><ul class="bullets">' +
@@ -348,7 +386,7 @@ export function appPage() {
       con.sort((a, b) => (b.metrics.views || 0) - (a.metrics.views || 0));
       const top = con.slice(0, 3);
       const sum = (k) => con.reduce((a, p) => a + (p.metrics[k] || 0), 0);
-      let html = '<div class="periodos">' + ['SEMANA','MES','TRIMESTRE','SEMESTRE','AÑO'].map((p) =>
+      let html = '<h1 class="saludo">Tu <em>rendimiento</em> —</h1><div style="height:18px;"></div><div class="periodos">' + ['SEMANA','MES','TRIMESTRE','SEMESTRE','AÑO'].map((p) =>
         '<button data-p="' + p + '" class="' + (S.periodo === p ? 'on' : '') + '">' + p + '</button>').join('') + '</div>';
       if (!top.length) {
         html += '<div class="vacio">Aún no hay publicaciones con datos en este período.<br><span style="font-size:14px;">Se irá rellenando con el paso del tiempo.</span></div>';
@@ -356,16 +394,54 @@ export function appPage() {
         html += '<div class="podio">' + top.map((p, i) =>
           '<div class="p p' + (i + 1) + '"><div class="pos">' + (i + 1) + 'º · ' + esc(fmtFecha(p.day)) + '</div>' +
           '<div class="tt">' + esc(p.title) + '</div>' +
-          '<div class="mm">' + fmtK(p.metrics.views) + ' vistas · ' + fmtK(p.metrics.likes) + ' likes · ' + fmtK(p.metrics.shares) + ' compartidos</div></div>').join('') + '</div>' +
+          '<div class="mm">' + fmtK(p.metrics.views) + ' vistas · ' + fmtK(p.metrics.likes) + ' likes · ' + fmtK(p.metrics.shares) + ' compartidos</div>' +
+          '<div class="pacc"><button class="pbtn' + (p.vote === 'mas' ? ' on' : '') + '" data-fbp="' + p.id + '" data-v="mas">▲ Más así</button>' +
+          '<button class="pbtn' + (p.vote === 'menos' ? ' on' : '') + '" data-fbp="' + p.id + '" data-v="menos">▼ Menos</button>' +
+          '<button class="pbtn" data-gancho="' + p.id + '" data-t="' + esc(p.title) + '">Reutilizar gancho</button></div></div>').join('') + '</div>' +
           '<div class="totales">' +
           '<div class="t"><div class="n">' + fmtK(sum('views')) + '</div><div class="k">vistas</div></div>' +
           '<div class="t"><div class="n">' + fmtK(sum('reach')) + '</div><div class="k">alcance</div></div>' +
           '<div class="t"><div class="n">' + fmtK(sum('likes')) + '</div><div class="k">likes</div></div>' +
           '<div class="t"><div class="n">' + fmtK(sum('shares')) + '</div><div class="k">compartidos</div></div></div>' +
+          deltasMes(con) +
           '<div class="nota">Cada mes hacemos más de lo que funciona y menos de lo que no — esta es la brújula.</div>';
       }
       $('#view').innerHTML = html;
       document.querySelectorAll('.periodos button').forEach((b) => b.onclick = () => { S.periodo = b.dataset.p; renderAnalisis(); });
+      wireAcciones();
+    }
+    function deltasMes(con) {
+      if (S.periodo !== 'MES') return '';
+      const hoy = S.plan.today;
+      const [y, m] = hoy.split('-').map(Number);
+      const pm = m === 1 ? 12 : m - 1, py = m === 1 ? y - 1 : y;
+      const pref = py + '-' + String(pm).padStart(2, '0');
+      const prev = S.analysis.filter((p) => p.metrics && p.day.startsWith(pref));
+      if (!prev.length) return '';
+      const s1 = { views: 0, reach: 0 }, s0 = { views: 0, reach: 0 };
+      con.forEach((p) => { s1.views += p.metrics.views || 0; s1.reach += p.metrics.reach || 0; });
+      prev.forEach((p) => { s0.views += p.metrics.views || 0; s0.reach += p.metrics.reach || 0; });
+      const dlt = (a, b) => b > 0 ? Math.round((a - b) / b * 100) : null;
+      const chip = (l, v) => v === null ? '' : '<span class="delta' + (v >= 0 ? ' up' : ' down') + '">' + (v >= 0 ? '▲ +' : '▼ ') + v + '% ' + l + ' vs mes anterior</span>';
+      return '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;">' + chip('vistas', dlt(s1.views, s0.views)) + chip('alcance', dlt(s1.reach, s0.reach)) + '</div>';
+    }
+    function wireAcciones() {
+      document.querySelectorAll('[data-fbp]').forEach((b) => b.onclick = async () => {
+        try {
+          const r = await api('/api/feedback', {method:'POST', headers:{'content-type':'application/json'},
+            body: JSON.stringify({piece_id: Number(b.dataset.fbp), vote: b.dataset.v})});
+          toast(r.vote === 'mas' ? 'Anotado: más como esta' : 'Anotado: menos así');
+          S.analysis.forEach((p) => { if (p.id === Number(b.dataset.fbp)) p.vote = r.vote; });
+          if (S.tab === 'analisis') renderAnalisis(); else if (S.tab === 'videos') renderGaleria();
+        } catch (e) { toast(e.message); }
+      });
+      document.querySelectorAll('[data-gancho]').forEach((b) => b.onclick = async () => {
+        try {
+          await api('/api/requests', {method:'POST', headers:{'content-type':'application/json'},
+            body: JSON.stringify({tipo: 'gancho', nota: 'Reutilizar el gancho de la pieza: ' + b.dataset.t})});
+          toast('Anotado — Pablo lo verá esta semana');
+        } catch (e) { toast(e.message); }
+      });
     }
 
     // ---------- FUNCIONALIDADES (tiers) ----------
@@ -376,8 +452,15 @@ export function appPage() {
       return 'subir';
     }
     function renderFuncionalidades() {
+      const mio = TIER_ORDER[S.me.tier] ?? 0;
+      const tcol = (k, nm, d) => '<div class="t3' + ((TIER_ORDER[S.me.tier] ?? -1) === TIER_ORDER[k] ? ' on' : '') + '"><div class="nm">' + nm + ((TIER_ORDER[S.me.tier] ?? -1) === TIER_ORDER[k] ? ' · tu tier' : '') + '</div><div class="pr">desde ' + PRICES[k] + ' €<small>/mes</small></div><div class="d">' + d + '</div></div>';
       let html = '<h1 class="saludo">Todo lo que <em>tu plan</em> puede hacer —</h1>' +
-        '<p class="introf">Esto es todo lo que hay detrás de tu portal. Lo que ya usas, y lo que se enciende al crecer de tier. Si algo te tira, está a una conversación de distancia.</p><div class="fgrid">';
+        '<p class="introf">Esto es todo lo que hay detrás de tu portal. Lo que ya usas, y lo que se enciende al crecer de tier. Si algo te tira, está a una conversación de distancia.</p>' +
+        '<div class="tiers3">' +
+        tcol('plan', 'PLAN', 'Estrategia, guiones y análisis.') +
+        tcol('produccion', 'PRODUCCIÓN', '+ edición y publicación en tus redes.') +
+        tcol('full', 'FULL', '+ optimization engine, competidores, email y paid.') +
+        '</div><p class="hint" style="margin-top:10px;">Mínimo 3 meses · ' + GARANTIA + '</p><div class="fgrid">';
       for (const f of FEATURES) {
         const st = estadoFeature(f);
         const badge = st === 'abierto' ? '<span class="badge">En tu tier</span>'
@@ -396,13 +479,13 @@ export function appPage() {
       const f = FEATURES.find((x) => x.id === id);
       const st = estadoFeature(f);
       if (st === 'abierto') { if (f.vista) abrirTab(f.vista); return; }
-      let h3, p, ul = '';
+      let h3, p, ul = '', extra = '';
       if (st === 'subir') {
         const pitch = { produccion: 'Dejas de editar: sueltas el vídeo aquí y lo recibes publicado en tus redes.', full: 'Multiplicamos lo que te funciona y miramos tu nicho por ti, cada mes.' }[f.tier] || '';
         h3 = 'Esto está en el tier ' + TIER_LABEL[f.tier];
-        p = pitch + ' Tu plan actual es ' + TIER_LABEL[S.me.tier] + '. El tier ' + TIER_LABEL[f.tier] + ' añade:' +
-          '<br><span style="font-size:13.5px;color:var(--tinta);">¿Cuánto cuesta? Te lo digo yo en 2 minutos, sin compromiso — un WhatsApp y hablamos.</span>';
+        p = pitch + ' Tu plan actual es ' + TIER_LABEL[S.me.tier] + '. El tier ' + TIER_LABEL[f.tier] + ' añade:';
         ul = TIER_ANYADE[f.tier].map((x) => '<li>' + esc(x) + '</li>').join('');
+        extra = '<p style="margin-top:14px;"><b>Desde ' + PRICES[f.tier] + ' €/mes</b> · mínimo 3 meses.<br>' + GARANTIA + '</p>';
       } else if (st === 'incluido') {
         h3 = 'Ya lo tienes incluido';
         p = 'Esta funcionalidad forma parte de tu tier ' + TIER_LABEL[S.me.tier] + ' y llega con la ' + f.fase.toLowerCase() + '. Te avisamos en cuanto se encienda.';
@@ -411,15 +494,76 @@ export function appPage() {
         p = 'Está en el horno. Si quieres que te avisemos personalmente cuando salga, dínoslo por WhatsApp y te apunto.';
       }
       $('#modal').innerHTML = '<span class="chip ghost">' + esc(f.nombre) + '</span><h3>' + esc(h3) + '</h3><p>' + p + '</p>' +
-        (ul ? '<ul>' + ul + '</ul>' : '') +
+        (ul ? '<ul>' + ul + '</ul>' : '') + extra +
         '<div class="cta"><a href="' + esc(S.me.contact) + '" target="_blank" rel="noopener">Hablar con Pablo</a><button id="mclose">Cerrar</button></div>';
       $('#overlay').classList.add('on');
       $('#mclose').onclick = () => $('#overlay').classList.remove('on');
     }
 
+    // ---------- GALERÍA MIS VÍDEOS ----------
+    function renderGaleria() {
+      const piezas = (S.assets || []).filter((p) => p.filename);
+      let html = '<h1 class="saludo">Mis <em>vídeos</em> —</h1>';
+      if (!piezas.length) {
+        html += '<div class="vacio" style="margin-top:28px;">Todavía no has soltado ningún vídeo.<br><span style="font-size:14px;">Cuando grabes la pieza del día, suéltala en HOY y aparecerá aquí con su estado.</span></div>';
+      } else {
+        html += '<p class="introf" style="margin-top:10px;">Todo lo que has soltado, con su estado. ¿Te equivocaste con alguno? Vuelve a soltarlo y lo reemplaza.</p><div class="gal">';
+        for (const p of piezas) {
+          const fbBtns = p.status === 'published'
+            ? '<div class="fbx"><button class="fbb' + (p.vote === 'mas' ? ' on' : '') + '" data-fbp="' + p.id + '" data-v="mas">▲ Más como esta</button>' +
+              '<button class="fbb' + (p.vote === 'menos' ? ' on' : '') + '" data-fbp="' + p.id + '" data-v="menos">▼ Menos así</button></div>' : '';
+          html += '<div class="vrow"><div style="min-width:260px;flex:1;">' +
+            '<div class="mono" style="font-size:10px;letter-spacing:.14em;color:var(--gris);text-transform:uppercase;">' + esc(fmtFecha(p.day)) + ' · ' + (FMT[p.format] || esc(p.format || '')) + '</div>' +
+            '<div style="font-size:19px;font-weight:500;margin-top:4px;">' + esc(p.title) + '</div>' +
+            '<div class="meta">' + (STATUS[p.status] || esc(p.status)) + ' · ' + esc(p.filename) + ' · ' + (Math.round((p.size || 0) / 104857.6) / 10) + ' MB · ' + esc(String(p.uploaded_at || '').slice(0, 10)) +
+            (p.metrics ? ' · ' + fmtK(p.metrics.views) + ' vistas' : '') + '</div>' + fbBtns + '</div>' +
+            '<div class="vacc"><a class="go" href="/api/asset/' + p.id + '">Descargar</a>' +
+            '<button class="go ghost" data-rep="' + p.id + '">Reemplazar</button></div></div>';
+        }
+        html += '</div>';
+      }
+      html += '<div class="card" style="margin-top:34px;">' +
+        '<div class="bloque" style="margin-top:0;"><div class="k">Necesito una pieza</div><div class="v" style="font-size:15px;color:var(--gris);">¿Tienes un evento, un lanzamiento, una noticia? Pídemela y la encajo en tu plan.</div></div>' +
+        '<textarea id="reqnota" rows="2" placeholder="Cuéntame qué necesitas: p. ej. una pieza anunciando mi webinar del jueves" style="width:100%;border:1px solid var(--linea);border-radius:8px;padding:11px;font-family:inherit;font-size:15px;background:var(--crema);"></textarea>' +
+        '<div style="display:flex;gap:12px;margin-top:12px;align-items:center;flex-wrap:wrap;">' +
+        '<input type="date" id="reqpara" style="padding:10px;border:1px solid var(--linea);border-radius:8px;background:var(--crema);font-family:&quot;IBM Plex Mono&quot;,monospace;font-size:12px;">' +
+        '<button id="reqsend" style="border:none;border-radius:8px;background:var(--tinta);color:var(--crema);padding:12px 18px;font-family:&quot;IBM Plex Mono&quot;,monospace;font-size:10.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;">Pedir pieza</button>' +
+        '<span id="reqfb" style="font-family:&quot;IBM Plex Mono&quot;,monospace;font-size:11.5px;color:#2E6B4F;"></span></div></div>';
+      $('#view').innerHTML = html;
+      wireAcciones();
+      document.querySelectorAll('[data-rep]').forEach((b) => b.onclick = () => pedirArchivo(Number(b.dataset.rep)));
+      const send = $('#reqsend');
+      if (send) send.onclick = async () => {
+        if (!$('#reqnota').value.trim()) { $('#reqfb').style.color = 'var(--rojo)'; $('#reqfb').textContent = 'Cuéntame qué necesitas'; return; }
+        try {
+          await api('/api/requests', {method:'POST', headers:{'content-type':'application/json'},
+            body: JSON.stringify({tipo: 'pieza', nota: $('#reqnota').value, para: $('#reqpara').value})});
+          $('#reqfb').style.color = '#2E6B4F';
+          $('#reqfb').textContent = 'Petición enviada — Pablo la revisa hoy.';
+          $('#reqnota').value = ''; $('#reqpara').value = '';
+        } catch (e) { $('#reqfb').style.color = 'var(--rojo)'; $('#reqfb').textContent = e.message; }
+      };
+    }
+    function pedirArchivo(pieceId) {
+      const inp = document.createElement('input');
+      inp.type = 'file'; inp.accept = 'video/*,.mp4,.mov';
+      inp.onchange = () => {
+        if (!inp.files[0]) return;
+        const fd = new FormData(); fd.append('pieceId', pieceId); fd.append('file', inp.files[0]);
+        const x = new XMLHttpRequest(); x.open('POST', '/api/upload');
+        x.onload = () => {
+          if (x.status === 200) { toast('Vídeo reemplazado'); recargar(); }
+          else { let m = 'No se pudo subir'; try { m = JSON.parse(x.responseText).error || m; } catch(_){} toast(m); }
+        };
+        x.send(fd);
+      };
+      inp.click();
+    }
+
     // ---------- shell ----------
     function render() {
       if (S.tab === 'hoy') renderHoy();
+      else if (S.tab === 'videos') renderGaleria();
       else if (S.tab === 'calendario') renderCal();
       else if (S.tab === 'funcionalidades') renderFuncionalidades();
       else renderAnalisis();
@@ -436,7 +580,7 @@ export function appPage() {
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('#overlay').classList.remove('on'); });
     window.addEventListener('hashchange', () => {
       const t = (location.hash || '').replace('#', '');
-      if (['hoy','calendario','analisis','funcionalidades'].includes(t) && t !== S.tab) setTab(t);
+      if (['hoy','videos','calendario','analisis','funcionalidades'].includes(t) && t !== S.tab) setTab(t);
     });
 
     async function cargar() {
@@ -448,7 +592,7 @@ export function appPage() {
         S.mes = [Number(t.split('/')[2]), Number(t.split('/')[1])];
         await recargar();
         const inicial = (location.hash || '').replace('#', '');
-        if (['hoy','calendario','analisis','funcionalidades'].includes(inicial) && inicial !== S.tab) setTab(inicial);
+        if (['hoy','videos','calendario','analisis','funcionalidades'].includes(inicial) && inicial !== S.tab) setTab(inicial);
       } catch (e) {
         if (e.message === 'auth') return;
         $('#view').innerHTML = '<div class="vacio">No se pudo cargar (la API respondió mal o tu conexión falló).<br><br><button class="go" style="border:1.5px solid var(--tinta);background:transparent;color:var(--tinta);" onclick="location.reload()">Reintentar</button></div>';
@@ -456,10 +600,144 @@ export function appPage() {
     }
     cargar();
     async function recargar() {
-      const [t, p, a] = await Promise.all([api('/api/today'), api('/api/plan'), api('/api/analysis')]);
-      S.today = t.piece; S.next = t.next; S.plan = p; S.analysis = a.pieces;
+      const [t, p, a, g] = await Promise.all([api('/api/today'), api('/api/plan'), api('/api/analysis'), api('/api/assets')]);
+      S.today = t.piece; S.next = t.next; S.plan = p; S.analysis = a.pieces; S.assets = g.pieces;
       render();
     }
   })();
   </script></body></html>`;
+}
+
+// ---------- LANDING PÚBLICA (GET /) ----------
+const LP_CSS = `
+  .lp{max-width:1060px;margin:0 auto;padding:0 28px;}
+  header.lpnav{display:flex;align-items:center;gap:14px;padding:26px 0;}
+  header.lpnav .brand{display:flex;align-items:center;gap:10px;color:var(--tinta);}
+  header.lpnav .brand span{font-family:'IBM Plex Mono',monospace;font-size:11.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;}
+  header.lpnav .sp{flex:1;}
+  header.lpnav a{font-family:'IBM Plex Mono',monospace;font-size:11px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;text-decoration:none;color:var(--gris);}
+  header.lpnav a.cta{color:var(--crema);background:var(--tinta);padding:11px 16px;border-radius:8px;}
+  .hero{padding:64px 0 70px;}
+  .hero h1{font-size:60px;font-weight:400;line-height:1.05;letter-spacing:-.015em;max-width:880px;}
+  .hero h1 em{font-style:italic;}
+  .hero .sub{margin-top:26px;font-size:21px;color:var(--gris);max-width:720px;line-height:1.5;}
+  .hero .ctas{margin-top:34px;display:flex;gap:14px;flex-wrap:wrap;}
+  .hero .ctas a{text-decoration:none;border-radius:10px;padding:15px 22px;font-family:'IBM Plex Mono',monospace;font-size:12px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;}
+  .hero .ctas a.p{background:var(--tinta);color:var(--crema);}
+  .hero .ctas a.s{background:transparent;color:var(--tinta);border:1.5px solid var(--tinta);}
+  .lpsec{padding:56px 0;border-top:1px solid var(--linea);}
+  .lpsec .k{font-family:'IBM Plex Mono',monospace;font-size:11px;font-weight:600;letter-spacing:.2em;text-transform:uppercase;color:var(--gris);}
+  .lpsec h2{font-size:40px;font-weight:400;margin-top:16px;line-height:1.1;}
+  .pasos{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;margin-top:36px;}
+  .paso{border-top:2px solid var(--tinta);padding-top:16px;}
+  .paso .n{font-family:'IBM Plex Mono',monospace;font-size:12px;font-weight:600;color:var(--gris);}
+  .paso .t{font-size:22px;font-weight:500;margin-top:8px;}
+  .paso .d{margin-top:8px;font-size:15px;line-height:1.5;color:var(--gris);}
+  .precios{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:36px;}
+  .plan{border:1.5px solid var(--linea);border-radius:14px;background:#fff;padding:26px 24px;display:flex;flex-direction:column;}
+  .plan.star{border-color:var(--tinta);border-width:2px;box-shadow:0 18px 40px rgba(20,19,26,.08);}
+  .plan .nm{font-family:'IBM Plex Mono',monospace;font-size:11px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;color:var(--gris);}
+  .plan .pr{font-size:38px;font-weight:500;margin-top:10px;}
+  .plan .pr small{font-size:15px;color:var(--gris);font-weight:400;}
+  .plan ul{margin:16px 0 0;padding-left:18px;flex:1;}
+  .plan ul li{margin:7px 0;font-size:14.5px;line-height:1.45;}
+  .plan .cta{margin-top:20px;text-align:center;background:var(--tinta);color:var(--crema);border-radius:8px;padding:13px;font-family:'IBM Plex Mono',monospace;font-size:10.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;text-decoration:none;}
+  .garantia{margin-top:26px;border:1.5px dashed var(--tinta);border-radius:12px;padding:20px 24px;font-size:16px;line-height:1.55;background:#fff;}
+  .garantia b{font-weight:600;}
+  .faq{margin-top:30px;}
+  .faq details{border-bottom:1px solid var(--linea);padding:16px 0;}
+  .faq summary{cursor:pointer;font-size:18px;font-weight:500;list-style:none;}
+  .faq summary::marker{display:none;}
+  .faq p{margin-top:10px;font-size:15.5px;line-height:1.55;color:var(--gris);}
+  footer.lp{padding:40px 0 60px;border-top:1px solid var(--linea);display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;font-family:'IBM Plex Mono',monospace;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--gris);}
+  footer.lp a{color:var(--gris);}
+  @media (max-width:800px){ .pasos,.precios{grid-template-columns:1fr;} .hero h1{font-size:38px;} }
+`;
+
+export function landingPage() {
+  const price = (n) => String(n).replace(".", ".") + " €";
+  return `${head("Tu contenido — dirección de contenido para marcas personales", LP_CSS)}<body>
+  <div class="lp">
+    <header class="lpnav">
+      <div class="brand">${LOGO_SVG}<span>Tu contenido</span></div>
+      <div class="sp"></div>
+      <a href="#precios">Precios</a>
+      <a href="/login">Acceso clientes</a>
+      <a class="cta" href="https://wa.me/34644387715" target="_blank" rel="noopener">Hablar con Pablo</a>
+    </header>
+    <section class="hero">
+      <h1>Tu equipo de contenido para tu <em>marca personal</em>.</h1>
+      <p class="sub">Nosotros miramos tu nicho, escribimos tus guiones con tu voz, editamos tus vídeos y los publicamos en tus redes. Tú solo apareces y grabas — 10 minutos al día.</p>
+      <div class="ctas">
+        <a class="p" href="https://wa.me/34644387715" target="_blank" rel="noopener">Hablar con Pablo</a>
+        <a class="s" href="#precios">Ver precios</a>
+      </div>
+    </section>
+    <section class="lpsec">
+      <div class="k">Cómo funciona</div>
+      <h2>Un motor de contenido en 4 fases.</h2>
+      <div class="pasos">
+        <div class="paso"><div class="n">01</div><div class="t">Investigamos</div><div class="d">A ti y a tu nicho: qué funciona ahora mismo en tu mercado, antes de escribir nada.</div></div>
+        <div class="paso"><div class="n">02</div><div class="t">Guionizamos</div><div class="d">El plan del mes, día a día, con tu tono y tu historia. Bullets a tu manera o guión palabra por palabra.</div></div>
+        <div class="paso"><div class="n">03</div><div class="t">Editamos</div><div class="d">Grabas y sueltas el vídeo en tu portal privado. Te lo devolvemos editado.</div></div>
+        <div class="paso"><div class="n">04</div><div class="t">Publicamos y analizamos</div><div class="d">Calendarizamos en tus redes y medimos qué funciona. Cada mes, más de lo que funciona.</div></div>
+      </div>
+    </section>
+    <section class="lpsec" id="precios">
+      <div class="k">Precios</div>
+      <h2>Tres tiers. Sin letra pequeña.</h2>
+      <div class="precios">
+        <div class="plan">
+          <div class="nm">Plan</div>
+          <div class="pr">690 €<small>/mes</small></div>
+          <ul>
+            <li>Onboarding e investigación de tu nicho</li>
+            <li>Plan mensual guionizado, día a día</li>
+            <li>Portal privado con tu pieza de cada día</li>
+            <li>Análisis de rendimiento en tiempo real</li>
+          </ul>
+          <a class="cta" href="https://wa.me/34644387715" target="_blank" rel="noopener">Empezar</a>
+        </div>
+        <div class="plan star">
+          <div class="nm">Producción · el que eligen</div>
+          <div class="pr">1.690 €<small>/mes</small></div>
+          <ul>
+            <li>Todo lo del Plan</li>
+            <li>Edición profesional de tus vídeos (8–12/mes)</li>
+            <li>Publicación automática en tus redes</li>
+            <li>Sincronizado con tu calendario</li>
+          </ul>
+          <a class="cta" href="https://wa.me/34644387715" target="_blank" rel="noopener">Empezar</a>
+        </div>
+        <div class="plan">
+          <div class="nm">Full</div>
+          <div class="pr">2.990 €<small>/mes</small></div>
+          <ul>
+            <li>Todo lo de Producción</li>
+            <li>Informe mensual + sesión de feedback</li>
+            <li>Optimization engine y vigilancia de competidores</li>
+            <li>Email flows y anuncios con tu material</li>
+          </ul>
+          <a class="cta" href="https://wa.me/34644387715" target="_blank" rel="noopener">Empezar</a>
+        </div>
+      </div>
+      <div class="garantia"><b>Garantía de 30 días:</b> si el motor no está rodando — plan entregado y primeros vídeos publicados — te devuelvo la parte proporcional del primer mes. Y el compromiso mínimo es de 3 meses porque el motor arranca en el mes 1 y mejora cada mes.</div>
+    </section>
+    <section class="lpsec">
+      <div class="k">Preguntas</div>
+      <h2>Lo que todo el mundo pregunta.</h2>
+      <div class="faq">
+        <details><summary>¿Me obligáis a leer un guión robótico?</summary><p>No. Cada pieza viene con la información justa para mentalizarte y unos bullets para hacerlo con tus palabras. El guión palabra por palabra es opcional — para los días que no quieres pensar.</p></details>
+        <details><summary>¿En qué redes publicáis?</summary><p>Instagram (Reels), TikTok, YouTube Shorts y LinkedIn. En el onboarding acordamos dónde vive tu audiencia y qué frecuencia quieres.</p></details>
+        <details><summary>¿Por qué mínimo 3 meses?</summary><p>Porque el mes 1 arrancamos el motor (investigación, plan, primeros vídeos), el mes 2 optimizamos con datos reales y el mes 3 escalamos lo que funciona. No es un experimento de dos semanas.</p></details>
+        <details><summary>¿Cuánto tiempo necesito yo al día?</summary><p>Entre 10 y 20 minutos de grabación. Del resto nos encargamos nosotros.</p></details>
+      </div>
+    </section>
+    <footer class="lp">
+      <span>DaybyDay Consulting · Tu contenido</span>
+      <a href="/login">Acceso clientes</a>
+      <a href="https://wa.me/34644387715" target="_blank" rel="noopener">WhatsApp</a>
+    </footer>
+  </div>
+  </body></html>`;
 }

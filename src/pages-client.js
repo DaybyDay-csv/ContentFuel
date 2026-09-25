@@ -1,18 +1,27 @@
-// pages-client.js — App del cliente: HOY (pieza del día + drop) · CALENDARIO · ANÁLISIS
+// pages-client.js — App del cliente: rail + HOY · CALENDARIO · ANÁLISIS · FUNCIONALIDADES (tiers)
 import { head, LOGO_SVG, STAGE_LABELS, STATUS_LABELS } from "./brand.js";
 
 const APP_CSS = `
   body{min-height:100vh;}
-  .wrap{max-width:880px;margin:0 auto;padding:40px 24px 110px;}
-  header.top{max-width:880px;margin:0 auto;padding:22px 24px 0;display:flex;align-items:center;gap:14px;}
-  header.top .brand{display:flex;align-items:center;gap:10px;color:var(--tinta);}
-  header.top .brand span{font-family:'IBM Plex Mono',monospace;font-size:12px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;}
-  header.top .who{margin-left:auto;display:flex;align-items:center;gap:16px;font-family:'IBM Plex Mono',monospace;font-size:12px;color:var(--gris);}
-  header.top .who a{color:var(--gris);text-decoration:none;border-bottom:1px solid var(--linea);}
-  header.top .who a:hover{color:var(--tinta);}
-  nav.tabs{display:flex;gap:26px;border-bottom:1px solid var(--linea);margin:26px 0 34px;}
-  nav.tabs button{background:none;border:none;padding:0 0 10px;font-family:'IBM Plex Mono',monospace;font-size:13px;font-weight:600;letter-spacing:.18em;color:var(--gris-suave);border-bottom:2px solid transparent;}
-  nav.tabs button.on{color:var(--tinta);border-bottom-color:var(--tinta);}
+  .rail{position:fixed;left:0;top:0;bottom:0;width:232px;background:var(--tinta);color:var(--crema);display:flex;flex-direction:column;padding:26px 18px 22px;z-index:5;}
+  .rail .brand{display:flex;align-items:center;gap:10px;color:var(--crema);padding:0 10px;}
+  .rail .brand span{font-family:'IBM Plex Mono',monospace;font-size:11.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;}
+  .rail nav{margin-top:30px;display:flex;flex-direction:column;gap:4px;}
+  .rail nav button{background:none;border:none;color:var(--gris-suave);text-align:left;padding:12px 12px;font-family:'IBM Plex Mono',monospace;font-size:12px;font-weight:600;letter-spacing:.16em;border-radius:8px;cursor:pointer;transition:background .12s;}
+  .rail nav button:hover{color:var(--crema);}
+  .rail nav button.on{background:rgba(250,248,243,.12);color:var(--crema);}
+  .rail .bottom{margin-top:auto;display:flex;flex-direction:column;gap:10px;}
+  .tierchip{display:block;width:100%;background:rgba(250,248,243,.08);border:1px solid rgba(250,248,243,.18);border-radius:10px;color:var(--crema);padding:11px 12px;cursor:pointer;text-align:left;}
+  .tierchip .k,.tierchip .v,.tierchip .m{display:block;}
+  .tierchip .k{font-family:'IBM Plex Mono',monospace;font-size:9px;letter-spacing:.18em;color:var(--gris-suave);text-transform:uppercase;}
+  .tierchip .v{font-family:'IBM Plex Mono',monospace;font-size:13px;font-weight:600;letter-spacing:.12em;margin-top:3px;}
+  .tierchip .m{font-size:11.5px;color:var(--gris-suave);margin-top:5px;font-style:italic;}
+  .rail a.pablo{display:block;text-align:center;background:var(--crema);color:var(--tinta);border-radius:8px;padding:11px;font-family:'IBM Plex Mono',monospace;font-size:10.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;text-decoration:none;}
+  .rail a.salir{font-family:'IBM Plex Mono',monospace;font-size:10.5px;letter-spacing:.14em;color:var(--gris-suave);text-decoration:none;text-align:center;text-transform:uppercase;}
+  main.contenido{margin-left:232px;min-height:100vh;}
+  .mhead{display:none;}
+  .bottombar{display:none;}
+  .wrap{max-width:900px;margin:0 auto;padding:44px 30px 80px;}
   .saludo{font-size:40px;font-weight:400;line-height:1.1;letter-spacing:-.01em;}
   .saludo em{font-style:italic;}
   .estrategia{margin-top:12px;font-family:'IBM Plex Mono',monospace;font-size:12px;letter-spacing:.08em;color:var(--gris);text-transform:uppercase;}
@@ -44,7 +53,6 @@ const APP_CSS = `
   .proxima{border:1px solid var(--linea);border-radius:10px;padding:18px 22px;margin-top:28px;background:#fff;}
   .proxima .k{font-family:'IBM Plex Mono',monospace;font-size:10.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--gris);}
   .proxima .t{margin-top:6px;font-size:19px;}
-  .contacto{position:fixed;right:26px;bottom:26px;display:flex;align-items:center;gap:10px;background:var(--tinta);color:var(--crema);border-radius:999px;padding:13px 20px;text-decoration:none;font-family:'IBM Plex Mono',monospace;font-size:11.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;box-shadow:0 12px 30px rgba(20,19,26,.25);}
   .mesnav{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;}
   .mesnav .m{font-family:'IBM Plex Mono',monospace;font-size:13px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;}
   .mesnav button{background:none;border:1px solid var(--linea);border-radius:8px;padding:7px 13px;font-family:'IBM Plex Mono',monospace;font-size:13px;}
@@ -74,16 +82,77 @@ const APP_CSS = `
   .totales .t .k{font-family:'IBM Plex Mono',monospace;font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--gris);margin-top:2px;}
   .nota{margin-top:26px;font-size:15px;color:var(--gris);font-style:italic;}
   .vacio{border:1px dashed var(--linea);border-radius:10px;padding:34px;text-align:center;color:var(--gris);font-size:16px;}
-  .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:30px;background:var(--tinta);color:var(--crema);border-radius:8px;padding:12px 22px;font-family:'IBM Plex Mono',monospace;font-size:12px;letter-spacing:.08em;display:none;z-index:9;}
-  @media (max-width:640px){
-    .cal{grid-template-columns:repeat(2,1fr);}
+  .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:90px;background:var(--tinta);color:var(--crema);border-radius:8px;padding:12px 22px;font-family:'IBM Plex Mono',monospace;font-size:12px;letter-spacing:.08em;display:none;z-index:30;}
+  /* ---- funcionalidades ---- */
+  .fgrid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:28px;}
+  .fcard{border:1.5px solid var(--linea);border-radius:12px;background:#fff;padding:22px 22px 18px;display:flex;flex-direction:column;gap:10px;}
+  .fcard.disponible{border-color:var(--tinta);}
+  .fcard .head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;}
+  .fcard .nombre{font-size:20px;font-weight:500;line-height:1.25;}
+  .fcard .badge{font-family:'IBM Plex Mono',monospace;font-size:8.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;padding:4px 8px;border-radius:4px;background:var(--tinta);color:var(--crema);white-space:nowrap;}
+  .fcard .badge.lock{background:transparent;color:var(--gris);border:1px solid var(--linea);}
+  .fcard .badge.pronto{background:transparent;color:var(--gris);border:1px dashed var(--gris-suave);}
+  .fcard .desc{font-size:14.5px;line-height:1.5;color:var(--gris);flex:1;}
+  .fcard .acc{display:flex;justify-content:flex-end;}
+  .fcard button.go{padding:9px 16px;border:none;border-radius:8px;background:var(--tinta);color:var(--crema);font-family:'IBM Plex Mono',monospace;font-size:10px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;}
+  .fcard button.go.lock{background:transparent;color:var(--tinta);border:1.5px solid var(--tinta);}
+  .introf{font-size:17px;color:var(--gris);max-width:640px;line-height:1.55;}
+  /* ---- modal tier ---- */
+  .overlay{position:fixed;inset:0;background:rgba(20,19,26,.55);display:none;align-items:center;justify-content:center;z-index:20;padding:20px;}
+  .overlay.on{display:flex;}
+  .modal{background:var(--crema);color:var(--tinta);max-width:460px;width:100%;border-radius:14px;padding:30px;border:1.5px solid var(--tinta);box-shadow:0 30px 80px rgba(20,19,26,.3);}
+  .modal .chip{display:inline-block;}
+  .modal h3{font-size:26px;font-weight:500;margin-top:14px;line-height:1.2;}
+  .modal p{margin-top:12px;font-size:15.5px;line-height:1.55;color:var(--gris);}
+  .modal ul{margin:14px 0 0;padding-left:20px;}
+  .modal ul li{margin:6px 0;font-size:14.5px;line-height:1.5;}
+  .modal .cta{margin-top:22px;display:flex;gap:10px;flex-wrap:wrap;}
+  .modal .cta a{background:var(--tinta);color:var(--crema);border-radius:8px;padding:12px 16px;font-family:'IBM Plex Mono',monospace;font-size:10.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;text-decoration:none;}
+  .modal .cta button{background:transparent;border:1px solid var(--linea);border-radius:8px;padding:12px 16px;font-family:'IBM Plex Mono',monospace;font-size:10.5px;font-weight:600;letter-spacing:.12em;color:var(--gris);text-transform:uppercase;cursor:pointer;}
+  /* ---- responsive ---- */
+  @media (max-width:899px){
+    html,body{overflow-x:hidden;}
+    .rail{display:none;}
+    main.contenido{margin-left:0;}
+    .card,.titulo,.v{overflow-wrap:anywhere;max-width:100%;}
+    .mhead{display:flex;align-items:center;justify-content:space-between;padding:18px 20px 0;}
+    .mhead .brand{display:flex;align-items:center;gap:8px;color:var(--tinta);}
+    .mhead .brand span{font-family:'IBM Plex Mono',monospace;font-size:10.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;}
+    .mhead a{font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--gris);text-decoration:none;border-bottom:1px solid var(--linea);}
+    .bottombar{display:flex;position:fixed;bottom:0;left:0;right:0;background:var(--tinta);z-index:15;}
+    .bottombar button{flex:1;min-width:0;background:none;border:none;color:var(--gris-suave);font-family:'IBM Plex Mono',monospace;font-size:8.5px;font-weight:600;letter-spacing:.06em;padding:13px 0 15px;text-transform:uppercase;}
+    .bottombar button.on{color:var(--crema);border-top:2px solid var(--crema);}
+    .fgrid{grid-template-columns:1fr;}
     .podio{grid-template-columns:1fr;}
+    .cal{grid-template-columns:repeat(2,1fr);}
     .saludo{font-size:30px;}
+    .wrap{padding:26px 20px 100px;}
   }
 `;
 
-const fmtK = (n) => n >= 1000 ? (n / 1000).toFixed(1).replace(".", ",") + "k" : String(n ?? 0);
 const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const fmtK = (n) => n >= 1000 ? (n / 1000).toFixed(1).replace(".", ",") + "k" : String(n ?? 0);
+
+const TIER_ORDER = { plan: 0, produccion: 1, full: 2 };
+const TIER_LABEL = { plan: "PLAN", produccion: "PRODUCCIÓN", full: "FULL" };
+const TIER_ANYADE = {
+  produccion: ["Drop de vídeos + edición profesional", "Publicación automática en tus redes", "Sync con tu calendario (fase 2)"],
+  full: ["Informe mensual narrado + sesión de feedback", "Optimization engine: multiplica lo que funciona", "Vigilancia de competidores de tu nicho", "Email flows y anuncios con tu material"],
+};
+const FEATURES = [
+  { id: "hoy", nombre: "Tu pieza de hoy", desc: "Qué tocar grabar hoy: etapa del funnel, para quién es, bullets a tu manera o guión palabra por palabra.", tier: "plan", accion: "Abrir", vista: "hoy" },
+  { id: "calendario", nombre: "Calendario del plan", desc: "El mes completo de un vistazo: qué toca cada día y en qué estado está.", tier: "plan", accion: "Abrir", vista: "calendario" },
+  { id: "analisis", nombre: "Análisis y rendimiento", desc: "Top 3 por período y totales de vistas y alcance de tus publicaciones.", tier: "plan", accion: "Abrir", vista: "analisis" },
+  { id: "drop", nombre: "Drop de vídeos", desc: "Suelta lo grabado y pasa a edición sin salir del portal. Tú solo grabas.", tier: "produccion", accion: "Abrir", vista: "hoy" },
+  { id: "publicacion", nombre: "Publicación automática", desc: "Programamos y publicamos cada pieza en tus redes según tu estrategia.", tier: "produccion", accion: "Abrir", vista: "calendario" },
+  { id: "gcal", nombre: "Sync con tu calendario", desc: "Tu pieza del día, también en tu Google Calendar. Despierta, mira y graba.", tier: "produccion", accion: "Conectar", fase: "Fase 2" },
+  { id: "informe", nombre: "Informe mensual + sesión", desc: "Top 3 del mes narrado por tu equipo y sesión de feedback en llamada.", tier: "full", accion: "Analizar", fase: "Fase 2" },
+  { id: "optimization", nombre: "Optimization engine", desc: "Detecta el patrón que mejor te funciona y multiplica el plan siguiente.", tier: "full", accion: "Analizar", fase: "Fase 2" },
+  { id: "competidores", nombre: "Vigilancia de competidores", desc: "Tendencias, formatos y anuncios de tu nicho, analizados cada mes.", tier: "full", accion: "Analizar", fase: "Fase 2" },
+  { id: "email", nombre: "Email flows", desc: "Bienvenida, venta y winback con tu voz, listos para enviar.", tier: "full", accion: "Ejecutar", fase: "Fase 3" },
+  { id: "paid", nombre: "Anuncios con tu material", desc: "Convertimos tu contenido ganador en campañas de pago.", tier: "full", accion: "Ejecutar", fase: "Fase 3" },
+  { id: "app", nombre: "App móvil", desc: "Tu portal como app nativa, con avisos del día.", tier: null, accion: "Avisarme", fase: "Próximamente" },
+];
 
 export function loginPage() {
   return `${head("Acceso · Tu contenido", APP_CSS)}<body>
@@ -110,19 +179,34 @@ export function loginPage() {
 
 export function appPage() {
   return `${head("Tu contenido", APP_CSS)}<body>
-  <header class="top">
+  <aside class="rail">
     <div class="brand">${LOGO_SVG}<span>Tu contenido</span></div>
-    <div class="who"><span id="who"></span><a href="#" id="salir">Salir</a></div>
-  </header>
-  <div class="wrap">
-    <nav class="tabs">
+    <nav>
       <button data-tab="hoy" class="on">HOY</button>
       <button data-tab="calendario">CALENDARIO</button>
       <button data-tab="analisis">ANÁLISIS</button>
+      <button data-tab="funcionalidades">FUNCIONALIDADES</button>
     </nav>
-    <div id="view"></div>
-  </div>
-  <a class="contacto" id="contacto" href="#" target="_blank" rel="noopener">Hablar con Pablo</a>
+    <div class="bottom">
+      <button class="tierchip" id="tierchip"><span class="k">Tu tier</span><span class="v" id="tierv">—</span><span class="m">Ver qué más hay →</span></button>
+      <a class="pablo" id="contacto" href="#" target="_blank" rel="noopener">Hablar con Pablo</a>
+      <a class="salir" href="#" id="salir">Salir</a>
+    </div>
+  </aside>
+  <main class="contenido">
+    <div class="mhead">
+      <div class="brand">${LOGO_SVG}<span>Tu contenido</span></div>
+      <a href="#" id="salirm">Salir</a>
+    </div>
+    <div class="wrap"><div id="view"></div></div>
+  </main>
+  <nav class="bottombar">
+    <button data-tab="hoy" class="on">HOY</button>
+    <button data-tab="calendario">PLAN</button>
+    <button data-tab="analisis">ANÁLISIS</button>
+    <button data-tab="funcionalidades">MÁS</button>
+  </nav>
+  <div class="overlay" id="overlay"><div class="modal" id="modal"></div></div>
   <div class="toast" id="toast"></div>
   <script>
   (function(){
@@ -131,6 +215,10 @@ export function appPage() {
     const fmtK = ${fmtK.toString()};
     const STAGE = ${JSON.stringify(STAGE_LABELS)};
     const STATUS = ${JSON.stringify(STATUS_LABELS)};
+    const FEATURES = ${JSON.stringify(FEATURES)};
+    const TIER_ORDER = ${JSON.stringify(TIER_ORDER)};
+    const TIER_LABEL = ${JSON.stringify(TIER_LABEL)};
+    const TIER_ANYADE = ${JSON.stringify(TIER_ANYADE)};
     const DOT = {educar:'#A9A6B0', entretener:'#B3362B', conectar:'#14131A', convertir:'#1C1B24'};
     const S = { me:null, today:null, next:null, plan:[], analysis:[], tab:'hoy', mes:null, periodo:'SEMANA' };
 
@@ -143,7 +231,7 @@ export function appPage() {
     }
     function toast(msg){ const t = $('#toast'); t.textContent = msg; t.style.display = 'block'; setTimeout(() => t.style.display = 'none', 3200); }
 
-    // ---------- render HOY ----------
+    // ---------- HOY ----------
     function chipEstado(p) {
       const pasos = ['grabado','editing','scheduled','published'];
       const idx = pasos.indexOf(p.status);
@@ -210,12 +298,12 @@ export function appPage() {
       }
     }
 
-    // ---------- render CALENDARIO ----------
+    // ---------- CALENDARIO ----------
     const MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
     function renderCal() {
       const [y, m] = S.mes;
       const first = new Date(Date.UTC(y, m - 1, 1));
-      let offset = (first.getUTCDay() + 6) % 7; // lunes=0
+      let offset = (first.getUTCDay() + 6) % 7;
       const dias = new Date(Date.UTC(y, m, 0)).getUTCDate();
       const piezas = S.plan.pieces || [];
       const porDia = {}; piezas.forEach((p) => { porDia[p.day] = porDia[p.day] || []; porDia[p.day].push(p); });
@@ -225,7 +313,7 @@ export function appPage() {
       for (let d = 1; d <= dias; d++) {
         const ds = y + '-' + String(m).padStart(2,'0') + '-' + String(d).padStart(2,'0');
         const ps = porDia[ds] || [];
-        const corto = (t) => t.length > 44 ? t.slice(0, 44).replace(/\s+\S*$/, '') + '…' : t;
+        const corto = (t) => t.length > 44 ? t.slice(0, 44).replace(/\\s+\\S*$/, '') + '…' : t;
         cells += '<div class="dia' + (ds === hoy ? ' hoy' : '') + '"><span>' + d + '</span>' +
           ps.map((p) => '<div class="pieza"><span class="dot" style="background:' + (DOT[p.stage] || '#999') + '"></span>' + esc(corto(p.title)) +
             '<span class="st">' + (STATUS[p.status] || p.status) + '</span></div>').join('') + '</div>';
@@ -237,10 +325,10 @@ export function appPage() {
       $('#nmes').onclick = () => { const d = new Date(Date.UTC(y, m, 1)); S.mes = [d.getUTCFullYear(), d.getUTCMonth() + 1]; renderCal(); };
     }
 
-    // ---------- render ANÁLISIS ----------
+    // ---------- ANÁLISIS ----------
     function inicioPeriodo() {
       const t = new Date(S.plan.today + 'T00:00:00Z');
-      const dias = { SEMANA: 7, MES: 30, TRIMESTRE: 92, SEMESTRE: 183, AÑO: 365 }[S.periodo];
+      const dias = { SEMANA: 7, MES: 30, TRIMESTRE: 92, SEMESTRE: 183, 'AÑO': 365 }[S.periodo];
       t.setUTCDate(t.getUTCDate() - dias);
       return t.toISOString().slice(0, 10);
     }
@@ -270,37 +358,85 @@ export function appPage() {
       document.querySelectorAll('.periodos button').forEach((b) => b.onclick = () => { S.periodo = b.dataset.p; renderAnalisis(); });
     }
 
+    // ---------- FUNCIONALIDADES (tiers) ----------
+    function estadoFeature(f) {
+      const mio = TIER_ORDER[S.me.tier] ?? 0;
+      if (f.tier === null) return 'pronto';
+      if (mio >= TIER_ORDER[f.tier]) return f.fase ? 'incluido' : 'abierto';
+      return 'subir';
+    }
+    function renderFuncionalidades() {
+      let html = '<div class="saludo">Todo lo que <em>tu plan</em> puede hacer —</div>' +
+        '<p class="introf">Esto es todo lo que hay detrás de tu portal. Lo que ya usas, y lo que se enciende al crecer de tier. Si algo te tira, está a una conversación de distancia.</p><div class="fgrid">';
+      for (const f of FEATURES) {
+        const st = estadoFeature(f);
+        const badge = st === 'abierto' ? '<span class="badge">En tu tier</span>'
+          : st === 'incluido' ? '<span class="badge">Ya incluido</span>'
+          : st === 'pronto' ? '<span class="badge pronto">Próximamente</span>'
+          : '<span class="badge lock">Tier ' + TIER_LABEL[f.tier] + '</span>';
+        const btn = '<button class="go' + (st === 'abierto' ? '' : ' lock') + '" data-fid="' + f.id + '">' + f.accion + '</button>';
+        html += '<div class="fcard' + (st === 'abierto' ? ' disponible' : '') + '"><div class="head"><div class="nombre">' + esc(f.nombre) + '</div>' + badge + '</div>' +
+          '<div class="desc">' + esc(f.desc) + '</div><div class="acc">' + btn + '</div></div>';
+      }
+      html += '</div>';
+      $('#view').innerHTML = html;
+      document.querySelectorAll('[data-fid]').forEach((b) => b.onclick = () => abrirFeature(b.dataset.fid));
+    }
+    function abrirFeature(id) {
+      const f = FEATURES.find((x) => x.id === id);
+      const st = estadoFeature(f);
+      if (st === 'abierto') { if (f.vista) abrirTab(f.vista); return; }
+      let h3, p, ul = '';
+      if (st === 'subir') {
+        h3 = 'Esto está en el tier ' + TIER_LABEL[f.tier];
+        p = 'Tu plan actual es ' + TIER_LABEL[S.me.tier] + '. El tier ' + TIER_LABEL[f.tier] + ' añade:';
+        ul = TIER_ANYADE[f.tier].map((x) => '<li>' + esc(x) + '</li>').join('');
+      } else if (st === 'incluido') {
+        h3 = 'Ya lo tienes incluido';
+        p = 'Esta funcionalidad forma parte de tu tier ' + TIER_LABEL[S.me.tier] + ' y llega con la ' + f.fase.toLowerCase() + '. Te avisamos en cuanto se encienda.';
+      } else {
+        h3 = 'Próximamente';
+        p = 'Está en el horno. Si quieres que te avisemos personalmente cuando salga, dínoslo.';
+      }
+      $('#modal').innerHTML = '<span class="chip ghost">' + esc(f.nombre) + '</span><h3>' + esc(h3) + '</h3><p>' + esc(p) + '</p>' +
+        (ul ? '<ul>' + ul + '</ul>' : '') +
+        '<div class="cta"><a href="' + esc(S.me.contact) + '" target="_blank" rel="noopener">Hablar con Pablo</a><button id="mclose">Cerrar</button></div>';
+      $('#overlay').classList.add('on');
+      $('#mclose').onclick = () => $('#overlay').classList.remove('on');
+    }
+
+    // ---------- shell ----------
     function render() {
       if (S.tab === 'hoy') renderHoy();
       else if (S.tab === 'calendario') renderCal();
+      else if (S.tab === 'funcionalidades') renderFuncionalidades();
       else renderAnalisis();
     }
+    function setTab(t) {
+      document.querySelectorAll('[data-tab]').forEach((x) => x.classList.toggle('on', x.dataset.tab === t));
+      S.tab = t; render();
+    }
+    function abrirTab(t) { location.hash = t === 'hoy' ? '' : t; setTab(t); }
+    document.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => abrirTab(b.dataset.tab));
+    $('#tierchip').onclick = () => abrirTab('funcionalidades');
+    $('#salir').onclick = $('#salirm').onclick = async (e) => { e.preventDefault(); await fetch('/api/logout', {method:'POST'}); location.href = '/login'; };
+    $('#overlay').onclick = (e) => { if (e.target === $('#overlay')) $('#overlay').classList.remove('on'); };
+
+    api('/api/me').then((me) => {
+      S.me = me;
+      $('#tierv').textContent = TIER_LABEL[me.tier] || 'PLAN';
+      $('#contacto').href = me.contact;
+      const t = new Date().toLocaleDateString('es-ES', { timeZone: 'Europe/Madrid' });
+      S.mes = [Number(t.split('/')[2]), Number(t.split('/')[1])];
+      const inicial = (location.hash || '').replace('#', '');
+      if (['hoy', 'calendario', 'analisis', 'funcionalidades'].includes(inicial)) setTab(inicial);
+      return recargar();
+    }).catch((e) => { if (e.message !== 'auth') $('#view').innerHTML = '<div class="vacio">No se pudo cargar. Recarga la página.</div>'; });
     async function recargar() {
       const [t, p, a] = await Promise.all([api('/api/today'), api('/api/plan'), api('/api/analysis')]);
       S.today = t.piece; S.next = t.next; S.plan = p; S.analysis = a.pieces;
       render();
     }
-
-    // ---------- boot ----------
-    document.querySelectorAll('nav.tabs button').forEach((b) => b.onclick = () => {
-      document.querySelectorAll('nav.tabs button').forEach((x) => x.classList.remove('on'));
-      b.classList.add('on'); S.tab = b.dataset.tab; render();
-    });
-    function abrirTab(nombre) {
-      const b = document.querySelector('nav.tabs button[data-tab="' + nombre + '"]');
-      if (b) b.click();
-    }
-    $('#salir').onclick = async (e) => { e.preventDefault(); await fetch('/api/logout', {method:'POST'}); location.href = '/login'; };
-    api('/api/me').then((me) => {
-      S.me = me;
-      $('#who').textContent = me.name;
-      $('#contacto').href = me.contact;
-      const t = new Date().toLocaleDateString('es-ES', { timeZone: 'Europe/Madrid' });
-      S.mes = [Number(t.split('/')[2]), Number(t.split('/')[1])];
-      const inicial = (location.hash || '').replace('#', '');
-      if (['hoy', 'calendario', 'analisis'].includes(inicial)) abrirTab(inicial);
-      return recargar();
-    }).catch((e) => { if (e.message !== 'auth') $('#view').innerHTML = '<div class="vacio">No se pudo cargar. Recarga la página.</div>'; });
   })();
   </script></body></html>`;
 }

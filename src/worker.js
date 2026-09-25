@@ -53,7 +53,7 @@ async function clientFromSession(db, req) {
   const s = await requireRole(db, req, "client");
   if (!s) return null;
   const id = Number(s.subject.split(":")[1]);
-  return db.prepare("SELECT id, name, slug, email, strategy, status FROM clients WHERE id = ? AND status = 'active'").bind(id).first();
+  return db.prepare("SELECT id, name, slug, email, strategy, status, tier FROM clients WHERE id = ? AND status = 'active'").bind(id).first();
 }
 
 const pieceShape = (p) => p && ({
@@ -165,7 +165,7 @@ async function handle(req, env) {
 
     if (method === "GET" && pathname === "/api/me") {
       return j({
-        name: me.name, slug: me.slug, email: me.email, strategy: me.strategy,
+        name: me.name, slug: me.slug, email: me.email, strategy: me.strategy, tier: me.tier || "plan",
         contact: env.PABLO_CONTACT || "mailto:hola@daybydayconsulting.com",
       });
     }
@@ -273,7 +273,7 @@ async function handle(req, env) {
     }
     if (mC && method === "PATCH") {
       const b = await req.json().catch(() => ({}));
-      const fields = ["name", "email", "strategy", "nicho", "voz", "diferenciador", "historia", "preferencias", "experiencia", "contacto", "notas", "status"];
+      const fields = ["name", "email", "strategy", "nicho", "voz", "diferenciador", "historia", "preferencias", "experiencia", "contacto", "notas", "status", "tier"];
       const sets = [], vals = [];
       for (const f of fields) if (f in b) { sets.push(`${f} = ?`); vals.push(String(b[f] ?? "")); }
       if (!sets.length) return err("Nada que actualizar");

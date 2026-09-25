@@ -113,6 +113,7 @@ export function adminPage() {
     const esc = ${esc.toString()};
     const STAGE = ${JSON.stringify(STAGE_LABELS)};
     const STATUS = ${JSON.stringify(STATUS_LABELS)};
+    const TIERS = { plan: 'PLAN', produccion: 'PRODUCCIÓN', full: 'FULL' };
     const FICHA = ${JSON.stringify(FICHA)};
     const fmtK = (n) => n >= 1000 ? (n/1000).toFixed(1).replace('.', ',') + 'k' : String(n ?? 0);
     const mb = (b) => b ? (b / 1048576).toFixed(1) + ' MB' : '—';
@@ -150,8 +151,8 @@ export function adminPage() {
           '<p style="margin-top:12px;"><button class="btn" id="p_load">Cargar plan</button></p><div class="fb" id="p_fb"></div>' +
           '<p class="hint">Para escribir y editar día a día usa la TABLA dentro de la ficha de cada cliente — es lo cómodo. Este JSON es solo para cargas masivas.</p></section>' +
         '<section><h2>3 · Drops recientes (a producción)</h2><div id="tdrops"></div></section>';
-      $('#tclientes').innerHTML = S.clients.length ? '<table><tr><th>Cliente</th><th>Email</th><th>Estrategia</th><th>Piezas</th><th>A editar</th><th></th></tr>' +
-        S.clients.map((c) => '<tr><td><button class="linkbtn" data-cid="' + c.id + '">' + esc(c.name) + '</button></td><td>' + esc(c.email) + '</td><td>' + esc(c.strategy) + '</td><td>' + c.pieces_total + '</td><td>' + (c.waiting_edit ? '<b style="color:var(--rojo)">' + c.waiting_edit + '</b>' : '0') + '</td><td><button class="btn sec mini" data-cid="' + c.id + '">Abrir ficha</button></td></tr>').join('') + '</table>'
+      $('#tclientes').innerHTML = S.clients.length ? '<table><tr><th>Cliente</th><th>Tier</th><th>Email</th><th>Estrategia</th><th>Piezas</th><th>A editar</th><th></th></tr>' +
+        S.clients.map((c) => '<tr><td><button class="linkbtn" data-cid="' + c.id + '">' + esc(c.name) + '</button></td><td class="rend">' + (TIERS[c.tier] || 'PLAN') + '</td><td>' + esc(c.email) + '</td><td>' + esc(c.strategy) + '</td><td>' + c.pieces_total + '</td><td>' + (c.waiting_edit ? '<b style="color:var(--rojo)">' + c.waiting_edit + '</b>' : '0') + '</td><td><button class="btn sec mini" data-cid="' + c.id + '">Abrir ficha</button></td></tr>').join('') + '</table>'
         : '<p style="color:var(--gris);">Sin clientes aún.</p>';
       document.querySelectorAll('[data-cid]').forEach((b) => b.onclick = () => abrirFicha(Number(b.dataset.cid)));
       $('#p_client').innerHTML = S.clients.map((c) => '<option value="' + c.id + '">' + esc(c.name) + '</option>').join('');
@@ -199,10 +200,13 @@ export function adminPage() {
       renderPanel();
     }
     function formFicha() {
+      const tierSel = '<div><label>Tier del cliente</label><select id="f_tier">' +
+        Object.entries(TIERS).map(([k, v]) => '<option value="' + k + '"' + (S.D.client.tier === k ? ' selected' : '') + '>' + v + '</option>').join('') + '</select>' +
+        '<p class="hint" style="margin-top:6px;">Controla qué funcionalidades ve abiertas en su portal (Funcionalidades → subir de tier).</p></div>';
       return '<div class="fichagrid">' + FICHA.map(([k, label, ta]) =>
         '<div><label>' + label + '</label>' +
         (ta ? '<textarea class="f" id="f_' + k + '" rows="2">' + esc(S.D.client[k]) + '</textarea>'
-            : '<input id="f_' + k + '" value="' + esc(S.D.client[k]) + '">') + '</div>').join('') +
+            : '<input id="f_' + k + '" value="' + esc(S.D.client[k]) + '">') + '</div>').join('') + tierSel +
         '</div><p style="margin-top:14px;"><button class="btn" id="f_save">Guardar ficha</button>' +
         '<span class="hint" style="margin-left:14px;">Esta ficha alimenta la redacción de los guiones (voz, diferenciador, historia) y la planificación (estrategia del mes).</span></p><div class="fb" id="f_fb"></div>';
     }
@@ -267,6 +271,7 @@ export function adminPage() {
       $('#f_save').onclick = async () => {
         const body = {};
         FICHA.forEach(([k]) => { body[k] = $('#f_' + k).value; });
+        body.tier = $('#f_tier').value;
         try {
           await api('/api/admin/client/' + S.cid, {method:'PATCH', headers:{'content-type':'application/json'}, body: JSON.stringify(body)});
           fb('#f_fb', 'Ficha guardada', true);

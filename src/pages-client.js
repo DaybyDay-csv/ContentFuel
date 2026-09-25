@@ -310,38 +310,44 @@ export function appPage() {
       if (S.me.strategy) html += '<div class="estrategia">' + esc(S.me.strategy) + '</div>';
       if (p) html += tarjetaPieza(p, true);
       else if (S.plan.pieces && S.plan.pieces.length === 0) html += '<div class="vacio" style="margin-top:28px;">Tu plan llega tras la llamada de onboarding — lo cargamos nosotros y aquí te aparece día a día.<br><span style="font-size:14px;">¿Ya la tuviste? <a href="' + esc(S.me.contact) + '" target="_blank" rel="noopener" style="color:var(--tinta);">Escríbeme</a> y te lo monto hoy.</span></div>';
-      else html += '<div class="vacio" style="margin-top:28px;">Hoy no toca grabar. Disfruta el día — el plan sigue solo.</div>';
+      else html += '<div class="vacio" style="margin-top:28px;">Hoy no toca grabar. Disfruta el día — el plan sigue solo.<br><span style="font-size:14px;">¿Quieres adelantar contenido? <a href="#" id="irvideos" style="color:var(--tinta);">Súbelo en MIS VÍDEOS →</a></span></div>';
       if (nx && !p) html += '<div class="proxima"><div class="k">Tu próxima pieza</div><div class="t">' + esc(fmtFecha(nx.day)) + ' · ' + esc(nx.title) + '</div></div>';
       $('#view').innerHTML = html;
       cablearDrop(p || nx);
+      const irv = $('#irvideos'); if (irv) irv.onclick = (e) => { e.preventDefault(); abrirTab('videos'); };
       const copia = document.querySelector('.copiar');
       if (copia) copia.onclick = () => { navigator.clipboard.writeText($('#scripttxt').textContent).then(() => toast('Guión copiado')); };
     }
 
     // ---------- drop ----------
-    function cablearDrop(p) {
-      if (!p) return;
-      const zone = $('#dropzone'), inp = $('#fileinp');
-      if (!zone) return;
+    function bindDrop(zone, inp, getPiece, done) {
+      if (!zone || !inp) return;
       zone.onclick = () => inp.click();
       zone.ondragover = (e) => { e.preventDefault(); zone.classList.add('over'); };
       zone.ondragleave = () => zone.classList.remove('over');
       zone.ondrop = (e) => { e.preventDefault(); zone.classList.remove('over'); if (e.dataTransfer.files[0]) subir(e.dataTransfer.files[0]); };
       inp.onchange = () => { if (inp.files[0]) subir(inp.files[0]); };
       function subir(file) {
-        const bar = $('#pbar'), wrap = zone.querySelector('.progreso');
-        wrap.style.display = 'block';
-        const fd = new FormData(); fd.append('pieceId', p.id); fd.append('file', file);
+        const pieceId = getPiece();
+        if (!pieceId) { toast('Elige primero a qué pieza pertenece'); return; }
+        const bar = zone.querySelector('.progreso i'), wrap = zone.querySelector('.progreso');
+        if (wrap) wrap.style.display = 'block';
+        const fd = new FormData(); fd.append('pieceId', pieceId); fd.append('file', file);
         const x = new XMLHttpRequest();
         x.open('POST', '/api/upload');
-        x.upload.onprogress = (e) => { if (e.lengthComputable) bar.style.width = Math.round(e.loaded / e.total * 100) + '%'; };
+        x.upload.onprogress = (e) => { if (e.lengthComputable && bar) bar.style.width = Math.round(e.loaded / e.total * 100) + '%'; };
         x.onload = () => {
-          if (x.status === 200) { toast('Vídeo recibido — pasa a edición'); recargar(); }
-          else { let m = 'No se pudo subir'; try { m = JSON.parse(x.responseText).error || m; } catch(_){} toast(m); wrap.style.display = 'none'; bar.style.width = '0'; }
+          if (x.status === 200) { toast('Vídeo recibido — pasa a edición'); if (done) done(); }
+          else { let m = 'No se pudo subir'; try { m = JSON.parse(x.responseText).error || m; } catch(_){} toast(m); if (wrap) { wrap.style.display = 'none'; if (bar) bar.style.width = '0'; } }
         };
-        x.onerror = () => { toast('Error de red al subir'); wrap.style.display = 'none'; };
+        x.onerror = () => { toast('Error de red al subir'); if (wrap) { wrap.style.display = 'none'; if (bar) bar.style.width = '0'; } };
         x.send(fd);
       }
+    }
+    function cablearDrop(p) {
+      bindDrop($('#dropzone'), $('#fileinp'), () => (p || {}).id, recargar);
+      const copia = document.querySelector('.copiar');
+      if (copia) copia.onclick = () => { navigator.clipboard.writeText($('#scripttxt').textContent).then(() => toast('Guión copiado')); };
     }
 
     // ---------- CALENDARIO ----------
@@ -503,7 +509,19 @@ export function appPage() {
     // ---------- GALERÍA MIS VÍDEOS ----------
     function renderGaleria() {
       const piezas = (S.assets || []).filter((p) => p.filename);
+      const planList = (S.plan.pieces || []).slice().sort((a, b) => a.day.localeCompare(b.day));
+      const defaultId = S.today ? S.today.id : (S.next ? S.next.id : (planList[0] ? planList[0].id : ''));
       let html = '<h1 class="saludo">Mis <em>vídeos</em> —</h1>';
+      // uploader general: adelantar o subir para cualquier pieza
+      html += '<div class="card" style="margin-top:24px;">' +
+        '<div class="bloque" style="margin-top:0;"><div class="k">Soltar un vídeo</div><div class="v" style="font-size:15px;color:var(--gris);">Adelanta contenido o sube el de hoy: elige a qué pieza pertenece y suéltalo.</div></div>' +
+        (planList.length
+          ? '<select id="uplpiece" style="width:100%;padding:12px;border:1px solid var(--linea);border-radius:8px;background:var(--crema);font-size:14.5px;">' +
+            planList.map((p) => '<option value="' + p.id + '"' + (String(p.id) === String(defaultId) ? ' selected' : '') + '>' + esc(fmtFecha(p.day)) + ' — ' + esc(p.title) + ' · ' + (STATUS[p.status] || esc(p.status)) + '</option>').join('') + '</select>'
+          : '<p style="font-size:14.5px;color:var(--gris);margin-top:10px;">Cuando tengas un plan cargado, aquí eliges a qué pieza pertenece cada vídeo.</p>') +
+        (S.me.tier === 'plan' ? '<p class="hint" style="margin-top:10px;">El drop forma parte del tier PRODUCCIÓN — al soltar te contamos cómo subir.</p>' : '') +
+        '<div class="drop" id="upldrop" style="margin-top:14px;"><div class="d1">Arrastra aquí el vídeo o haz clic para elegirlo</div><div class="d2">Se asocia a la pieza seleccionada arriba</div><div class="progreso"><i></i></div></div>' +
+        '<input type="file" id="uplinp" accept="video/*,.mp4,.mov" style="display:none"></div>';
       if (!piezas.length) {
         html += '<div class="vacio" style="margin-top:28px;">Todavía no has soltado ningún vídeo.<br><span style="font-size:14px;">Cuando grabes la pieza del día, suéltala en HOY y aparecerá aquí con su estado.</span></div>';
       } else {
@@ -530,6 +548,7 @@ export function appPage() {
         '<button id="reqsend" style="border:none;border-radius:8px;background:var(--tinta);color:var(--crema);padding:12px 18px;font-family:&quot;IBM Plex Mono&quot;,monospace;font-size:10.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;">Pedir pieza</button>' +
         '<span id="reqfb" style="font-family:&quot;IBM Plex Mono&quot;,monospace;font-size:11.5px;color:#2E6B4F;"></span></div></div>';
       $('#view').innerHTML = html;
+      bindDrop($('#upldrop'), $('#uplinp'), () => Number($('#uplpiece') ? $('#uplpiece').value : 0), recargar);
       wireAcciones();
       document.querySelectorAll('[data-rep]').forEach((b) => b.onclick = () => pedirArchivo(Number(b.dataset.rep)));
       const send = $('#reqsend');

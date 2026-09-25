@@ -122,7 +122,7 @@ async function handle(req, env) {
     const s = await requireRole(db, req, "admin");
     return new Response(s ? adminPage() : adminLoginPage(), { headers: { "content-type": "text/html; charset=utf-8" } });
   }
-  if (method === "GET" && pathname === "/api/health") return j({ ok: true, time: new Date().toISOString() });
+  if (method === "GET" && pathname === "/api/health") return j({ ok: true, time: new Date().toISOString(), r2: !!env.DROPS });
 
   // ---------- auth cliente ----------
   if (method === "POST" && pathname === "/api/login") {

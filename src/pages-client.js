@@ -217,15 +217,17 @@ export function appPage() {
       const first = new Date(Date.UTC(y, m - 1, 1));
       let offset = (first.getUTCDay() + 6) % 7; // lunes=0
       const dias = new Date(Date.UTC(y, m, 0)).getUTCDate();
-      const porDia = {}; S.plan.forEach((p) => { porDia[p.day] = porDia[p.day] || []; porDia[p.day].push(p); });
+      const piezas = S.plan.pieces || [];
+      const porDia = {}; piezas.forEach((p) => { porDia[p.day] = porDia[p.day] || []; porDia[p.day].push(p); });
       const hoy = S.plan.today;
       let cells = ['L','M','X','J','V','S','D'].map((d) => '<div class="dow">' + d + '</div>').join('');
       for (let i = 0; i < offset; i++) cells += '<div class="dia out"></div>';
       for (let d = 1; d <= dias; d++) {
         const ds = y + '-' + String(m).padStart(2,'0') + '-' + String(d).padStart(2,'0');
         const ps = porDia[ds] || [];
+        const corto = (t) => t.length > 44 ? t.slice(0, 44).replace(/\s+\S*$/, '') + '…' : t;
         cells += '<div class="dia' + (ds === hoy ? ' hoy' : '') + '"><span>' + d + '</span>' +
-          ps.map((p) => '<div class="pieza"><span class="dot" style="background:' + (DOT[p.stage] || '#999') + '"></span>' + esc(p.title.slice(0, 46)) +
+          ps.map((p) => '<div class="pieza"><span class="dot" style="background:' + (DOT[p.stage] || '#999') + '"></span>' + esc(corto(p.title)) +
             '<span class="st">' + (STATUS[p.status] || p.status) + '</span></div>').join('') + '</div>';
       }
       $('#view').innerHTML = '<div class="mesnav"><button id="pmes">←</button><div class="m">' + MESES[m-1] + ' ' + y + '</div><button id="nmes">→</button></div>' +
@@ -284,6 +286,10 @@ export function appPage() {
       document.querySelectorAll('nav.tabs button').forEach((x) => x.classList.remove('on'));
       b.classList.add('on'); S.tab = b.dataset.tab; render();
     });
+    function abrirTab(nombre) {
+      const b = document.querySelector('nav.tabs button[data-tab="' + nombre + '"]');
+      if (b) b.click();
+    }
     $('#salir').onclick = async (e) => { e.preventDefault(); await fetch('/api/logout', {method:'POST'}); location.href = '/login'; };
     api('/api/me').then((me) => {
       S.me = me;
@@ -291,6 +297,8 @@ export function appPage() {
       $('#contacto').href = me.contact;
       const t = new Date().toLocaleDateString('es-ES', { timeZone: 'Europe/Madrid' });
       S.mes = [Number(t.split('/')[2]), Number(t.split('/')[1])];
+      const inicial = (location.hash || '').replace('#', '');
+      if (['hoy', 'calendario', 'analisis'].includes(inicial)) abrirTab(inicial);
       return recargar();
     }).catch((e) => { if (e.message !== 'auth') $('#view').innerHTML = '<div class="vacio">No se pudo cargar. Recarga la página.</div>'; });
   })();

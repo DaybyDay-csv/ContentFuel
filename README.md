@@ -58,9 +58,9 @@ Secrets en el Worker: `ADMIN_CODE` (panel interno), `N8N_KEY` (hook). Para el bo
 
 ## Pendientes
 
-- **R2:** activar una vez en dash.cloudflare.com (R2 → activate). Después, descomentar
-  el bloque `[[r2_buckets]]` en `wrangler.toml`, crear el bucket
-  (`wrangler r2 bucket create portal-drops`) y re-desplegar: el drop se enciende solo.
-- **Nombre del producto:** cambiar `routes[0].pattern` + `PUBLIC_BASE` y re-desplegar
-  (el DNS del custom domain se crea solo).
+- **Nombre del producto:** cambiar `routes[0].pattern` + `PUBLIC_BASE` en
+  `wrangler.toml` y re-desplegar (el DNS del custom domain se crea solo).
 - **Calendario del cliente** (sync Google Calendar) y análisis de competidores: fase 2.
+- R2 activado y verificado end-to-end el 2026-09-25 (drop → R2 → D1 → hook).
+  Nota: `wrangler r2 object get` puede devolver "key does not exist" sobre claves
+  recién escritas aunque existan — verificar con list/head, no con get del CLI.

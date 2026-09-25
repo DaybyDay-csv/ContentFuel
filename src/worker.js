@@ -61,6 +61,19 @@ const pieceShape = (p) => p && ({
   bullets: JSON.parse(p.bullets || "[]"), script: p.script, format: p.format, status: p.status,
 });
 
+async function latestAssets(db, pieceIds) {
+  if (!pieceIds.length) return {};
+  const ph = pieceIds.map(() => "?").join(",");
+  const { results } = await db.prepare(
+    `SELECT a.* FROM assets a
+     JOIN (SELECT piece_id, MAX(id) AS mid FROM assets WHERE piece_id IN (${ph}) GROUP BY piece_id) t
+     ON a.id = t.mid`
+  ).bind(...pieceIds).all();
+  const out = {};
+  for (const a of results) out[a.piece_id] = { filename: a.filename, size: a.size, uploaded_at: a.uploaded_at };
+  return out;
+}
+
 async function latestMetrics(db, pieceIds) {
   if (!pieceIds.length) return {};
   const ph = pieceIds.map(() => "?").join(",");
@@ -173,14 +186,18 @@ async function handle(req, env) {
     if (method === "GET" && pathname === "/api/today") {
       const today = madridToday();
       const p = await db.prepare("SELECT * FROM pieces WHERE client_id = ? AND day = ?").bind(me.id, today).first();
-      if (p) return j({ piece: pieceShape(p) });
+      if (p) {
+        const assets = await latestAssets(db, [p.id]);
+        return j({ piece: { ...pieceShape(p), asset: assets[p.id] || null } });
+      }
       const nx = await db.prepare("SELECT * FROM pieces WHERE client_id = ? AND day >= ? AND status = 'planned' ORDER BY day LIMIT 1").bind(me.id, today).first();
       return j({ piece: null, next: pieceShape(nx) });
     }
 
     if (method === "GET" && pathname === "/api/plan") {
       const { results } = await db.prepare("SELECT * FROM pieces WHERE client_id = ? ORDER BY day").bind(me.id).all();
-      return j({ today: madridToday(), pieces: results.map(pieceShape) });
+      const assets = await latestAssets(db, results.map((p) => p.id));
+      return j({ today: madridToday(), pieces: results.map((p) => ({ ...pieceShape(p), asset: assets[p.id] || null })) });
     }
 
     if (method === "GET" && pathname === "/api/assets") {
@@ -194,6 +211,7 @@ async function handle(req, env) {
 
     if (method === "POST" && pathname === "/api/upload") {
       if (!env.DROPS) return err("El almacenamiento de vídeos (R2) todavía no está activado en la cuenta — avísanos y lo encendemos", 503);
+      if ((me.tier || "plan") === "plan") return err("El drop de vídeos está en el tier PRODUCCIÓN — habla con Pablo para subir de tier", 403);
       const form = await req.formData();
       const file = form.get("file");
       const pieceId = Number(form.get("pieceId"));

@@ -43,11 +43,11 @@ const APP_CSS = `
   .drop{margin-top:28px;border:1.5px dashed var(--gris-suave);border-radius:12px;padding:38px 26px;text-align:center;color:var(--gris);transition:all .15s;cursor:pointer;}
   .drop.over{border-color:var(--tinta);color:var(--tinta);background:#fff;}
   .drop .d1{font-size:19px;font-weight:500;}
-  .drop .d2{font-family:'IBM Plex Mono',monospace;font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;margin-top:8px;color:var(--gris-suave);}
+  .drop .d2{font-family:'IBM Plex Mono',monospace;font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;margin-top:8px;color:var(--gris);}
   .progreso{margin-top:16px;height:6px;background:var(--linea);border-radius:3px;overflow:hidden;display:none;}
   .progreso i{display:block;height:100%;width:0;background:var(--tinta);transition:width .2s;}
   .cadena{margin-top:24px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
-  .cadena .estado{font-family:'IBM Plex Mono',monospace;font-size:10.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;padding:6px 12px;border-radius:999px;border:1px solid var(--linea);color:var(--gris-suave);}
+  .cadena .estado{font-family:'IBM Plex Mono',monospace;font-size:10.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;padding:6px 12px;border-radius:999px;border:1px solid var(--linea);color:var(--gris);}
   .cadena .estado.on{background:var(--tinta);border-color:var(--tinta);color:var(--crema);}
   .cadena .flecha{color:var(--gris-suave);}
   .proxima{border:1px solid var(--linea);border-radius:10px;padding:18px 22px;margin-top:28px;background:#fff;}
@@ -55,19 +55,19 @@ const APP_CSS = `
   .proxima .t{margin-top:6px;font-size:19px;}
   .mesnav{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;}
   .mesnav .m{font-family:'IBM Plex Mono',monospace;font-size:13px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;}
-  .mesnav button{background:none;border:1px solid var(--linea);border-radius:8px;padding:7px 13px;font-family:'IBM Plex Mono',monospace;font-size:13px;}
+  .mesnav button{background:none;border:1px solid var(--linea);border-radius:8px;padding:10px 16px;font-family:'IBM Plex Mono',monospace;font-size:13px;}
   .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:7px;}
-  .cal .dow{font-family:'IBM Plex Mono',monospace;font-size:9.5px;letter-spacing:.12em;color:var(--gris-suave);text-transform:uppercase;text-align:center;padding-bottom:2px;}
+  .cal .dow{font-family:'IBM Plex Mono',monospace;font-size:9.5px;letter-spacing:.12em;color:var(--gris);text-transform:uppercase;text-align:center;padding-bottom:2px;}
   .cal .dia{min-height:92px;border:1px solid var(--linea);border-radius:8px;padding:8px;background:#fff;font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--gris);}
   .cal .dia.out{background:transparent;border-style:dashed;color:var(--gris-suave);}
   .cal .dia.hoy{border:1.5px solid var(--rojo);}
   .cal .pieza{margin-top:6px;font-family:'Source Serif 4',serif;font-size:12.5px;line-height:1.3;color:var(--tinta);border-top:2px solid var(--linea);padding-top:5px;}
   .cal .pieza .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:1px;}
-  .cal .pieza .st{display:block;font-family:'IBM Plex Mono',monospace;font-size:8.5px;letter-spacing:.1em;color:var(--gris-suave);margin-top:3px;text-transform:uppercase;}
+  .cal .pieza .st{display:block;font-family:'IBM Plex Mono',monospace;font-size:8.5px;letter-spacing:.1em;color:var(--gris);margin-top:3px;text-transform:uppercase;}
   .leyenda{display:flex;gap:18px;flex-wrap:wrap;margin-top:16px;font-family:'IBM Plex Mono',monospace;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--gris);}
   .leyenda .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:0;}
   .periodos{display:flex;gap:14px;flex-wrap:wrap;margin-bottom:26px;}
-  .periodos button{background:none;border:1px solid var(--linea);border-radius:999px;padding:8px 16px;font-family:'IBM Plex Mono',monospace;font-size:11px;font-weight:600;letter-spacing:.12em;color:var(--gris);text-transform:uppercase;}
+  .periodos button{background:none;border:1px solid var(--linea);border-radius:999px;padding:11px 18px;font-family:'IBM Plex Mono',monospace;font-size:11px;font-weight:600;letter-spacing:.12em;color:var(--gris);text-transform:uppercase;}
   .periodos button.on{background:var(--tinta);border-color:var(--tinta);color:var(--crema);}
   .podio{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;}
   .podio .p{border:1.5px solid var(--tinta);border-radius:10px;background:#fff;padding:18px 18px 16px;}
@@ -94,7 +94,7 @@ const APP_CSS = `
   .fcard .badge.pronto{background:transparent;color:var(--gris);border:1px dashed var(--gris-suave);}
   .fcard .desc{font-size:14.5px;line-height:1.5;color:var(--gris);flex:1;}
   .fcard .acc{display:flex;justify-content:flex-end;}
-  .fcard button.go{padding:9px 16px;border:none;border-radius:8px;background:var(--tinta);color:var(--crema);font-family:'IBM Plex Mono',monospace;font-size:10px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;}
+  .fcard button.go{padding:12px 18px;border:none;border-radius:8px;background:var(--tinta);color:var(--crema);font-family:'IBM Plex Mono',monospace;font-size:10px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;}
   .fcard button.go.lock{background:transparent;color:var(--tinta);border:1.5px solid var(--tinta);}
   .introf{font-size:17px;color:var(--gris);max-width:640px;line-height:1.55;}
   /* ---- modal tier ---- */
@@ -124,7 +124,6 @@ const APP_CSS = `
     .bottombar button.on{color:var(--crema);border-top:2px solid var(--crema);}
     .fgrid{grid-template-columns:1fr;}
     .podio{grid-template-columns:1fr;}
-    .cal{grid-template-columns:repeat(2,1fr);}
     .saludo{font-size:30px;}
     .wrap{padding:26px 20px 100px;}
   }
@@ -202,12 +201,12 @@ export function appPage() {
   </main>
   <nav class="bottombar">
     <button data-tab="hoy" class="on">HOY</button>
-    <button data-tab="calendario">PLAN</button>
+    <button data-tab="calendario">CALENDARIO</button>
     <button data-tab="analisis">ANÁLISIS</button>
     <button data-tab="funcionalidades">MÁS</button>
   </nav>
   <div class="overlay" id="overlay"><div class="modal" id="modal"></div></div>
-  <div class="toast" id="toast"></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script>
   (function(){
     const $ = (s) => document.querySelector(s);
@@ -219,8 +218,15 @@ export function appPage() {
     const TIER_ORDER = ${JSON.stringify(TIER_ORDER)};
     const TIER_LABEL = ${JSON.stringify(TIER_LABEL)};
     const TIER_ANYADE = ${JSON.stringify(TIER_ANYADE)};
-    const DOT = {educar:'#A9A6B0', entretener:'#B3362B', conectar:'#14131A', convertir:'#1C1B24'};
-    const S = { me:null, today:null, next:null, plan:[], analysis:[], tab:'hoy', mes:null, periodo:'SEMANA' };
+    const DOT = {educar:'#8B8894', entretener:'#B3362B', conectar:'#14131A', convertir:'#B07D2B'};
+    const MESES_C = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+    const fmtFecha = (day) => {
+      if (!day) return '';
+      const [y, m, d] = day.split('-');
+      const hoyAnio = new Date().toLocaleDateString('es-ES', { timeZone: 'Europe/Madrid' }).split('/')[2];
+      return (y !== hoyAnio ? Number(d) + ' ' + MESES_C[Number(m) - 1] + ' ' + y : Number(d) + ' ' + MESES_C[Number(m) - 1]);
+    };
+    const S = { me:null, today:null, next:null, plan:[], analysis:[], tab:'hoy', mes:null, periodo:'MES' };
 
     async function api(path, opts) {
       const r = await fetch(path, opts);
@@ -233,18 +239,18 @@ export function appPage() {
 
     // ---------- HOY ----------
     function chipEstado(p) {
-      const pasos = ['grabado','editing','scheduled','published'];
+      const pasos = ['planned','grabado','editing','scheduled','published'];
       const idx = pasos.indexOf(p.status);
-      const nombres = ['GRABADO','EN EDICIÓN','PROGRAMADO','PUBLICADO'];
+      const nombres = ['PLANIFICADO','GRABADO','EN EDICIÓN','PROGRAMADO','PUBLICADO'];
       return '<div class="cadena">' + nombres.map((n,i) =>
         '<span class="estado' + (idx >= i ? ' on' : '') + '">' + n + '</span>' +
-        (i < 3 ? '<span class="flecha">→</span>' : '')
+        (i < 4 ? '<span class="flecha">→</span>' : '')
       ).join('') + '</div>';
     }
     function tarjetaPieza(p, esHoy) {
       return '<div class="card">' +
         '<div class="chips"><span class="chip">' + (esHoy ? 'HOY TE TOCA GRABAR' : 'PRÓXIMA PIEZA') + '</span>' +
-        '<span class="chip ghost">' + (STAGE[p.stage] || p.stage) + ' · ' + esc(p.day) + '</span></div>' +
+        '<span class="chip ghost">' + (STAGE[p.stage] || p.stage) + ' · ' + esc(fmtFecha(p.day)) + '</span></div>' +
         '<div class="titulo">' + esc(p.title) + '</div>' +
         (p.why ? '<div class="bloque"><div class="k">Para quién lo grabas</div><div class="v">' + esc(p.why) + '</div></div>' : '') +
         (p.bullets && p.bullets.length ? '<div class="bloque"><div class="k">Si quieres hacerlo con tus palabras</div><ul class="bullets">' +
@@ -256,16 +262,18 @@ export function appPage() {
         '<div class="d2">o haz clic para elegir el archivo</div>' +
         '<div class="progreso"><i id="pbar"></i></div></div>' +
         '<input type="file" id="fileinp" accept="video/*,.mp4,.mov" style="display:none">' +
+        (p.asset ? '<div class="bloque"><div class="k">Ya subiste este vídeo</div><div class="v" style="font-family:&quot;IBM Plex Mono&quot;,monospace;font-size:13px;">' + esc(p.asset.filename) + ' — ' + esc(fmtFecha(String(p.asset.uploaded_at).slice(0, 10))) + '</div><div style="font-size:13px;color:var(--gris);margin-top:4px;">Si vuelves a soltar uno, lo reemplaza.</div></div>' : '') +
         chipEstado(p) + '</div>';
     }
     function renderHoy() {
       const p = S.today, nx = S.next;
       const nombre = S.me.name.split(' ')[0];
-      let html = '<div class="saludo">Hola, <em>' + esc(nombre) + '</em> —</div>';
+      let html = '<h1 class="saludo">Hola, <em>' + esc(nombre) + '</em> —</h1>';
       if (S.me.strategy) html += '<div class="estrategia">' + esc(S.me.strategy) + '</div>';
       if (p) html += tarjetaPieza(p, true);
+      else if (S.plan.pieces && S.plan.pieces.length === 0) html += '<div class="vacio" style="margin-top:28px;">Tu plan llega tras la llamada de onboarding — lo cargamos nosotros y aquí te aparece día a día.<br><span style="font-size:14px;">¿Ya la tuviste? <a href="' + esc(S.me.contact) + '" target="_blank" rel="noopener" style="color:var(--tinta);">Escríbeme</a> y te lo monto hoy.</span></div>';
       else html += '<div class="vacio" style="margin-top:28px;">Hoy no toca grabar. Disfruta el día — el plan sigue solo.</div>';
-      if (nx && !p) html += '<div class="proxima"><div class="k">Tu próxima pieza</div><div class="t">' + esc(nx.day) + ' · ' + esc(nx.title) + '</div></div>';
+      if (nx && !p) html += '<div class="proxima"><div class="k">Tu próxima pieza</div><div class="t">' + esc(fmtFecha(nx.day)) + ' · ' + esc(nx.title) + '</div></div>';
       $('#view').innerHTML = html;
       cablearDrop(p || nx);
       const copia = document.querySelector('.copiar');
@@ -301,6 +309,7 @@ export function appPage() {
     // ---------- CALENDARIO ----------
     const MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
     function renderCal() {
+      if (!S.plan.today) { $('#view').innerHTML = '<div class="vacio">Cargando tu plan…</div>'; return; }
       const [y, m] = S.mes;
       const first = new Date(Date.UTC(y, m - 1, 1));
       let offset = (first.getUTCDay() + 6) % 7;
@@ -333,6 +342,7 @@ export function appPage() {
       return t.toISOString().slice(0, 10);
     }
     function renderAnalisis() {
+      if (!S.plan.today) { $('#view').innerHTML = '<div class="vacio">Cargando tu rendimiento…</div>'; return; }
       const desde = inicioPeriodo();
       const con = S.analysis.filter((p) => p.metrics && p.day >= desde && p.day <= S.plan.today);
       con.sort((a, b) => (b.metrics.views || 0) - (a.metrics.views || 0));
@@ -344,7 +354,7 @@ export function appPage() {
         html += '<div class="vacio">Aún no hay publicaciones con datos en este período.<br><span style="font-size:14px;">Se irá rellenando con el paso del tiempo.</span></div>';
       } else {
         html += '<div class="podio">' + top.map((p, i) =>
-          '<div class="p p' + (i + 1) + '"><div class="pos">' + (i + 1) + 'º · ' + esc(p.day) + '</div>' +
+          '<div class="p p' + (i + 1) + '"><div class="pos">' + (i + 1) + 'º · ' + esc(fmtFecha(p.day)) + '</div>' +
           '<div class="tt">' + esc(p.title) + '</div>' +
           '<div class="mm">' + fmtK(p.metrics.views) + ' vistas · ' + fmtK(p.metrics.likes) + ' likes · ' + fmtK(p.metrics.shares) + ' compartidos</div></div>').join('') + '</div>' +
           '<div class="totales">' +
@@ -366,14 +376,14 @@ export function appPage() {
       return 'subir';
     }
     function renderFuncionalidades() {
-      let html = '<div class="saludo">Todo lo que <em>tu plan</em> puede hacer —</div>' +
+      let html = '<h1 class="saludo">Todo lo que <em>tu plan</em> puede hacer —</h1>' +
         '<p class="introf">Esto es todo lo que hay detrás de tu portal. Lo que ya usas, y lo que se enciende al crecer de tier. Si algo te tira, está a una conversación de distancia.</p><div class="fgrid">';
       for (const f of FEATURES) {
         const st = estadoFeature(f);
         const badge = st === 'abierto' ? '<span class="badge">En tu tier</span>'
-          : st === 'incluido' ? '<span class="badge">Ya incluido</span>'
+          : st === 'incluido' ? '<span class="badge">Ya en tu tier</span>'
           : st === 'pronto' ? '<span class="badge pronto">Próximamente</span>'
-          : '<span class="badge lock">Tier ' + TIER_LABEL[f.tier] + '</span>';
+          : '<span class="badge lock">Tier ' + TIER_LABEL[f.tier] + (f.fase ? ' · ' + f.fase.toUpperCase() : '') + '</span>';
         const btn = '<button class="go' + (st === 'abierto' ? '' : ' lock') + '" data-fid="' + f.id + '">' + f.accion + '</button>';
         html += '<div class="fcard' + (st === 'abierto' ? ' disponible' : '') + '"><div class="head"><div class="nombre">' + esc(f.nombre) + '</div>' + badge + '</div>' +
           '<div class="desc">' + esc(f.desc) + '</div><div class="acc">' + btn + '</div></div>';
@@ -388,17 +398,19 @@ export function appPage() {
       if (st === 'abierto') { if (f.vista) abrirTab(f.vista); return; }
       let h3, p, ul = '';
       if (st === 'subir') {
+        const pitch = { produccion: 'Dejas de editar: sueltas el vídeo aquí y lo recibes publicado en tus redes.', full: 'Multiplicamos lo que te funciona y miramos tu nicho por ti, cada mes.' }[f.tier] || '';
         h3 = 'Esto está en el tier ' + TIER_LABEL[f.tier];
-        p = 'Tu plan actual es ' + TIER_LABEL[S.me.tier] + '. El tier ' + TIER_LABEL[f.tier] + ' añade:';
+        p = pitch + ' Tu plan actual es ' + TIER_LABEL[S.me.tier] + '. El tier ' + TIER_LABEL[f.tier] + ' añade:' +
+          '<br><span style="font-size:13.5px;color:var(--tinta);">¿Cuánto cuesta? Te lo digo yo en 2 minutos, sin compromiso — un WhatsApp y hablamos.</span>';
         ul = TIER_ANYADE[f.tier].map((x) => '<li>' + esc(x) + '</li>').join('');
       } else if (st === 'incluido') {
         h3 = 'Ya lo tienes incluido';
         p = 'Esta funcionalidad forma parte de tu tier ' + TIER_LABEL[S.me.tier] + ' y llega con la ' + f.fase.toLowerCase() + '. Te avisamos en cuanto se encienda.';
       } else {
         h3 = 'Próximamente';
-        p = 'Está en el horno. Si quieres que te avisemos personalmente cuando salga, dínoslo.';
+        p = 'Está en el horno. Si quieres que te avisemos personalmente cuando salga, dínoslo por WhatsApp y te apunto.';
       }
-      $('#modal').innerHTML = '<span class="chip ghost">' + esc(f.nombre) + '</span><h3>' + esc(h3) + '</h3><p>' + esc(p) + '</p>' +
+      $('#modal').innerHTML = '<span class="chip ghost">' + esc(f.nombre) + '</span><h3>' + esc(h3) + '</h3><p>' + p + '</p>' +
         (ul ? '<ul>' + ul + '</ul>' : '') +
         '<div class="cta"><a href="' + esc(S.me.contact) + '" target="_blank" rel="noopener">Hablar con Pablo</a><button id="mclose">Cerrar</button></div>';
       $('#overlay').classList.add('on');
@@ -421,17 +433,28 @@ export function appPage() {
     $('#tierchip').onclick = () => abrirTab('funcionalidades');
     $('#salir').onclick = $('#salirm').onclick = async (e) => { e.preventDefault(); await fetch('/api/logout', {method:'POST'}); location.href = '/login'; };
     $('#overlay').onclick = (e) => { if (e.target === $('#overlay')) $('#overlay').classList.remove('on'); };
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('#overlay').classList.remove('on'); });
+    window.addEventListener('hashchange', () => {
+      const t = (location.hash || '').replace('#', '');
+      if (['hoy','calendario','analisis','funcionalidades'].includes(t) && t !== S.tab) setTab(t);
+    });
 
-    api('/api/me').then((me) => {
-      S.me = me;
-      $('#tierv').textContent = TIER_LABEL[me.tier] || 'PLAN';
-      $('#contacto').href = me.contact;
-      const t = new Date().toLocaleDateString('es-ES', { timeZone: 'Europe/Madrid' });
-      S.mes = [Number(t.split('/')[2]), Number(t.split('/')[1])];
-      const inicial = (location.hash || '').replace('#', '');
-      if (['hoy', 'calendario', 'analisis', 'funcionalidades'].includes(inicial)) setTab(inicial);
-      return recargar();
-    }).catch((e) => { if (e.message !== 'auth') $('#view').innerHTML = '<div class="vacio">No se pudo cargar. Recarga la página.</div>'; });
+    async function cargar() {
+      try {
+        S.me = await api('/api/me');
+        $('#tierv').textContent = TIER_LABEL[S.me.tier] || 'PLAN';
+        $('#contacto').href = S.me.contact;
+        const t = new Date().toLocaleDateString('es-ES', { timeZone: 'Europe/Madrid' });
+        S.mes = [Number(t.split('/')[2]), Number(t.split('/')[1])];
+        await recargar();
+        const inicial = (location.hash || '').replace('#', '');
+        if (['hoy','calendario','analisis','funcionalidades'].includes(inicial) && inicial !== S.tab) setTab(inicial);
+      } catch (e) {
+        if (e.message === 'auth') return;
+        $('#view').innerHTML = '<div class="vacio">No se pudo cargar (la API respondió mal o tu conexión falló).<br><br><button class="go" style="border:1.5px solid var(--tinta);background:transparent;color:var(--tinta);" onclick="location.reload()">Reintentar</button></div>';
+      }
+    }
+    cargar();
     async function recargar() {
       const [t, p, a] = await Promise.all([api('/api/today'), api('/api/plan'), api('/api/analysis')]);
       S.today = t.piece; S.next = t.next; S.plan = p; S.analysis = a.pieces;

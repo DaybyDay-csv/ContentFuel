@@ -26,6 +26,8 @@ export const BRAND_CSS = `
   button{font-family:inherit;cursor:pointer;}
   input,select,textarea{font-family:inherit;color:inherit;}
   ::selection{background:var(--tinta);color:var(--crema);}
+  :focus-visible{outline:2px solid var(--tinta);outline-offset:2px;border-radius:4px;}
+  h1,h2,h3{margin:0;font-weight:500;}
 `;
 
 export function head(title, extraCss = "") {

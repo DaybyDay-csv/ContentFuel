@@ -1,10 +1,10 @@
-// pages-admin.js — Panel interno: clientes · ficha de onboarding editable · contenido · métricas · drops
+// pages-admin.js — Panel interno: clientes · ficha editable · plan mensual en tabla editable · métricas · drops
 import { head, LOGO_SVG, STAGE_LABELS, STATUS_LABELS } from "./brand.js";
 
 const ADMIN_CSS = `
   body{min-height:100vh;}
-  .wrap{max-width:1080px;margin:0 auto;padding:36px 24px 90px;}
-  header.top{max-width:1080px;margin:0 auto;padding:22px 24px 0;display:flex;align-items:center;gap:12px;}
+  .wrap{max-width:1460px;margin:0 auto;padding:36px 24px 90px;}
+  header.top{max-width:1460px;margin:0 auto;padding:22px 24px 0;display:flex;align-items:center;gap:12px;}
   header.top .brand{display:flex;align-items:center;gap:10px;color:var(--tinta);}
   header.top .brand span{font-family:'IBM Plex Mono',monospace;font-size:12px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;}
   header.top a{margin-left:auto;font-family:'IBM Plex Mono',monospace;font-size:12px;color:var(--gris);text-decoration:none;border-bottom:1px solid var(--linea);}
@@ -19,14 +19,13 @@ const ADMIN_CSS = `
   label{display:block;font-family:'IBM Plex Mono',monospace;font-size:9.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--gris);margin:0 0 5px;}
   input,select,textarea{width:100%;padding:10px 12px;border:1px solid var(--linea);border-radius:8px;background:var(--crema);font-size:14.5px;}
   textarea{font-family:'IBM Plex Mono',monospace;font-size:12.5px;line-height:1.55;min-height:190px;resize:vertical;}
-  textarea.f{min-height:52px;font-family:'Source Serif 4',serif;font-size:14.5px;line-height:1.5;}
+  textarea.f{min-height:40px;font-family:'Source Serif 4',serif;font-size:14.5px;line-height:1.5;}
   .row{display:grid;gap:12px;}
   .row.c4{grid-template-columns:1fr 1fr 1fr 1.4fr;}
   .row.c3{grid-template-columns:1fr 1fr 1fr;}
-  .row.c6{grid-template-columns:1.4fr repeat(5,1fr);}
   .fichagrid{display:grid;grid-template-columns:1fr 1fr;gap:14px;}
-  .fichagrid .full{grid-column:1/-1;}
   .btn{padding:11px 18px;border:none;border-radius:8px;background:var(--tinta);color:var(--crema);font-family:'IBM Plex Mono',monospace;font-size:11.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;}
+  .btn:disabled{opacity:.4;cursor:default;}
   .btn.sec{background:transparent;color:var(--tinta);border:1px solid var(--tinta);}
   .btn.mini{padding:6px 10px;font-size:9.5px;border-radius:6px;}
   .linkbtn{background:none;border:none;padding:0;font-family:inherit;font-size:inherit;color:var(--tinta);text-decoration:underline;text-underline-offset:3px;cursor:pointer;text-align:left;}
@@ -46,9 +45,24 @@ const ADMIN_CSS = `
   .top3 .i{font-family:'IBM Plex Mono',monospace;font-size:10px;color:var(--gris);letter-spacing:.1em;margin-right:8px;}
   .rend{font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--gris);white-space:nowrap;}
   select.mini{width:auto;padding:6px 8px;font-size:12px;font-family:'IBM Plex Mono',monospace;}
-  .editorpieza{border:1.5px dashed var(--tinta);border-radius:10px;padding:20px;margin-top:16px;background:var(--crema);}
-  .editorpieza .acciones{display:flex;gap:10px;margin-top:14px;}
-  @media (max-width:720px){ .fichagrid{grid-template-columns:1fr;} .row.c4,.row.c6{grid-template-columns:1fr;} }
+  .accionesplan{display:flex;gap:10px;align-items:center;margin-bottom:12px;}
+  .accionesplan .spacer{margin-left:auto;font-family:'IBM Plex Mono',monospace;font-size:10px;letter-spacing:.1em;color:var(--gris-suave);text-transform:uppercase;}
+  /* ---- tabla editable del plan ---- */
+  .scrollx{overflow-x:auto;border:1px solid var(--linea);border-radius:10px;}
+  .tabla-c{table-layout:fixed;width:100%;min-width:1180px;}
+  .tabla-c th{background:#fff;padding:10px 6px 8px 0;}
+  .tabla-c td{padding:3px 5px;border-bottom:1px solid var(--linea);vertical-align:top;}
+  .tabla-c tr:last-child td{border-bottom:none;}
+  .tabla-c input,.tabla-c textarea,.tabla-c select{width:100%;border:1px solid transparent;background:transparent;padding:7px 6px;border-radius:6px;font-size:13.5px;}
+  .tabla-c input:focus,.tabla-c textarea:focus,.tabla-c select:focus{background:#fff;border-color:var(--tinta);outline:none;}
+  .tabla-c textarea{font-family:'IBM Plex Mono',monospace;font-size:12px;line-height:1.5;}
+  .tabla-c .c-tit input{font-family:'Source Serif 4',serif;font-size:14px;}
+  .tabla-c .c-why textarea{font-family:'Source Serif 4',serif;font-size:13.5px;line-height:1.45;}
+  .tabla-c select{font-family:'IBM Plex Mono',monospace;font-size:11px;}
+  .tabla-c tr.dirty{background:#F5EFDF;}
+  .tabla-c tr.nueva{background:#EDF2EC;}
+  .tabla-c td.vacia{padding:16px;color:var(--gris);text-align:center;font-style:italic;}
+  @media (max-width:720px){ .fichagrid{grid-template-columns:1fr;} .row.c4{grid-template-columns:1fr;} }
 `;
 
 const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -102,7 +116,7 @@ export function adminPage() {
     const FICHA = ${JSON.stringify(FICHA)};
     const fmtK = (n) => n >= 1000 ? (n/1000).toFixed(1).replace('.', ',') + 'k' : String(n ?? 0);
     const mb = (b) => b ? (b / 1048576).toFixed(1) + ' MB' : '—';
-    const S = { view: 'panel', cid: null, D: null, clients: [], drops: [], edit: null };
+    const S = { view: 'panel', cid: null, D: null, clients: [], drops: [], dirty: {}, newRows: [], nid: 0 };
 
     async function api(path, opts) {
       const r = await fetch(path, opts);
@@ -129,12 +143,12 @@ export function adminPage() {
             '<div><label>Código de acceso</label><input id="c_code" placeholder="p. ej. LAURA-DEMO-2026"></div>' +
             '<div><label>Estrategia del mes</label><input id="c_strat" placeholder="Quincena 1 TOF · Quincena 2 BOF"></div></div>' +
           '<p style="margin-top:12px;"><button class="btn" id="c_add">Dar de alta</button></p><div class="fb" id="c_fb"></div></section>' +
-        '<section><h2>2 · Plan mensual (guiones)</h2>' +
+        '<section><h2>2 · Carga masiva de plan (JSON opcional)</h2>' +
           '<div class="row c3 mb"><div><label>Cliente</label><select id="p_client"></select></div>' +
           '<div style="grid-column:span 2;"><label>&nbsp;</label><button class="btn sec" id="p_example" type="button">Insertar ejemplo de estructura</button></div></div>' +
           '<textarea id="p_json"></textarea>' +
           '<p style="margin-top:12px;"><button class="btn" id="p_load">Cargar plan</button></p><div class="fb" id="p_fb"></div>' +
-          '<p class="hint">UPSERT por (cliente, día). También puedes redactar pieza a pieza dentro de la ficha de cada cliente.</p></section>' +
+          '<p class="hint">Para escribir y editar día a día usa la TABLA dentro de la ficha de cada cliente — es lo cómodo. Este JSON es solo para cargas masivas.</p></section>' +
         '<section><h2>3 · Drops recientes (a producción)</h2><div id="tdrops"></div></section>';
       $('#tclientes').innerHTML = S.clients.length ? '<table><tr><th>Cliente</th><th>Email</th><th>Estrategia</th><th>Piezas</th><th>A editar</th><th></th></tr>' +
         S.clients.map((c) => '<tr><td><button class="linkbtn" data-cid="' + c.id + '">' + esc(c.name) + '</button></td><td>' + esc(c.email) + '</td><td>' + esc(c.strategy) + '</td><td>' + c.pieces_total + '</td><td>' + (c.waiting_edit ? '<b style="color:var(--rojo)">' + c.waiting_edit + '</b>' : '0') + '</td><td><button class="btn sec mini" data-cid="' + c.id + '">Abrir ficha</button></td></tr>').join('') + '</table>'
@@ -173,7 +187,7 @@ export function adminPage() {
 
     // ================= VISTA FICHA CLIENTE =================
     async function abrirFicha(id) {
-      S.view = 'cliente'; S.cid = id; S.edit = null;
+      S.view = 'cliente'; S.cid = id; S.dirty = {}; S.newRows = [];
       location.hash = 'cliente/' + id;
       const d = await api('/api/admin/client/' + id);
       S.D = d;
@@ -186,39 +200,49 @@ export function adminPage() {
     }
     function formFicha() {
       return '<div class="fichagrid">' + FICHA.map(([k, label, ta]) =>
-        '<div' + (ta ? '' : '') + '><label>' + label + '</label>' +
+        '<div><label>' + label + '</label>' +
         (ta ? '<textarea class="f" id="f_' + k + '" rows="2">' + esc(S.D.client[k]) + '</textarea>'
             : '<input id="f_' + k + '" value="' + esc(S.D.client[k]) + '">') + '</div>').join('') +
         '</div><p style="margin-top:14px;"><button class="btn" id="f_save">Guardar ficha</button>' +
         '<span class="hint" style="margin-left:14px;">Esta ficha alimenta la redacción de los guiones (voz, diferenciador, historia) y la planificación (estrategia del mes).</span></p><div class="fb" id="f_fb"></div>';
     }
-    function editorPieza() {
-      const p = S.edit === 'new'
-        ? { id: null, day: '', title: '', stage: 'educar', why: '', bullets: [], script: '', format: 'reel' }
-        : S.D.pieces.find((x) => x.id === S.edit);
-      if (!p) return '';
-      return '<div class="editorpieza"><div class="row c4 mb">' +
-        '<div><label>Día</label><input id="e_day" type="date" value="' + esc(p.day) + '"></div>' +
-        '<div><label>Etapa</label><select id="e_stage">' + Object.entries(STAGE).map(([k, v]) => '<option value="' + k + '"' + (p.stage === k ? ' selected' : '') + '>' + v + '</option>').join('') + '</select></div>' +
-        '<div><label>Formato</label><input id="e_format" value="' + esc(p.format) + '"></div>' +
-        '<div><label>Estado</label><select id="e_status">' + Object.entries(STATUS).map(([k, v]) => '<option value="' + k + '"' + (p.status === k ? ' selected' : '') + '>' + v + '</option>').join('') + '</select></div></div>' +
-        '<div class="mb"><label>Título / gancho</label><input id="e_title" value="' + esc(p.title) + '"></div>' +
-        '<div class="mb"><label>Para quién lo graba (info justa para mentalizarse)</label><textarea class="f" id="e_why" rows="2">' + esc(p.why) + '</textarea></div>' +
-        '<div class="row c3 mb"><div><label>Bullets (uno por línea)</label><textarea id="e_bullets" rows="4">' + esc((p.bullets || []).join('\\n')) + '</textarea></div>' +
-        '<div style="grid-column:span 2;"><label>Guión palabra por palabra</label><textarea id="e_script" rows="4">' + esc(p.script) + '</textarea></div></div>' +
-        '<div class="acciones"><button class="btn" id="e_save">Guardar pieza</button><button class="btn sec" id="e_cancel">Cancelar</button></div><div class="fb" id="e_fb"></div></div>';
+    function filaTabla(p) {
+      const id = esc(String(p.id));
+      const sel = (map, actual) => Object.entries(map).map(([k, v]) => '<option value="' + k + '"' + (actual === k ? ' selected' : '') + '>' + v + '</option>').join('');
+      return '<tr data-row="' + id + '">' +
+        '<td class="c-dia"><input data-id="' + id + '" data-f="day" type="date" value="' + esc(p.day) + '"></td>' +
+        '<td class="c-tit"><input data-id="' + id + '" data-f="title" value="' + esc(p.title) + '"></td>' +
+        '<td><select class="mini" data-id="' + id + '" data-f="stage">' + sel(STAGE, p.stage) + '</select></td>' +
+        '<td class="c-why"><textarea data-id="' + id + '" data-f="why" rows="2">' + esc(p.why) + '</textarea></td>' +
+        '<td class="c-bul"><textarea data-id="' + id + '" data-f="bullets" rows="2">' + esc((p.bullets || []).join('\\n')) + '</textarea></td>' +
+        '<td class="c-guion"><textarea data-id="' + id + '" data-f="script" rows="3">' + esc(p.script) + '</textarea></td>' +
+        '<td class="c-fmt"><input data-id="' + id + '" data-f="format" value="' + esc(p.format) + '"></td>' +
+        '<td><select class="mini" data-st="' + id + '">' + sel(STATUS, p.status) + '</select></td>' +
+        '<td class="rend">' + (p.metrics ? fmtK(p.metrics.views) + ' vistas<br>' + fmtK(p.metrics.likes) + ' likes · ' + fmtK(p.metrics.reach) + ' alc.' : '—') + '</td></tr>';
+    }
+    function siguienteDia() {
+      let max = '';
+      for (const p of S.D.pieces) if (p.day > max) max = p.day;
+      if (!max) return new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Madrid' });
+      const d = new Date(max + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 1);
+      return d.toISOString().slice(0, 10);
     }
     function renderCliente() {
       const c = S.D.client;
-      let contenido;
-      if (S.edit !== null) contenido = editorPieza();
-      else contenido = '<table><tr><th>Día</th><th>Título</th><th>Etapa</th><th>Estado</th><th>Rendimiento</th><th></th></tr>' +
-        S.D.pieces.map((p) => '<tr><td class="mono" style="font-size:12px;white-space:nowrap;">' + esc(p.day) + '</td>' +
-          '<td><b>' + esc(p.title) + '</b></td><td>' + (STAGE[p.stage] || esc(p.stage)) + '</td>' +
-          '<td><select class="mini" data-st="' + p.id + '">' + Object.entries(STATUS).map(([k, v]) => '<option value="' + k + '"' + (p.status === k ? ' selected' : '') + '>' + v + '</option>').join('') + '</select></td>' +
-          '<td class="rend">' + (p.metrics ? fmtK(p.metrics.views) + ' vistas · ' + fmtK(p.metrics.likes) + ' likes · ' + fmtK(p.metrics.reach) + ' alc.' : '—') + '</td>' +
-          '<td><button class="btn sec mini" data-ed="' + p.id + '">Editar</button></td></tr>').join('') + '</table>' +
-        '<p style="margin-top:14px;"><button class="btn" id="nueva">+ Nueva pieza</button></p>';
+      const filas = S.newRows.map((r) => filaTabla(r)).join('') + S.D.pieces.map((p) => filaTabla(p)).join('');
+      const contenido = S.D.pieces.length || S.newRows.length
+        ? '<div class="accionesplan">' +
+          '<button class="btn" id="guardar" disabled>Guardar cambios</button>' +
+          '<button class="btn sec" id="descartar" disabled>Descartar</button>' +
+          '<button class="btn sec" id="nueva">+ Nueva pieza</button>' +
+          '<span class="spacer">edita en la tabla · lo tocado queda en ámbar</span></div>' +
+          '<div class="fb" id="t_fb"></div>' +
+          '<div class="scrollx"><table class="tabla-c">' +
+          '<colgroup><col style="width:8%"><col style="width:13%"><col style="width:7.5%"><col style="width:12%"><col style="width:12%"><col style="width:22.5%"><col style="width:5.5%"><col style="width:9%"><col style="width:10.5%"></colgroup>' +
+          '<thead><tr>' +
+          '<th>Día</th><th>Gancho</th><th>Etapa</th><th>Para quién (why)</th><th>Bullets (1 por línea)</th><th>Guión palabra por palabra</th><th>Formato</th><th>Estado</th><th>Rendimiento</th>' +
+          '</tr></thead><tbody>' + filas + '</tbody></table></div>'
+        : '<p style="color:var(--gris);">Sin piezas todavía. <button class="btn sec mini" id="nueva">+ Nueva pieza</button></p><div class="fb" id="t_fb"></div>';
       $('#view').innerHTML =
         '<button class="volver" id="btnvolver">← Volver al panel</button>' +
         '<div class="cabeceracliente"><div class="n">' + esc(c.name) + '</div>' +
@@ -231,12 +255,15 @@ export function adminPage() {
           '<div class="t"><div class="n">' + fmtK(S.D.totales.compartidos) + '</div><div class="k">compartidos</div></div></div>' +
           '<div class="top3"><b style="font-family:&quot;IBM Plex Mono&quot;,monospace;font-size:10px;letter-spacing:.14em;color:var(--gris);">TOP 3</b><br>' +
           (S.D.top.length ? S.D.top.map((p, i) => '<span class="i">' + (i + 1) + 'º</span>' + esc(p.day) + ' — ' + esc(p.title) + ' <span style="color:var(--gris);">(' + fmtK(p.views) + ' vistas)</span>').join('<br>') : '<span style="color:var(--gris);">Sin publicaciones con datos aún.</span>') + '</div></section>' +
-        '<section><h2>Contenido (redacción y estados)</h2>' + contenido + '</section>';
+        '<section><h2>Plan mensual · redacción en tabla</h2>' + contenido + '</section>';
       $('#btnvolver').onclick = volverPanel;
-      document.querySelectorAll('textarea.f').forEach((t) => {
-        const crecer = () => { t.style.height = 'auto'; t.style.height = (t.scrollHeight + 2) + 'px'; };
-        crecer(); t.addEventListener('input', crecer);
+      const crecerTodo = () => document.querySelectorAll('textarea.f, .tabla-c textarea').forEach((t) => {
+        t.style.height = 'auto'; t.style.height = (t.scrollHeight + 2) + 'px';
       });
+      crecerTodo(); // medición inicial
+      document.querySelectorAll('textarea.f, .tabla-c textarea').forEach((t) => t.addEventListener('input', crecerTodo));
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(crecerTodo); // las webfonts re-wrapean el texto: re-medir
+      window.addEventListener('load', crecerTodo);
       $('#f_save').onclick = async () => {
         const body = {};
         FICHA.forEach(([k]) => { body[k] = $('#f_' + k).value; });
@@ -248,35 +275,54 @@ export function adminPage() {
       document.querySelectorAll('[data-st]').forEach((sel) => sel.onchange = async () => {
         try {
           await api('/api/admin/pieces/' + sel.dataset.st, {method:'PATCH', headers:{'content-type':'application/json'}, body: JSON.stringify({status: sel.value})});
-          toastless(); fb('#f_fb', 'Estado actualizado (' + STATUS[sel.value] + ')', true);
-        } catch (e) { fb('#f_fb', e.message, false); }
+          fb('#t_fb', 'Estado actualizado (' + STATUS[sel.value] + ')', true);
+        } catch (e) { fb('#t_fb', e.message, false); }
       });
-      document.querySelectorAll('[data-ed]').forEach((b) => b.onclick = () => { S.edit = Number(b.dataset.ed); renderCliente(); });
-      const nueva = $('#nueva'); if (nueva) nueva.onclick = () => { S.edit = 'new'; renderCliente(); };
-      const cancel = $('#e_cancel'); if (cancel) cancel.onclick = () => { S.edit = null; renderCliente(); };
-      const guardar = $('#e_save');
-      if (guardar) guardar.onclick = async () => {
-        const body = {
-          day: $('#e_day').value, title: $('#e_title').value, stage: $('#e_stage').value,
-          format: $('#e_format').value, why: $('#e_why').value, script: $('#e_script').value,
-          status: $('#e_status').value,
-          bullets: $('#e_bullets').value.split(/\\n+/).map((s) => s.trim()).filter(Boolean),
-        };
-        if (!body.day || !body.title) { fb('#e_fb', 'Día y título obligatorios', false); return; }
-        try {
-          if (S.edit === 'new') {
-            await api('/api/admin/pieces', {method:'POST', headers:{'content-type':'application/json'},
-              body: JSON.stringify({client_id: S.cid, pieces: [body]})});
-          } else {
-            await api('/api/admin/pieces/' + S.edit, {method:'PATCH', headers:{'content-type':'application/json'}, body: JSON.stringify(body)});
-          }
-          fb('#e_fb', 'Pieza guardada', true);
-          S.edit = null;
-          const d = await api('/api/admin/client/' + S.cid); S.D = d; renderCliente();
-        } catch (e) { fb('#e_fb', e.message, false); }
+      document.querySelectorAll('[data-f]').forEach((el) => el.addEventListener('input', () => {
+        const tr = el.closest('tr'); if (tr) tr.classList.add('dirty');
+        S.dirty[el.dataset.id] = true; refrescarBtns();
+      }));
+      const nueva = $('#nueva'); if (nueva) nueva.onclick = () => {
+        S.newRows.push({ id: 'new-' + (++S.nid), day: siguienteDia(), title: '', stage: 'educar', why: '', bullets: [], script: '', format: 'reel', metrics: null });
+        renderCliente();
       };
+      const desc = $('#descartar'); if (desc) desc.onclick = () => abrirFicha(S.cid);
+      const guardar = $('#guardar'); if (guardar) guardar.onclick = guardarPlan;
     }
-    function toastless() {}
+    function refrescarBtns() {
+      const hay = Object.keys(S.dirty).length + S.newRows.length;
+      const g = $('#guardar'), d = $('#descartar');
+      if (g) { g.disabled = !hay; g.textContent = hay ? 'Guardar cambios (' + hay + ')' : 'Guardar cambios'; }
+      if (d) d.disabled = !hay;
+    }
+    function val(id, f) {
+      const el = document.querySelector('[data-id="' + id + '"][data-f="' + f + '"]');
+      return el ? el.value : '';
+    }
+    async function guardarPlan() {
+      const ids = [...Object.keys(S.dirty), ...S.newRows.map((r) => r.id)];
+      let n = 0, fallos = 0;
+      for (const id of ids) {
+        const row = {
+          day: val(id, 'day'), title: val(id, 'title'), stage: val(id, 'stage'),
+          why: val(id, 'why'), format: val(id, 'format'), script: val(id, 'script'),
+          bullets: val(id, 'bullets').split(/\\n+/).map((s) => s.trim()).filter(Boolean),
+        };
+        if (!row.day || !row.title) { fallos++; continue; }
+        try {
+          if (String(id).startsWith('new-')) {
+            await api('/api/admin/pieces', {method:'POST', headers:{'content-type':'application/json'},
+              body: JSON.stringify({client_id: S.cid, pieces: [row]})});
+          } else {
+            await api('/api/admin/pieces/' + id, {method:'PATCH', headers:{'content-type':'application/json'}, body: JSON.stringify(row)});
+          }
+          n++;
+        } catch (e) { fallos++; }
+      }
+      const d = await api('/api/admin/client/' + S.cid); S.D = d; S.dirty = {}; S.newRows = [];
+      renderCliente();
+      fb('#t_fb', n + ' pieza(s) guardadas' + (fallos ? ' — ' + fallos + ' sin guardar (falta día o título)' : ''), !fallos);
+    }
 
     // ================= ROUTER =================
     function route() {

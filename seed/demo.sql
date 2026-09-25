@@ -3,10 +3,18 @@
 -- sofisticación media. 3 piezas publicadas con métricas + 12 planificadas desde hoy.
 PRAGMA foreign_keys = OFF;
 
-INSERT INTO clients (id, name, slug, email, code_hash, strategy) VALUES
+INSERT INTO clients (id, name, slug, email, code_hash, strategy, nicho, voz, diferenciador, historia, preferencias, experiencia, contacto, notas) VALUES
 (1, 'Laura Martín', 'laura-demo', 'laura@demo.daybydayconsulting.com',
  '8532affa8f5b75da8ebd02ae5c50243caf3100ab2ad97fbc5f240ace46226e42',
- 'Quincena 1: captación (educar/conectar/entretener) · Quincena 2: cierre (convertir + conectar)');
+ 'Quincena 1: captación (educar/conectar/entretener) · Quincena 2: cierre (convertir + conectar)',
+ 'Fitness y energía para madres ocupadas (30-45) — entrenamiento en casa, sin gimnasio',
+ 'De tú, frases cortas, muletillas naturales (vale, mira, oye), cero corporativismo, explica el porqué de cada cosa, humor cercano sin caer en tono de coach de reel',
+ 'Energía real de madre, no estética: 20 minutos en casa, sin culpa ni castigo; el plan se adapta a la semana real, no a la ideal',
+ 'Pagó dos años de gimnasio y fue 14 veces. El cambio llegó una tarde en el parque, sin aliento tras 30 metros corriendo detrás de su hija. Aprendió sola, falló mucho, y descubrió que 20 minutos bien puestos valen más que todo lo demás.',
+ 'Reels de 30-45 s hablando a cámara + alguno con su hija; series sobre errores y sobre la estructura de 20 minutos; no quiere retos extremos ni antes-después de báscula',
+ 'Lo que mejor le funciona: errores concretos (el del desayuno fue el mejor reel) y su historia de origen. Las piezas de conexión con escenas reales de casa generan muchos compartidos.',
+ 'mailto:laura@demo.daybydayconsulting.com',
+ 'Cliente demo para mostrar el producto.');
 
 -- ---------- PIEZAS PUBLICADAS (con métricas) ----------
 

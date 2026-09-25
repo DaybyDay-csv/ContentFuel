@@ -18,7 +18,9 @@ D1) y magic links (`/app?token=…`, `/admin?token=…`). Sesiones en D1 (30 dí
 - `src/worker.js` — API + routing + auth + upload a R2. Sin frameworks.
 - `src/brand.js` — tokens de marca + helpers compartidos.
 - `src/pages-client.js` — login + app del cliente (HOY / CALENDARIO / ANÁLISIS).
-- `src/pages-admin.js` — panel interno (clientes, plan, estados, métricas, drops).
+- `src/pages-admin.js` — panel interno: clientes, ficha de onboarding editable por
+  cliente (conectada a redacción y rendimiento), editor pieza a pieza, estados,
+  métricas, drops.
 - `schema.sql` — tablas D1 (clients, pieces, assets, metrics, sessions).
 - `seed/demo.sql` — cliente demo "Laura Martín" (15 piezas con guiones + métricas).
 

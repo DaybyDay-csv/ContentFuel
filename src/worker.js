@@ -254,6 +254,34 @@ async function handle(req, env) {
       return j({ ok: true, id: r.meta?.last_row_id, slug });
     }
 
+    const mC = pathname.match(/^\/api\/admin\/client\/(\d+)$/);
+    if (mC && method === "GET") {
+      const c = await db.prepare("SELECT * FROM clients WHERE id = ?").bind(Number(mC[1])).first();
+      if (!c) return err("Cliente no encontrado", 404);
+      const { results: pieces } = await db.prepare("SELECT * FROM pieces WHERE client_id = ? ORDER BY day").bind(c.id).all();
+      const metrics = await latestMetrics(db, pieces.map((p) => p.id));
+      const pub = pieces.filter((p) => metrics[p.id]);
+      const totales = { vistas: 0, alcance: 0, likes: 0, compartidos: 0 };
+      for (const p of pub) { totales.vistas += metrics[p.id].views; totales.alcance += metrics[p.id].reach; totales.likes += metrics[p.id].likes; totales.compartidos += metrics[p.id].shares; }
+      const top = [...pub].sort((a, b) => metrics[b.id].views - metrics[a.id].views).slice(0, 3)
+        .map((p) => ({ id: p.id, day: p.day, title: p.title, views: metrics[p.id].views, likes: metrics[p.id].likes }));
+      return j({
+        client: c,
+        pieces: pieces.map((p) => ({ ...pieceShape(p), metrics: metrics[p.id] || null })),
+        totales, top,
+      });
+    }
+    if (mC && method === "PATCH") {
+      const b = await req.json().catch(() => ({}));
+      const fields = ["name", "email", "strategy", "nicho", "voz", "diferenciador", "historia", "preferencias", "experiencia", "contacto", "notas", "status"];
+      const sets = [], vals = [];
+      for (const f of fields) if (f in b) { sets.push(`${f} = ?`); vals.push(String(b[f] ?? "")); }
+      if (!sets.length) return err("Nada que actualizar");
+      vals.push(Number(mC[1]));
+      await db.prepare(`UPDATE clients SET ${sets.join(", ")} WHERE id = ?`).bind(...vals).run();
+      return j({ ok: true });
+    }
+
     if (method === "POST" && pathname === "/api/admin/pieces") {
       const b = await req.json().catch(() => ({}));
       const list = Array.isArray(b) ? b : b.pieces;
@@ -278,10 +306,23 @@ async function handle(req, env) {
     if (mPatch) {
       const id = Number(mPatch[1]);
       const b = await req.json().catch(() => ({}));
+      const sets = [], vals = [];
       if (b.status) {
         const valid = ["planned", "grabado", "editing", "scheduled", "published"];
         if (!valid.includes(b.status)) return err("Estado no válido");
-        await db.prepare("UPDATE pieces SET status = ?, updated_at = datetime('now') WHERE id = ?").bind(b.status, id).run();
+        sets.push("status = ?"); vals.push(b.status);
+      }
+      for (const f of ["day", "title", "stage", "why", "script", "format"]) {
+        if (f in b) { sets.push(`${f} = ?`); vals.push(String(b[f] ?? "")); }
+      }
+      if (Array.isArray(b.bullets)) { sets.push("bullets = ?"); vals.push(JSON.stringify(b.bullets)); }
+      if (sets.length) {
+        sets.push("updated_at = datetime('now')");
+        try {
+          await db.prepare(`UPDATE pieces SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, id).run();
+        } catch (e) {
+          return err("No se pudo guardar (¿día duplicado para este cliente?): " + (e?.message || e), 409);
+        }
       }
       return j({ ok: true });
     }

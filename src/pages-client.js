@@ -50,9 +50,11 @@ const APP_CSS = `
   .cadena .estado{font-family:'IBM Plex Mono',monospace;font-size:10.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;padding:6px 12px;border-radius:999px;border:1px solid var(--linea);color:var(--gris);}
   .cadena .estado.on{background:var(--tinta);border-color:var(--tinta);color:var(--crema);}
   .cadena .flecha{color:var(--gris-suave);}
-  .proxima{border:1px solid var(--linea);border-radius:10px;padding:18px 22px;margin-top:28px;background:#fff;}
+  .proxima{border:1px solid var(--linea);border-radius:10px;padding:18px 22px;margin-top:28px;background:#fff;cursor:pointer;transition:border-color .12s;width:100%;text-align:left;}
+  .proxima:hover{border-color:var(--tinta);}
   .proxima .k{font-family:'IBM Plex Mono',monospace;font-size:10.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--gris);}
   .proxima .t{margin-top:6px;font-size:19px;}
+  .proxima .ir{font-family:'IBM Plex Mono',monospace;font-size:10.5px;letter-spacing:.1em;color:var(--tinta);text-transform:uppercase;margin-top:10px;font-weight:600;}
   .mesnav{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;}
   .mesnav .m{font-family:'IBM Plex Mono',monospace;font-size:13px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;}
   .mesnav button{background:none;border:1px solid var(--linea);border-radius:8px;padding:10px 16px;font-family:'IBM Plex Mono',monospace;font-size:13px;}
@@ -61,7 +63,8 @@ const APP_CSS = `
   .cal .dia{min-height:92px;border:1px solid var(--linea);border-radius:8px;padding:8px;background:#fff;font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--gris);}
   .cal .dia.out{background:transparent;border-style:dashed;color:var(--gris-suave);}
   .cal .dia.hoy{border:1.5px solid var(--rojo);}
-  .cal .pieza{margin-top:6px;font-family:'Source Serif 4',serif;font-size:12.5px;line-height:1.3;color:var(--tinta);border-top:2px solid var(--linea);padding-top:5px;}
+  .cal .pieza{margin-top:6px;font-family:'Source Serif 4',serif;font-size:12.5px;line-height:1.3;color:var(--tinta);border-top:2px solid var(--linea);padding-top:5px;cursor:pointer;border-radius:0 0 4px 4px;}
+  .cal .pieza:hover{background:var(--crema);}
   .cal .pieza .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:1px;}
   .cal .pieza .st{display:block;font-family:'IBM Plex Mono',monospace;font-size:8.5px;letter-spacing:.1em;color:var(--gris);margin-top:3px;text-transform:uppercase;}
   .leyenda{display:flex;gap:18px;flex-wrap:wrap;margin-top:16px;font-family:'IBM Plex Mono',monospace;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--gris);}
@@ -138,6 +141,9 @@ const APP_CSS = `
   .modal .cta{margin-top:22px;display:flex;gap:10px;flex-wrap:wrap;}
   .modal .cta a{background:var(--tinta);color:var(--crema);border-radius:8px;padding:12px 16px;font-family:'IBM Plex Mono',monospace;font-size:10.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;text-decoration:none;}
   .modal .cta button{background:transparent;border:1px solid var(--linea);border-radius:8px;padding:12px 16px;font-family:'IBM Plex Mono',monospace;font-size:10.5px;font-weight:600;letter-spacing:.12em;color:var(--gris);text-transform:uppercase;cursor:pointer;}
+  .modal .lbl{font-family:'IBM Plex Mono',monospace;font-size:10px;font-weight:600;letter-spacing:.16em;color:var(--gris);text-transform:uppercase;margin-top:16px;}
+  .modal details.guion{margin-top:12px;}
+  .modal .cta a,.modal .cta button{flex:1;min-width:0;text-align:center;}
   /* ---- overlay drag&drop global (estilo WeTransfer) ---- */
   #dragov{position:fixed;inset:0;background:rgba(20,19,26,.78);backdrop-filter:blur(3px);z-index:40;display:none;align-items:center;justify-content:center;padding:28px;}
   #dragov.on{display:flex;}
@@ -327,10 +333,11 @@ export function appPage() {
       if (p) html += tarjetaPieza(p, true);
       else if (S.plan.pieces && S.plan.pieces.length === 0) html += '<div class="vacio" style="margin-top:28px;">Tu plan llega tras la llamada de onboarding — lo cargamos nosotros y aquí te aparece día a día.<br><span style="font-size:14px;">¿Ya la tuviste? <a href="' + esc(S.me.contact) + '" target="_blank" rel="noopener" style="color:var(--tinta);">Escríbeme</a> y te lo monto hoy.</span></div>';
       else html += '<div class="vacio" style="margin-top:28px;">Hoy no toca grabar. Disfruta el día — el plan sigue solo.<br><span style="font-size:14px;">¿Quieres adelantar contenido? <a href="#" id="irvideos" style="color:var(--tinta);">Súbelo en MIS VÍDEOS →</a></span></div>';
-      if (nx && !p) html += '<div class="proxima"><div class="k">Tu próxima pieza</div><div class="t">' + esc(fmtFecha(nx.day)) + ' · ' + esc(nx.title) + '</div></div>';
+      if (nx && !p) html += '<button class="proxima" id="proxcard"><div class="k">Tu próxima pieza</div><div class="t">' + esc(fmtFecha(nx.day)) + ' · ' + esc(nx.title) + '</div><div class="ir">Ver detalle y subir →</div></button>';
       $('#view').innerHTML = html;
       cablearDrop(p || nx);
       const irv = $('#irvideos'); if (irv) irv.onclick = (e) => { e.preventDefault(); abrirTab('videos'); };
+      const proxC = $('#proxcard'); if (proxC) proxC.onclick = () => abrirDetallePieza(nx.id);
       const copia = document.querySelector('.copiar');
       if (copia) copia.onclick = () => { navigator.clipboard.writeText($('#scripttxt').textContent).then(() => toast('Guión copiado')); };
     }
@@ -384,7 +391,7 @@ export function appPage() {
         const ps = porDia[ds] || [];
         const corto = (t) => t.length > 44 ? t.slice(0, 44).replace(/\\s+\\S*$/, '') + '…' : t;
         cells += '<div class="dia' + (ds === hoy ? ' hoy' : '') + '"><span>' + d + '</span>' +
-          ps.map((p) => '<div class="pieza"><span class="dot" style="background:' + (DOT[p.stage] || '#999') + '"></span>' + esc(corto(p.title)) +
+          ps.map((p) => '<div class="pieza" data-det="' + p.id + '" title="Ver detalle"><span class="dot" style="background:' + (DOT[p.stage] || '#999') + '"></span>' + esc(corto(p.title)) +
             '<span class="st">' + (STATUS[p.status] || p.status) + '</span></div>').join('') + '</div>';
       }
       $('#view').innerHTML = '<div class="mesnav"><button id="pmes">←</button><div class="m">' + MESES[m-1] + ' ' + y + '</div><button id="nmes">→</button></div>' +
@@ -392,6 +399,7 @@ export function appPage() {
         '<div class="leyenda">' + Object.keys(STAGE).map((k) => '<span><span class="dot" style="background:' + DOT[k] + '"></span>' + STAGE[k] + '</span>').join('') + '</div>';
       $('#pmes').onclick = () => { const d = new Date(Date.UTC(y, m - 2, 1)); S.mes = [d.getUTCFullYear(), d.getUTCMonth() + 1]; renderCal(); };
       $('#nmes').onclick = () => { const d = new Date(Date.UTC(y, m, 1)); S.mes = [d.getUTCFullYear(), d.getUTCMonth() + 1]; renderCal(); };
+      document.querySelectorAll('[data-det]').forEach((el) => el.onclick = () => abrirDetallePieza(Number(el.dataset.det)));
     }
 
     // ---------- ANÁLISIS ----------
@@ -453,7 +461,7 @@ export function appPage() {
           const r = await api('/api/feedback', {method:'POST', headers:{'content-type':'application/json'},
             body: JSON.stringify({piece_id: Number(b.dataset.fbp), vote: b.dataset.v})});
           toast(r.vote === 'mas' ? 'Anotado: más como esta' : 'Anotado: menos así');
-          S.analysis.forEach((p) => { if (p.id === Number(b.dataset.fbp)) p.vote = r.vote; });
+          [S.analysis, S.assets].forEach((col) => col.forEach((p) => { if (p.id === Number(b.dataset.fbp)) p.vote = r.vote; }));
           if (S.tab === 'analisis') renderAnalisis(); else if (S.tab === 'videos') renderGaleria();
         } catch (e) { toast(e.message); }
       });
@@ -526,10 +534,10 @@ export function appPage() {
     function renderGaleria() {
       const piezas = (S.assets || []).filter((p) => p.filename);
       const planList = (S.plan.pieces || []).slice().sort((a, b) => a.day.localeCompare(b.day));
-      const defaultId = S.today ? S.today.id : (S.next ? S.next.id : (planList[0] ? planList[0].id : ''));
+      const defaultId = S.preselect || (S.today ? S.today.id : (S.next ? S.next.id : (planList[0] ? planList[0].id : '')));
       let html = '<h1 class="saludo">Mis <em>vídeos</em> —</h1>';
       // uploader general: adelantar o subir para cualquier pieza
-      html += '<div class="card" style="margin-top:24px;">' +
+      html += '<div class="card" style="margin-top:24px;' + (S.preselect ? 'border-width:2.5px;border-color:var(--tinta);' : '') + '">' +
         '<div class="bloque" style="margin-top:0;"><div class="k">Soltar un vídeo</div><div class="v" style="font-size:15px;color:var(--gris);">Adelanta contenido o sube el de hoy: elige a qué pieza pertenece y suéltalo.</div></div>' +
         (planList.length
           ? '<select id="uplpiece" style="width:100%;padding:12px;border:1px solid var(--linea);border-radius:8px;background:var(--crema);font-size:14.5px;">' +
@@ -548,7 +556,7 @@ export function appPage() {
               '<button class="fbb' + (p.vote === 'menos' ? ' on' : '') + '" data-fbp="' + p.id + '" data-v="menos">▼ Menos así</button></div>' : '';
           html += '<div class="vrow"><div style="min-width:260px;flex:1;">' +
             '<div class="mono" style="font-size:10px;letter-spacing:.14em;color:var(--gris);text-transform:uppercase;">' + esc(fmtFecha(p.day)) + ' · ' + (FMT[p.format] || esc(p.format || '')) + '</div>' +
-            '<div style="font-size:19px;font-weight:500;margin-top:4px;">' + esc(p.title) + '</div>' +
+            '<div style="font-size:19px;font-weight:500;margin-top:4px;cursor:pointer;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px;" data-det="' + p.id + '" title="Ver detalle">' + esc(p.title) + '</div>' +
             '<div class="meta">' + (STATUS[p.status] || esc(p.status)) + ' · ' + esc(p.filename) + ' · ' + (Math.round((p.size || 0) / 104857.6) / 10) + ' MB · ' + esc(String(p.uploaded_at || '').slice(0, 10)) +
             (p.metrics ? ' · ' + fmtK(p.metrics.views) + ' vistas' : '') + '</div>' + fbBtns + '</div>' +
             '<div class="vacc"><a class="go" href="/api/asset/' + p.id + '">Descargar</a>' +
@@ -565,6 +573,12 @@ export function appPage() {
         '<span id="reqfb" style="font-family:&quot;IBM Plex Mono&quot;,monospace;font-size:11.5px;color:#2E6B4F;"></span></div></div>';
       $('#view').innerHTML = html;
       bindDrop($('#upldrop'), $('#uplinp'), () => Number($('#uplpiece') ? $('#uplpiece').value : 0), recargar);
+      if (S.preselect) {
+        const pre = (S.plan.pieces || []).find((x) => x.id === Number(S.preselect));
+        if (pre) toast('Subiendo para: ' + pre.title);
+        S.preselect = null;
+      }
+      document.querySelectorAll('[data-det]').forEach((el) => el.onclick = () => abrirDetallePieza(Number(el.dataset.det)));
       wireAcciones();
       document.querySelectorAll('[data-rep]').forEach((b) => b.onclick = () => pedirArchivo(Number(b.dataset.rep)));
       const send = $('#reqsend');
@@ -593,6 +607,43 @@ export function appPage() {
         x.send(fd);
       };
       inp.click();
+    }
+
+    function abrirDetallePieza(id) {
+      const p = (S.plan.pieces || []).find((x) => x.id === Number(id));
+      if (!p) return;
+      const conMet = S.analysis.find((x) => x.id === p.id) || {};
+      const met = conMet.metrics || null;
+      const vote = conMet.vote || null;
+      const esWa = (S.me.contact || '').indexOf('https://wa.me') === 0;
+      const msg = 'Oye Pablo, sobre mi pieza del ' + fmtFecha(p.day) + ' («' + p.title + '»)';
+      const linkPablo = esWa ? S.me.contact + '?text=' + encodeURIComponent(msg) : (S.me.contact || '#');
+      let html = '<span class="chip ghost">' + (STAGE[p.stage] || esc(p.stage)) + ' · ' + esc(fmtFecha(p.day)) + ' · ' + (FMT[p.format] || esc(p.format || '')) + '</span>' +
+        '<h3>' + esc(p.title) + '</h3>' +
+        (p.why ? '<div class="lbl">Para quién lo grabas</div><p style="margin-top:6px;">' + esc(p.why) + '</p>' : '') +
+        (p.bullets && p.bullets.length ? '<div class="lbl">Si quieres hacerlo con tus palabras</div><ul>' + p.bullets.map((b) => '<li>' + esc(b) + '</li>').join('') + '</ul>' : '') +
+        (p.script ? '<details class="guion"><summary>Guión palabra por palabra — abrir</summary><div class="script" id="dscript">' + esc(p.script) + '</div><button class="copiar" id="dcopiar">Copiar guión</button></details>' : '') +
+        chipEstado(p) +
+        (met ? '<p style="margin-top:14px;font-family:&quot;IBM Plex Mono&quot;,monospace;font-size:12px;color:var(--gris);">' + fmtK(met.views) + ' vistas · ' + fmtK(met.likes) + ' likes · ' + fmtK(met.reach) + ' alcance</p>' +
+          '<div class="pacc"><button class="pbtn' + (vote === 'mas' ? ' on' : '') + '" data-fbp="' + p.id + '" data-v="mas">▲ Más así</button>' +
+          '<button class="pbtn' + (vote === 'menos' ? ' on' : '') + '" data-fbp="' + p.id + '" data-v="menos">▼ Menos así</button></div>' : '');
+      $('#modal').innerHTML = html +
+        '<div class="cta">' +
+        '<a href="' + esc(linkPablo) + '" target="_blank" rel="noopener">Hablar con Pablo</a>' +
+        (p.status === 'planned' ? '<button id="msubir">Subir este vídeo</button>' : '') +
+        '<button id="mclose">Cerrar</button></div>';
+      $('#overlay').classList.add('on');
+      $('#mclose').onclick = () => $('#overlay').classList.remove('on');
+      const dcp = $('#dcopiar');
+      if (dcp) dcp.onclick = () => { navigator.clipboard.writeText($('#dscript').textContent).then(() => toast('Guión copiado')); };
+      const sub = $('#msubir');
+      if (sub) sub.onclick = () => {
+        S.preselect = p.id;
+        $('#overlay').classList.remove('on');
+        abrirTab('videos');
+        toast('Pieza pre-seleccionada en el uploader');
+      };
+      wireAcciones();
     }
 
     // ---------- shell ----------

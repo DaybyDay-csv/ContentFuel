@@ -6,47 +6,47 @@ const ADMIN_CSS = `
   .wrap{max-width:1460px;margin:0 auto;padding:36px 24px 90px;}
   header.top{max-width:1460px;margin:0 auto;padding:22px 24px 0;display:flex;align-items:center;gap:12px;}
   header.top .brand{display:flex;align-items:center;gap:10px;color:var(--tinta);}
-  header.top .brand span{font-family:'IBM Plex Mono',monospace;font-size:12px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;}
-  header.top a{margin-left:auto;font-family:'IBM Plex Mono',monospace;font-size:12px;color:var(--gris);text-decoration:none;border-bottom:1px solid var(--linea);}
+  header.top .brand span{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;}
+  header.top a{margin-left:auto;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12px;color:var(--gris);text-decoration:none;border-bottom:1px solid var(--linea);}
   h1{font-size:30px;font-weight:400;margin:18px 0 6px;}
-  .sub{font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--gris);}
+  .sub{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--gris);}
   section{border:1.5px solid var(--tinta);border-radius:12px;background:#fff;padding:24px 26px;margin-top:24px;}
-  section h2{font-family:'IBM Plex Mono',monospace;font-size:12px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;margin-bottom:16px;}
+  section h2{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;margin-bottom:16px;}
   table{width:100%;border-collapse:collapse;font-size:14.5px;}
-  th{font-family:'IBM Plex Mono',monospace;font-size:9.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--gris);text-align:left;padding:0 10px 8px 0;border-bottom:1px solid var(--linea);white-space:nowrap;}
+  th{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:9.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--gris);text-align:left;padding:0 10px 8px 0;border-bottom:1px solid var(--linea);white-space:nowrap;}
   td{padding:9px 10px 9px 0;border-bottom:1px solid var(--linea);vertical-align:top;}
   tr:last-child td{border-bottom:none;}
-  label{display:block;font-family:'IBM Plex Mono',monospace;font-size:9.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--gris);margin:0 0 5px;}
+  label{display:block;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:9.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--gris);margin:0 0 5px;}
   input,select,textarea{width:100%;padding:10px 12px;border:1px solid var(--linea);border-radius:8px;background:var(--crema);font-size:14.5px;}
-  textarea{font-family:'IBM Plex Mono',monospace;font-size:12.5px;line-height:1.55;min-height:190px;resize:vertical;}
-  textarea.f{min-height:40px;font-family:'Source Serif 4',serif;font-size:14.5px;line-height:1.5;}
+  textarea{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12.5px;line-height:1.55;min-height:190px;resize:vertical;}
+  textarea.f{min-height:40px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-weight:600;font-size:14.5px;line-height:1.5;}
   .row{display:grid;gap:12px;}
   .row.c4{grid-template-columns:1fr 1fr 1fr 1.4fr;}
   .row.c3{grid-template-columns:1fr 1fr 1fr;}
   .fichagrid{display:grid;grid-template-columns:1fr 1fr;gap:14px;}
-  .btn{padding:11px 18px;border:none;border-radius:8px;background:var(--tinta);color:var(--crema);font-family:'IBM Plex Mono',monospace;font-size:11.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;}
+  .btn{padding:11px 18px;border:none;border-radius:8px;background:var(--tinta);color:var(--crema);font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;}
   .btn:disabled{opacity:.4;cursor:default;}
   .btn.sec{background:transparent;color:var(--tinta);border:1px solid var(--tinta);}
   .btn.mini{padding:6px 10px;font-size:9.5px;border-radius:6px;}
   .linkbtn{background:none;border:none;padding:0;font-family:inherit;font-size:inherit;color:var(--tinta);text-decoration:underline;text-underline-offset:3px;cursor:pointer;text-align:left;}
-  .fb{font-family:'IBM Plex Mono',monospace;font-size:12px;margin-top:10px;min-height:16px;}
+  .fb{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12px;margin-top:10px;min-height:16px;}
   .fb.ok{color:#2E6B4F;} .fb.bad{color:var(--rojo);}
-  .hint{font-family:'IBM Plex Mono',monospace;font-size:10.5px;color:var(--gris-suave);margin-top:8px;letter-spacing:.04em;}
+  .hint{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10.5px;color:var(--gris-suave);margin-top:8px;letter-spacing:.04em;}
   .mb{margin-bottom:14px;}
-  .volver{display:inline-flex;align-items:center;gap:8px;background:none;border:none;font-family:'IBM Plex Mono',monospace;font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--gris);cursor:pointer;padding:0;}
+  .volver{display:inline-flex;align-items:center;gap:8px;background:none;border:none;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--gris);cursor:pointer;padding:0;}
   .volver:hover{color:var(--tinta);}
   .cabeceracliente{display:flex;align-items:baseline;gap:16px;flex-wrap:wrap;margin-top:14px;}
   .cabeceracliente .n{font-size:34px;font-weight:500;}
-  .cabeceracliente .m{font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--gris);letter-spacing:.08em;}
+  .cabeceracliente .m{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;color:var(--gris);letter-spacing:.08em;}
   .totales{display:flex;gap:30px;flex-wrap:wrap;}
   .totales .t .n{font-size:28px;font-weight:500;}
-  .totales .t .k{font-family:'IBM Plex Mono',monospace;font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--gris);margin-top:2px;}
+  .totales .t .k{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--gris);margin-top:2px;}
   .top3{margin-top:16px;border-top:1px solid var(--linea);padding-top:12px;font-size:14px;}
-  .top3 .i{font-family:'IBM Plex Mono',monospace;font-size:10px;color:var(--gris);letter-spacing:.1em;margin-right:8px;}
-  .rend{font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--gris);white-space:nowrap;}
-  select.mini{width:auto;padding:6px 8px;font-size:12px;font-family:'IBM Plex Mono',monospace;}
+  .top3 .i{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10px;color:var(--gris);letter-spacing:.1em;margin-right:8px;}
+  .rend{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;color:var(--gris);white-space:nowrap;}
+  select.mini{width:auto;padding:6px 8px;font-size:12px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;}
   .accionesplan{display:flex;gap:10px;align-items:center;margin-bottom:12px;}
-  .accionesplan .spacer{margin-left:auto;font-family:'IBM Plex Mono',monospace;font-size:10px;letter-spacing:.1em;color:var(--gris-suave);text-transform:uppercase;}
+  .accionesplan .spacer{margin-left:auto;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10px;letter-spacing:.1em;color:var(--gris-suave);text-transform:uppercase;}
   /* ---- tabla editable del plan ---- */
   .scrollx{overflow-x:auto;border:1px solid var(--linea);border-radius:10px;}
   .tabla-c{table-layout:fixed;width:100%;min-width:1180px;}
@@ -55,10 +55,10 @@ const ADMIN_CSS = `
   .tabla-c tr:last-child td{border-bottom:none;}
   .tabla-c input,.tabla-c textarea,.tabla-c select{width:100%;border:1px solid transparent;background:transparent;padding:7px 6px;border-radius:6px;font-size:13.5px;}
   .tabla-c input:focus,.tabla-c textarea:focus,.tabla-c select:focus{background:#fff;border-color:var(--tinta);outline:none;}
-  .tabla-c textarea{font-family:'IBM Plex Mono',monospace;font-size:12px;line-height:1.5;}
-  .tabla-c .c-tit input{font-family:'Source Serif 4',serif;font-size:14px;}
-  .tabla-c .c-why textarea{font-family:'Source Serif 4',serif;font-size:13.5px;line-height:1.45;}
-  .tabla-c select{font-family:'IBM Plex Mono',monospace;font-size:11px;}
+  .tabla-c textarea{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12px;line-height:1.5;}
+  .tabla-c .c-tit input{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-weight:600;font-size:14px;}
+  .tabla-c .c-why textarea{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-weight:600;font-size:13.5px;line-height:1.45;}
+  .tabla-c select{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;}
   .tabla-c tr.dirty{background:#F5EFDF;}
   .tabla-c tr.nueva{background:#EDF2EC;}
   .tabla-c td.vacia{padding:16px;color:var(--gris);text-align:center;font-style:italic;}
@@ -80,13 +80,13 @@ const FICHA = [
 ];
 
 export function adminLoginPage() {
-  return `${head("Admin · Portal de contenido")}<body>
+  return `${head("Admin · ContentFlow")}<body>
   <main style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;padding:24px;">
     <div style="color:var(--tinta)">${LOGO_SVG}</div>
     <h1 style="font-weight:400;font-size:30px;">Panel interno</h1>
     <form id="f" style="display:flex;gap:10px;width:320px;">
       <input name="code" placeholder="Código de acceso" required autocomplete="off" style="flex:1;padding:12px;border:1px solid var(--linea);border-radius:8px;">
-      <button style="padding:12px 16px;border:none;border-radius:8px;background:var(--tinta);color:var(--crema);font-family:'IBM Plex Mono',monospace;font-size:11px;font-weight:600;letter-spacing:.14em;">ENTRAR</button>
+      <button style="padding:12px 16px;border:none;border-radius:8px;background:var(--tinta);color:var(--crema);font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.14em;">ENTRAR</button>
     </form>
     <p id="e" style="color:var(--rojo);font-size:14px;min-height:18px;"></p>
   </main>
@@ -99,9 +99,9 @@ export function adminLoginPage() {
 }
 
 export function adminPage() {
-  return `${head("Admin · Portal de contenido", ADMIN_CSS)}<body>
+  return `${head("Admin · ContentFlow", ADMIN_CSS)}<body>
   <header class="top">
-    <div class="brand">${LOGO_SVG}<span>Portal de contenido — panel</span></div>
+    <div class="brand">${LOGO_SVG}<span>ContentFlow — panel</span></div>
     <a href="#" id="salir">Salir</a>
   </header>
   <div class="wrap">
@@ -262,7 +262,7 @@ export function adminPage() {
           '<div class="t"><div class="n">' + fmtK(S.D.totales.alcance) + '</div><div class="k">alcance</div></div>' +
           '<div class="t"><div class="n">' + fmtK(S.D.totales.likes) + '</div><div class="k">likes</div></div>' +
           '<div class="t"><div class="n">' + fmtK(S.D.totales.compartidos) + '</div><div class="k">compartidos</div></div></div>' +
-          '<div class="top3"><b style="font-family:&quot;IBM Plex Mono&quot;,monospace;font-size:10px;letter-spacing:.14em;color:var(--gris);">TOP 3</b><br>' +
+          '<div class="top3"><b style="font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:10px;letter-spacing:.14em;color:var(--gris);">TOP 3</b><br>' +
           (S.D.top.length ? S.D.top.map((p, i) => '<span class="i">' + (i + 1) + 'º</span>' + esc(p.day) + ' — ' + esc(p.title) + ' <span style="color:var(--gris);">(' + fmtK(p.views) + ' vistas)</span>').join('<br>') : '<span style="color:var(--gris);">Sin publicaciones con datos aún.</span>') + '</div></section>' +
         '<section><h2>Plan mensual · redacción en tabla</h2>' + contenido + '</section>' +
         '<section><h2>Peticiones del cliente</h2>' +

@@ -20,8 +20,8 @@ export const BRAND_CSS = `
   }
   *{margin:0;padding:0;box-sizing:border-box;}
   html,body{background:var(--crema);color:var(--tinta);}
-  body{font-family:'Source Serif 4', Georgia, serif;}
-  .mono{font-family:'IBM Plex Mono', ui-monospace, monospace;}
+  body{font-family:'Helvetica Neue', Helvetica, Arial, sans-serif;}
+  .mono{font-family:'Helvetica Neue', Helvetica, Arial, sans-serif;}
   a{color:inherit;}
   button{font-family:inherit;cursor:pointer;}
   input,select,textarea{font-family:inherit;color:inherit;}
@@ -39,7 +39,7 @@ export function head(title, extraCss = "") {
 <title>${title}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,300..700;1,8..60,300..700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+
 <style>${BRAND_CSS}${extraCss}</style>
 </head>`;
 }

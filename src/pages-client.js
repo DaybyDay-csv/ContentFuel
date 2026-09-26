@@ -138,6 +138,15 @@ const APP_CSS = `
   .modal .cta{margin-top:22px;display:flex;gap:10px;flex-wrap:wrap;}
   .modal .cta a{background:var(--tinta);color:var(--crema);border-radius:8px;padding:12px 16px;font-family:'IBM Plex Mono',monospace;font-size:10.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;text-decoration:none;}
   .modal .cta button{background:transparent;border:1px solid var(--linea);border-radius:8px;padding:12px 16px;font-family:'IBM Plex Mono',monospace;font-size:10.5px;font-weight:600;letter-spacing:.12em;color:var(--gris);text-transform:uppercase;cursor:pointer;}
+  /* ---- overlay drag&drop global (estilo WeTransfer) ---- */
+  #dragov{position:fixed;inset:0;background:rgba(20,19,26,.78);backdrop-filter:blur(3px);z-index:40;display:none;align-items:center;justify-content:center;padding:28px;}
+  #dragov.on{display:flex;}
+  #dragov .dz{border:2px dashed var(--crema);border-radius:18px;width:100%;max-width:560px;padding:44px 34px;text-align:center;color:var(--crema);}
+  #dragov .dz .big{font-size:26px;font-weight:500;}
+  #dragov .dz .sm{font-family:'IBM Plex Mono',monospace;font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--gris-suave);margin-top:10px;}
+  #dragov select{width:100%;margin-top:18px;padding:12px;border:1px solid rgba(250,248,243,.3);border-radius:8px;background:var(--elevado);color:var(--crema);font-size:14px;}
+  #dragov .progreso{margin-top:18px;height:6px;background:rgba(250,248,243,.2);border-radius:3px;overflow:hidden;display:none;}
+  #dragov .progreso i{display:block;height:100%;width:0;background:var(--crema);transition:width .2s;}
   /* ---- responsive ---- */
   @media (max-width:899px){
     html,body{overflow-x:hidden;}
@@ -240,6 +249,13 @@ export function appPage() {
     <button data-tab="funcionalidades">MÁS</button>
   </nav>
   <div class="overlay" id="overlay"><div class="modal" id="modal"></div></div>
+  <div id="dragov"><div class="dz">
+    <div class="big">Suelta para subir el vídeo</div>
+    <div class="sm">se asociará a la pieza seleccionada</div>
+    <select id="ovsel"></select>
+    <div class="progreso"><i></i></div>
+    <div class="sm" style="margin-top:16px;">suelta fuera o pulsa Esc para cancelar</div>
+  </div></div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script>
   (function(){
@@ -596,7 +612,51 @@ export function appPage() {
     $('#tierchip').onclick = () => abrirTab('funcionalidades');
     $('#salir').onclick = $('#salirm').onclick = async (e) => { e.preventDefault(); await fetch('/api/logout', {method:'POST'}); location.href = '/login'; };
     $('#overlay').onclick = (e) => { if (e.target === $('#overlay')) $('#overlay').classList.remove('on'); };
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('#overlay').classList.remove('on'); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('#overlay').classList.remove('on'); $('#dragov').classList.remove('on'); } });
+
+    // ---------- drag&drop global estilo WeTransfer ----------
+    let dragDepth = 0, subiendo = false;
+    const defaultPieceId = () => S.today ? S.today.id : (S.next ? S.next.id : ((S.plan.pieces || [])[0] || {}).id);
+    function fillOvsel() {
+      const sel = $('#ovsel');
+      const list = (S.plan.pieces || []).slice().sort((a, b) => a.day.localeCompare(b.day));
+      const def = defaultPieceId();
+      sel.innerHTML = list.map((p) => '<option value="' + p.id + '"' + (String(p.id) === String(def) ? ' selected' : '') + '>' + esc(fmtFecha(p.day)) + ' — ' + esc(p.title) + '</option>').join('');
+    }
+    function subirDesdeOverlay(file) {
+      if (subiendo) return;
+      subiendo = true;
+      const bar = $('#dragov .progreso i'), wrap = $('#dragov .progreso');
+      wrap.style.display = 'block';
+      const fd = new FormData(); fd.append('pieceId', $('#ovsel').value); fd.append('file', file);
+      const x = new XMLHttpRequest();
+      x.open('POST', '/api/upload');
+      x.upload.onprogress = (e) => { if (e.lengthComputable) bar.style.width = Math.round(e.loaded / e.total * 100) + '%'; };
+      x.onload = () => {
+        subiendo = false;
+        $('#dragov').classList.remove('on'); wrap.style.display = 'none'; bar.style.width = '0';
+        if (x.status === 200) { toast('Vídeo recibido — pasa a edición'); recargar(); }
+        else { let m = 'No se pudo subir'; try { m = JSON.parse(x.responseText).error || m; } catch(_){} toast(m); }
+      };
+      x.onerror = () => { subiendo = false; $('#dragov').classList.remove('on'); wrap.style.display = 'none'; toast('Error de red al subir'); };
+      x.send(fd);
+    }
+    window.addEventListener('dragenter', (e) => {
+      if (![...e.dataTransfer.types].includes('Files')) return;
+      e.preventDefault(); dragDepth++;
+      if (!subiendo) { fillOvsel(); $('#dragov .progreso').style.display = 'none'; $('#dragov').classList.add('on'); }
+    });
+    window.addEventListener('dragleave', (e) => {
+      e.preventDefault(); dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0 && !subiendo) $('#dragov').classList.remove('on');
+    });
+    window.addEventListener('dragover', (e) => e.preventDefault());
+    window.addEventListener('drop', (e) => {
+      e.preventDefault(); dragDepth = 0;
+      const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      $('#dragov').classList.remove('on');
+      if (file) subirDesdeOverlay(file);
+    });
     window.addEventListener('hashchange', () => {
       const t = (location.hash || '').replace('#', '');
       if (['hoy','videos','calendario','analisis','funcionalidades'].includes(t) && t !== S.tab) setTab(t);

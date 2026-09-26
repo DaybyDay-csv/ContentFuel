@@ -295,7 +295,7 @@ export function appPage() {
       const hoyAnio = new Date().toLocaleDateString('es-ES', { timeZone: 'Europe/Madrid' }).split('/')[2];
       return (y !== hoyAnio ? Number(d) + ' ' + MESES_C[Number(m) - 1] + ' ' + y : Number(d) + ' ' + MESES_C[Number(m) - 1]);
     };
-    const S = { me:null, today:null, next:null, plan:[], analysis:[], assets:[], tab:'hoy', mes:null, periodo:'MES' };
+    const S = { me:null, today:null, next:null, plan:[], analysis:[], assets:[], tab:'hoy', mes:null, periodo:'MES', upPiece:null };
 
     async function api(path, opts) {
       const r = await fetch(path, opts);
@@ -561,11 +561,12 @@ export function appPage() {
     function renderGaleria() {
       const piezas = (S.assets || []).filter((p) => p.takes && p.takes.length);
       const planList = (S.plan.pieces || []).slice().sort((a, b) => a.day.localeCompare(b.day));
-      const defaultId = S.preselect || (S.today ? S.today.id : (S.next ? S.next.id : (planList[0] ? planList[0].id : '')));
+      if (S.preselect) setUploadPiece(S.preselect);
+      const defaultId = getUploadPiece();
       let html = '<h1 class="saludo">Mis <em>vídeos</em> —</h1>';
       // uploader general: adelantar o subir para cualquier pieza
       html += '<div class="card" style="margin-top:24px;' + (S.preselect ? 'border-width:2.5px;border-color:var(--tinta);' : '') + '">' +
-        '<div class="bloque" style="margin-top:0;"><div class="k">Soltar un vídeo</div><div class="v" style="font-size:15px;color:var(--gris);">Adelanta contenido o sube el de hoy: elige a qué pieza pertenece y suéltalo.</div></div>' +
+        '<div class="bloque" style="margin-top:0;"><div class="k">Soltar un vídeo</div><div class="v" style="font-size:15px;color:var(--gris);">Adelanta contenido o sube el de hoy: elige a qué pieza pertenece y suéltalo. Si arrastras en cualquier otra parte, se usa esta misma pieza.</div></div>' +
         (planList.length
           ? '<select id="uplpiece" style="width:100%;padding:12px;border:1px solid var(--linea);border-radius:8px;background:var(--crema);font-size:14.5px;">' +
             planList.map((p) => '<option value="' + p.id + '"' + (String(p.id) === String(defaultId) ? ' selected' : '') + '>' + esc(fmtFecha(p.day)) + ' — ' + esc(p.title) + ' · ' + (STATUS[p.status] || esc(p.status)) + '</option>').join('') + '</select>'
@@ -607,9 +608,10 @@ export function appPage() {
         '<button id="reqsend" style="border:none;border-radius:8px;background:var(--tinta);color:var(--crema);padding:12px 18px;font-family:&quot;IBM Plex Mono&quot;,monospace;font-size:10.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;">Pedir pieza</button>' +
         '<span id="reqfb" style="font-family:&quot;IBM Plex Mono&quot;,monospace;font-size:11.5px;color:#2E6B4F;"></span></div></div>';
       $('#view').innerHTML = html;
-      bindDrop($('#upldrop'), $('#uplinp'), () => Number($('#uplpiece') ? $('#uplpiece').value : 0), recargar);
+      bindDrop($('#upldrop'), $('#uplinp'), () => getUploadPiece());
+      $('#uplpiece').onchange = () => setUploadPiece($('#uplpiece').value);
       if (S.preselect) {
-        const pre = (S.plan.pieces || []).find((x) => x.id === Number(S.preselect));
+        const pre = (S.plan.pieces || []).find((x) => String(x.id) === String(S.preselect));
         if (pre) toast('Subiendo para: ' + pre.title);
         S.preselect = null;
       }
@@ -675,6 +677,7 @@ export function appPage() {
       const sub = $('#msubir');
       if (sub) sub.onclick = () => {
         S.preselect = p.id;
+        setUploadPiece(p.id);
         $('#overlay').classList.remove('on');
         abrirTab('videos');
         toast('Pieza pre-seleccionada en el uploader');
@@ -704,12 +707,18 @@ export function appPage() {
     // ---------- drag&drop global estilo WeTransfer ----------
     let dragDepth = 0;
     const defaultPieceId = () => S.today ? S.today.id : (S.next ? S.next.id : ((S.plan.pieces || [])[0] || {}).id);
+    function getUploadPiece() {
+      if (S.upPiece && (S.plan.pieces || []).some((p) => String(p.id) === String(S.upPiece))) return S.upPiece;
+      return defaultPieceId();
+    }
+    function setUploadPiece(id) { S.upPiece = id ? Number(id) : null; }
     function fillOvsel() {
       const sel = $('#ovsel');
       const list = (S.plan.pieces || []).slice().sort((a, b) => a.day.localeCompare(b.day));
-      const def = defaultPieceId();
+      const def = getUploadPiece();
       sel.innerHTML = list.map((p) => '<option value="' + p.id + '"' + (String(p.id) === String(def) ? ' selected' : '') + '>' + esc(fmtFecha(p.day)) + ' — ' + esc(p.title) + '</option>').join('');
     }
+    $('#ovsel').onchange = () => setUploadPiece($('#ovsel').value);
     window.addEventListener('dragenter', (e) => {
       if (![...e.dataTransfer.types].includes('Files')) return;
       e.preventDefault(); dragDepth++;
@@ -723,7 +732,7 @@ export function appPage() {
     window.addEventListener('drop', (e) => {
       e.preventDefault(); dragDepth = 0;
       const files = e.dataTransfer ? e.dataTransfer.files : null;
-      if (files && files.length) subirLote(files, $('#ovsel').value, $('#dragov .progreso i')).then(() => $('#dragov').classList.remove('on'));
+      if (files && files.length) subirLote(files, getUploadPiece(), $('#dragov .progreso i')).then(() => { $('#dragov').classList.remove('on'); S.upPiece = null; });
       else $('#dragov').classList.remove('on');
     });
     window.addEventListener('hashchange', () => {

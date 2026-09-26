@@ -235,17 +235,48 @@ async function handle(req, env) {
     }
 
     const mAsset = pathname.match(/^\/api\/asset\/(\d+)$/);
-    if (method === "GET" && mAsset) {
+    if (mAsset && (method === "GET" || method === "DELETE")) {
       const row = await db.prepare(
-        `SELECT r2_key, filename FROM assets WHERE piece_id = ? AND client_id = ? ORDER BY id DESC LIMIT 1`
+        `SELECT id, r2_key, filename FROM assets WHERE piece_id = ? AND client_id = ? ORDER BY id DESC LIMIT 1`
       ).bind(Number(mAsset[1]), me.id).first();
       if (!row || !env.DROPS) return err("Vídeo no encontrado", 404);
+      if (method === "DELETE") {
+        await env.DROPS.delete(row.r2_key);
+        await db.prepare("DELETE FROM assets WHERE id = ?").bind(row.id).run();
+        const p = await db.prepare("SELECT status FROM pieces WHERE id = ?").bind(Number(mAsset[1])).first();
+        if (p && p.status === "grabado") await db.prepare("UPDATE pieces SET status = 'planned', updated_at = datetime('now') WHERE id = ?").bind(Number(mAsset[1])).run();
+        return j({ ok: true });
+      }
+      const disposition = `attachment; filename="${row.filename.replace(/[^\w.\-]/g, "_")}"`;
+      const rangeH = req.headers.get("range");
+      if (rangeH) {
+        const m = /bytes=(\d+)-(\d*)/.exec(rangeH);
+        if (m) {
+          const head = await env.DROPS.head(row.r2_key);
+          if (!head) return err("Vídeo no encontrado", 404);
+          const total = head.size;
+          const start = Number(m[1]);
+          const end = m[2] ? Math.min(Number(m[2]), total - 1) : total - 1;
+          const obj = await env.DROPS.get(row.r2_key, { range: { offset: start, length: end - start + 1 } });
+          if (!obj) return err("Vídeo no encontrado", 404);
+          return new Response(obj.body, {
+            status: 206,
+            headers: {
+              "content-type": obj.httpMetadata?.contentType || "video/mp4",
+              "content-length": String(end - start + 1),
+              "content-range": `bytes ${start}-${end}/${total}`,
+              "accept-ranges": "bytes",
+            },
+          });
+        }
+      }
       const obj = await env.DROPS.get(row.r2_key);
       if (!obj) return err("Vídeo no encontrado", 404);
       return new Response(obj.body, {
         headers: {
           "content-type": obj.httpMetadata?.contentType || "application/octet-stream",
-          "content-disposition": `attachment; filename="${row.filename.replace(/[^\w.\-]/g, "_")}"`,
+          "content-disposition": disposition,
+          "accept-ranges": "bytes",
         },
       });
     }

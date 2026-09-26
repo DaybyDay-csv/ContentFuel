@@ -19,7 +19,7 @@ const ADMIN_CSS = `
   label{display:block;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:9.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--gris);margin:0 0 5px;}
   input,select,textarea{width:100%;padding:10px 12px;border:1px solid var(--linea);border-radius:8px;background:var(--crema);font-size:14.5px;}
   textarea{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12.5px;line-height:1.55;min-height:190px;resize:vertical;}
-  textarea.f{min-height:40px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-weight:600;font-size:14.5px;line-height:1.5;}
+  textarea.f{min-height:40px;font-family:'Source Serif 4',Georgia,serif;font-weight:400;font-size:14.5px;line-height:1.5;}
   .row{display:grid;gap:12px;}
   .row.c4{grid-template-columns:1fr 1fr 1fr 1.4fr;}
   .row.c3{grid-template-columns:1fr 1fr 1fr;}
@@ -56,8 +56,8 @@ const ADMIN_CSS = `
   .tabla-c input,.tabla-c textarea,.tabla-c select{width:100%;border:1px solid transparent;background:transparent;padding:7px 6px;border-radius:6px;font-size:13.5px;}
   .tabla-c input:focus,.tabla-c textarea:focus,.tabla-c select:focus{background:#fff;border-color:var(--tinta);outline:none;}
   .tabla-c textarea{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12px;line-height:1.5;}
-  .tabla-c .c-tit input{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-weight:600;font-size:14px;}
-  .tabla-c .c-why textarea{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-weight:600;font-size:13.5px;line-height:1.45;}
+  .tabla-c .c-tit input{font-family:'Source Serif 4',Georgia,serif;font-weight:400;font-size:14px;}
+  .tabla-c .c-why textarea{font-family:'Source Serif 4',Georgia,serif;font-weight:400;font-size:13.5px;line-height:1.45;}
   .tabla-c select{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;}
   .tabla-c tr.dirty{background:#F5EFDF;}
   .tabla-c tr.nueva{background:#EDF2EC;}

@@ -20,8 +20,9 @@ export const BRAND_CSS = `
   }
   *{margin:0;padding:0;box-sizing:border-box;}
   html,body{background:var(--crema);color:var(--tinta);}
-  body{font-family:'Helvetica Neue', Helvetica, Arial, sans-serif;}
+  body{font-family:'Source Serif 4', Georgia, serif;}
   .mono{font-family:'Helvetica Neue', Helvetica, Arial, sans-serif;}
+  h1,h2,h3{font-family:'Source Serif 4', Georgia, serif;}
   a{color:inherit;}
   button{font-family:inherit;cursor:pointer;}
   input,select,textarea{font-family:inherit;color:inherit;}

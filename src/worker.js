@@ -329,12 +329,18 @@ async function handle(req, env) {
       const { results } = await db.prepare("SELECT * FROM pieces WHERE client_id = ? ORDER BY day").bind(me.id).all();
       const ids = results.map((p) => p.id);
       const metrics = await latestMetrics(db, ids);
+      const assets = await latestAssets(db, ids);
       const { results: fb } = await db.prepare("SELECT piece_id, vote FROM feedback WHERE client_id = ?").bind(me.id).all();
       const votes = {};
       for (const f of fb) votes[f.piece_id] = f.vote;
       return j({
         today: madridToday(),
-        pieces: results.map((p) => ({ ...pieceShape(p), metrics: metrics[p.id] || null, vote: votes[p.id] || null })),
+        pieces: results.map((p) => ({
+          ...pieceShape(p),
+          takeId: assets[p.id] ? p.id : null,
+          metrics: metrics[p.id] || null,
+          vote: votes[p.id] || null,
+        })),
       });
     }
   }

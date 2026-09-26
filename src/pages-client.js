@@ -80,6 +80,14 @@ const APP_CSS = `
   .podio .p.p1{background:var(--tinta);color:var(--crema);}
   .podio .pos{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.16em;color:var(--gris);}
   .podio .p.p1 .pos{color:var(--gris-suave);}
+  .podio video{width:100%;max-height:240px;background:var(--tinta);border-radius:8px;aspect-ratio:16/10;object-fit:contain;margin-bottom:12px;}
+  .podio .novid{width:100%;background:var(--tinta);border-radius:8px;aspect-ratio:16/10;display:flex;align-items:center;justify-content:center;color:var(--gris-suave);font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;letter-spacing:.12em;text-transform:uppercase;margin-bottom:12px;}
+  .podio .stats{display:flex;gap:14px;flex-wrap:wrap;margin-top:12px;border-top:1px solid var(--linea);padding-top:12px;}
+  .podio .p.p1 .stats{border-color:#3A3944;}
+  .podio .stats .s .n{font-size:18px;font-weight:600;}
+  .podio .stats .s .k{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:9px;letter-spacing:.1em;text-transform:uppercase;color:var(--gris);margin-top:2px;}
+  .podio .p.p1 .stats .s .k{color:var(--gris-suave);}
+  .lblmid{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--gris);margin:34px 0 14px;}
   .podio .tt{font-size:17px;font-weight:500;margin-top:8px;line-height:1.3;}
   .podio .mm{margin-top:10px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;color:var(--gris);}
   .podio .p.p1 .mm{color:var(--gris-suave);}
@@ -448,13 +456,23 @@ export function appPage() {
       if (!top.length) {
         html += '<div class="vacio">Aún no hay publicaciones con datos en este período.<br><span style="font-size:14px;">Se irá rellenando con el paso del tiempo.</span></div>';
       } else {
-        html += '<div class="podio">' + top.map((p, i) =>
-          '<div class="p p' + (i + 1) + '"><div class="pos">' + (i + 1) + 'º · ' + esc(fmtFecha(p.day)) + '</div>' +
+        const tarjetaVid = (p, pos) =>
+          '<div class="p' + (pos ? ' p' + pos : '') + '">' +
+          (p.takeId ? '<video controls preload="metadata" src="/api/take/' + p.takeId + '"></video>' : '<div class="novid">Sin vídeo adjunto</div>') +
+          '<div class="pos">' + (pos ? pos + 'º · ' : '') + esc(fmtFecha(p.day)) + ' · ' + (FMT[p.format] || esc(p.format || '')) + '</div>' +
           '<div class="tt">' + esc(p.title) + '</div>' +
-          '<div class="mm">' + fmtK(p.metrics.views) + ' vistas · ' + fmtK(p.metrics.likes) + ' likes · ' + fmtK(p.metrics.shares) + ' compartidos</div>' +
+          '<div class="stats">' +
+          '<div class="s"><div class="n">' + fmtK(p.metrics.views) + '</div><div class="k">vistas</div></div>' +
+          '<div class="s"><div class="n">' + fmtK(p.metrics.likes) + '</div><div class="k">likes</div></div>' +
+          '<div class="s"><div class="n">' + fmtK(p.metrics.comments) + '</div><div class="k">coment.</div></div>' +
+          '<div class="s"><div class="n">' + fmtK(p.metrics.shares) + '</div><div class="k">compart.</div></div>' +
+          '<div class="s"><div class="n">' + fmtK(p.metrics.reach) + '</div><div class="k">alcance</div></div></div>' +
           '<div class="pacc"><button class="pbtn' + (p.vote === 'mas' ? ' on' : '') + '" data-fbp="' + p.id + '" data-v="mas">▲ Más así</button>' +
           '<button class="pbtn' + (p.vote === 'menos' ? ' on' : '') + '" data-fbp="' + p.id + '" data-v="menos">▼ Menos</button>' +
-          '<button class="pbtn" data-gancho="' + p.id + '" data-t="' + esc(p.title) + '">Reutilizar gancho</button></div></div>').join('') + '</div>' +
+          '<button class="pbtn" data-gancho="' + p.id + '" data-t="' + esc(p.title) + '">Reutilizar gancho</button></div></div>';
+        html += '<div class="podio">' + top.map((p, i) => tarjetaVid(p, i + 1)).join('') + '</div>' +
+          (con.length > 3 ? '<div class="lblmid">Otras publicaciones del período</div><div class="podio">' +
+            con.slice(3).map((p) => tarjetaVid(p, 0)).join('') + '</div>' : '') +
           '<div class="totales">' +
           '<div class="t"><div class="n">' + fmtK(sum('views')) + '</div><div class="k">vistas</div></div>' +
           '<div class="t"><div class="n">' + fmtK(sum('reach')) + '</div><div class="k">alcance</div></div>' +

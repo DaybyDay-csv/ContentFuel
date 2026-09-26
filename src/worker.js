@@ -220,31 +220,40 @@ async function handle(req, env) {
 
     if (method === "GET" && pathname === "/api/assets") {
       const { results } = await db.prepare(
-        `SELECT p.id, p.day, p.title, p.status, p.format, p.stage, a.filename, a.size, a.uploaded_at
-         FROM pieces p LEFT JOIN assets a ON a.piece_id = p.id
-         WHERE p.client_id = ? ORDER BY p.day`
+        `SELECT p.id, p.day, p.title, p.status, p.format, p.stage FROM pieces p WHERE p.client_id = ? ORDER BY p.day`
       ).bind(me.id).all();
-      const conArchivo = results.filter((r) => r.filename).map((r) => r.id);
-      const metrics = await latestMetrics(db, conArchivo);
+      const ids = results.map((r) => r.id);
+      let takesByPiece = {};
+      if (ids.length) {
+        const ph = ids.map(() => "?").join(",");
+        const { results: at } = await db.prepare(
+          `SELECT id, piece_id, filename, size, uploaded_at FROM assets WHERE piece_id IN (${ph}) ORDER BY id`
+        ).bind(...ids).all();
+        for (const a of at) (takesByPiece[a.piece_id] = takesByPiece[a.piece_id] || []).push({ id: a.id, filename: a.filename, size: a.size, uploaded_at: a.uploaded_at });
+      }
+      const metrics = await latestMetrics(db, ids);
       const { results: fb } = await db.prepare(
         `SELECT f.piece_id, f.vote FROM feedback f JOIN pieces p ON p.id = f.piece_id WHERE p.client_id = ?`
       ).bind(me.id).all();
       const votes = {};
       for (const f of fb) votes[f.piece_id] = f.vote;
-      return j({ pieces: results.map((r) => ({ ...r, metrics: metrics[r.id] || null, vote: votes[r.id] || null })) });
+      return j({
+        pieces: results.map((r) => ({ ...r, takes: takesByPiece[r.id] || [], metrics: metrics[r.id] || null, vote: votes[r.id] || null })),
+      });
     }
 
-    const mAsset = pathname.match(/^\/api\/asset\/(\d+)$/);
-    if (mAsset && (method === "GET" || method === "DELETE")) {
+    const mTake = pathname.match(/^\/api\/take\/(\d+)$/);
+    if (mTake && (method === "GET" || method === "DELETE")) {
       const row = await db.prepare(
-        `SELECT id, r2_key, filename FROM assets WHERE piece_id = ? AND client_id = ? ORDER BY id DESC LIMIT 1`
-      ).bind(Number(mAsset[1]), me.id).first();
+        `SELECT a.id, a.r2_key, a.filename, a.piece_id FROM assets a WHERE a.id = ? AND a.client_id = ?`
+      ).bind(Number(mTake[1]), me.id).first();
       if (!row || !env.DROPS) return err("Vídeo no encontrado", 404);
       if (method === "DELETE") {
         await env.DROPS.delete(row.r2_key);
         await db.prepare("DELETE FROM assets WHERE id = ?").bind(row.id).run();
-        const p = await db.prepare("SELECT status FROM pieces WHERE id = ?").bind(Number(mAsset[1])).first();
-        if (p && p.status === "grabado") await db.prepare("UPDATE pieces SET status = 'planned', updated_at = datetime('now') WHERE id = ?").bind(Number(mAsset[1])).run();
+        const restantes = await db.prepare("SELECT COUNT(*) AS n FROM assets WHERE piece_id = ?").bind(row.piece_id).first();
+        const p = await db.prepare("SELECT status FROM pieces WHERE id = ?").bind(row.piece_id).first();
+        if (p && p.status === "grabado" && (!restantes || restantes.n === 0)) await db.prepare("UPDATE pieces SET status = 'planned', updated_at = datetime('now') WHERE id = ?").bind(row.piece_id).run();
         return j({ ok: true });
       }
       const disposition = `attachment; filename="${row.filename.replace(/[^\w.\-]/g, "_")}"`;
@@ -272,13 +281,10 @@ async function handle(req, env) {
       }
       const obj = await env.DROPS.get(row.r2_key);
       if (!obj) return err("Vídeo no encontrado", 404);
-      return new Response(obj.body, {
-        headers: {
-          "content-type": obj.httpMetadata?.contentType || "application/octet-stream",
-          "content-disposition": disposition,
-          "accept-ranges": "bytes",
-        },
-      });
+      const esDescarga = new URL(req.url).searchParams.get("dl") === "1";
+      const headers = { "content-type": obj.httpMetadata?.contentType || "application/octet-stream", "accept-ranges": "bytes" };
+      if (esDescarga) headers["content-disposition"] = disposition;
+      return new Response(obj.body, { headers });
     }
 
     if (method === "POST" && pathname === "/api/feedback") {

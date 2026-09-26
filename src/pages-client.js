@@ -54,7 +54,10 @@ const APP_CSS = `
   .proxima:hover{border-color:var(--tinta);}
   .proxima .k{font-family:'IBM Plex Mono',monospace;font-size:10.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--gris);}
   .proxima .t{margin-top:6px;font-size:19px;}
-  .proxima .ir{font-family:'IBM Plex Mono',monospace;font-size:10.5px;letter-spacing:.1em;color:var(--tinta);text-transform:uppercase;margin-top:10px;font-weight:600;}
+  .proxima .ir{background:none;border:none;padding:0;font-family:'IBM Plex Mono',monospace;font-size:10.5px;font-weight:600;letter-spacing:.1em;color:var(--tinta);text-transform:uppercase;cursor:pointer;}
+  .proxima .ir:hover{color:var(--rojo);}
+  .verplan{font-family:'IBM Plex Mono',monospace;font-size:10.5px;font-weight:600;letter-spacing:.1em;color:var(--gris);text-decoration:none;border-bottom:1px solid var(--linea);}
+  .verplan:hover{color:var(--tinta);border-color:var(--tinta);}
   .mesnav{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;}
   .mesnav .m{font-family:'IBM Plex Mono',monospace;font-size:13px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;}
   .mesnav button{background:none;border:1px solid var(--linea);border-radius:8px;padding:10px 16px;font-family:'IBM Plex Mono',monospace;font-size:13px;}
@@ -112,8 +115,9 @@ const APP_CSS = `
   /* ---- galería adjuntos ---- */
   .galeria{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:24px;}
   .vcard{border:1.5px solid var(--linea);border-radius:12px;background:#fff;padding:14px;display:flex;flex-direction:column;gap:10px;}
-  .vcard video{width:100%;max-height:340px;background:var(--tinta);border-radius:8px;aspect-ratio:16/10;object-fit:contain;}
-  .vcard .meta{font-family:'IBM Plex Mono',monospace;font-size:10.5px;color:var(--gris);letter-spacing:.05em;text-transform:uppercase;}
+  .vcard video,.take video{width:100%;max-height:320px;background:var(--tinta);border-radius:8px;aspect-ratio:16/10;object-fit:contain;}
+  .take{border-top:1px dashed var(--linea);padding-top:10px;display:flex;flex-direction:column;gap:8px;}
+  .vcard .meta,.take .meta{font-family:'IBM Plex Mono',monospace;font-size:10.5px;color:var(--gris);letter-spacing:.05em;text-transform:uppercase;}
   .vcard .titlink{cursor:pointer;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px;text-decoration-color:var(--linea);}
   .vcard .titlink:hover{text-decoration-color:var(--tinta);}
   .vacc{display:flex;gap:8px;flex-wrap:wrap;}
@@ -327,9 +331,10 @@ export function appPage() {
         '<div class="drop" id="dropzone"><div class="d1">Arrastra aquí el vídeo cuando lo hayas grabado</div>' +
         '<div class="d2">o haz clic para elegir el archivo</div>' +
         '<div class="progreso"><i id="pbar"></i></div></div>' +
-        '<input type="file" id="fileinp" accept="video/*,.mp4,.mov" style="display:none">' +
-        (p.asset ? '<div class="bloque"><div class="k">Ya subiste este vídeo</div><div class="v" style="font-family:&quot;IBM Plex Mono&quot;,monospace;font-size:13px;">' + esc(p.asset.filename) + ' — ' + esc(fmtFecha(String(p.asset.uploaded_at).slice(0, 10))) + '</div><div style="font-size:13px;color:var(--gris);margin-top:4px;">Si vuelves a soltar uno, lo reemplaza.</div></div>' : '') +
-        chipEstado(p) + '</div>';
+        '<input type="file" id="fileinp" accept="video/*,.mp4,.mov" multiple style="display:none">' +
+        (p.asset ? '<div class="bloque"><div class="k">Ya subiste este vídeo</div><div class="v" style="font-family:&quot;IBM Plex Mono&quot;,monospace;font-size:13px;">' + esc(p.asset.filename) + ' — ' + esc(fmtFecha(String(p.asset.uploaded_at).slice(0, 10))) + '</div><div style="font-size:13px;color:var(--gris);margin-top:4px;">Si vuelves a soltar uno, se añade como toma nueva.</div></div>' : '') +
+        chipEstado(p) +
+        '<div style="margin-top:18px;"><a href="#" data-ir="calendario" class="verplan">Ver el resto del plan →</a></div></div>';
     }
     function renderHoy() {
       const p = S.today, nx = S.next;
@@ -339,42 +344,58 @@ export function appPage() {
       if (p) html += tarjetaPieza(p, true);
       else if (S.plan.pieces && S.plan.pieces.length === 0) html += '<div class="vacio" style="margin-top:28px;">Tu plan llega tras la llamada de onboarding — lo cargamos nosotros y aquí te aparece día a día.<br><span style="font-size:14px;">¿Ya la tuviste? <a href="' + esc(S.me.contact) + '" target="_blank" rel="noopener" style="color:var(--tinta);">Escríbeme</a> y te lo monto hoy.</span></div>';
       else html += '<div class="vacio" style="margin-top:28px;">Hoy no toca grabar. Disfruta el día — el plan sigue solo.<br><span style="font-size:14px;">¿Quieres adelantar contenido? <a href="#" id="irvideos" style="color:var(--tinta);">Súbelo en MIS VÍDEOS →</a></span></div>';
-      if (nx && !p) html += '<button class="proxima" id="proxcard"><div class="k">Tu próxima pieza</div><div class="t">' + esc(fmtFecha(nx.day)) + ' · ' + esc(nx.title) + '</div><div class="ir">Ver detalle y subir →</div></button>';
+      if (nx && !p) html += '<div class="proxima"><div class="k">Tu próxima pieza</div><div class="t">' + esc(fmtFecha(nx.day)) + ' · ' + esc(nx.title) + '</div>' +
+        '<div style="display:flex;gap:20px;margin-top:12px;flex-wrap:wrap;">' +
+        '<button class="ir" id="proxdet">Ver detalle y subir →</button>' +
+        '<button class="ir" id="proxcal">Ver calendario →</button></div></div>';
       $('#view').innerHTML = html;
       cablearDrop(p || nx);
       const irv = $('#irvideos'); if (irv) irv.onclick = (e) => { e.preventDefault(); abrirTab('videos'); };
-      const proxC = $('#proxcard'); if (proxC) proxC.onclick = () => abrirDetallePieza(nx.id);
+      document.querySelectorAll('[data-ir]').forEach((a) => a.onclick = (e) => { e.preventDefault(); abrirTab(a.dataset.ir); });
+      const proxD = $('#proxdet'); if (proxD) proxD.onclick = () => abrirDetallePieza(nx.id);
+      const proxC = $('#proxcal'); if (proxC) proxC.onclick = () => abrirTab('calendario');
       const copia = document.querySelector('.copiar');
       if (copia) copia.onclick = () => { navigator.clipboard.writeText($('#scripttxt').textContent).then(() => toast('Guión copiado')); };
     }
 
-    // ---------- drop ----------
-    function bindDrop(zone, inp, getPiece, done) {
+    // ---------- drop y subida (multi-toma) ----------
+    function uploadOne(file, pieceId) {
+      return new Promise((resolve, reject) => {
+        const fd = new FormData(); fd.append('pieceId', pieceId); fd.append('file', file);
+        const x = new XMLHttpRequest();
+        x.open('POST', '/api/upload');
+        x.onload = () => {
+          if (x.status === 200) resolve();
+          else { let m = 'No se pudo subir'; try { m = JSON.parse(x.responseText).error || m; } catch(_){} reject(m); }
+        };
+        x.onerror = () => reject('Error de red al subir');
+        x.send(fd);
+      });
+    }
+    async function subirLote(fileList, pieceId, bar) {
+      const files = Array.from(fileList);
+      if (!files.length || !pieceId) { if (!pieceId) toast('Elige primero a qué pieza pertenece'); return false; }
+      let ok = 0;
+      for (let i = 0; i < files.length; i++) {
+        if (bar) { bar.parentElement.style.display = 'block'; bar.style.width = Math.round(i / files.length * 100) + '%'; }
+        try { await uploadOne(files[i], pieceId); ok++; }
+        catch (e) { toast(typeof e === 'string' ? e : e.message || 'Error al subir'); }
+      }
+      if (bar) { bar.style.width = '100%'; setTimeout(() => { bar.parentElement.style.display = 'none'; bar.style.width = '0'; }, 700); }
+      toast(ok === 1 ? 'Vídeo recibido — pasa a edición' : ok + ' tomas recibidas — pasan a edición');
+      await recargar();
+      return ok > 0;
+    }
+    function bindDrop(zone, inp, getPiece) {
       if (!zone || !inp) return;
       zone.onclick = () => inp.click();
       zone.ondragover = (e) => { e.preventDefault(); zone.classList.add('over'); };
       zone.ondragleave = () => zone.classList.remove('over');
-      zone.ondrop = (e) => { e.preventDefault(); zone.classList.remove('over'); if (e.dataTransfer.files[0]) subir(e.dataTransfer.files[0]); };
-      inp.onchange = () => { if (inp.files[0]) subir(inp.files[0]); };
-      function subir(file) {
-        const pieceId = getPiece();
-        if (!pieceId) { toast('Elige primero a qué pieza pertenece'); return; }
-        const bar = zone.querySelector('.progreso i'), wrap = zone.querySelector('.progreso');
-        if (wrap) wrap.style.display = 'block';
-        const fd = new FormData(); fd.append('pieceId', pieceId); fd.append('file', file);
-        const x = new XMLHttpRequest();
-        x.open('POST', '/api/upload');
-        x.upload.onprogress = (e) => { if (e.lengthComputable && bar) bar.style.width = Math.round(e.loaded / e.total * 100) + '%'; };
-        x.onload = () => {
-          if (x.status === 200) { toast('Vídeo recibido — pasa a edición'); if (done) done(); }
-          else { let m = 'No se pudo subir'; try { m = JSON.parse(x.responseText).error || m; } catch(_){} toast(m); if (wrap) { wrap.style.display = 'none'; if (bar) bar.style.width = '0'; } }
-        };
-        x.onerror = () => { toast('Error de red al subir'); if (wrap) { wrap.style.display = 'none'; if (bar) bar.style.width = '0'; } };
-        x.send(fd);
-      }
+      zone.ondrop = (e) => { e.preventDefault(); zone.classList.remove('over'); if (e.dataTransfer.files.length) subirLote(e.dataTransfer.files, getPiece(), zone.querySelector('.progreso i')); };
+      inp.onchange = () => { if (inp.files.length) { subirLote(inp.files, getPiece(), zone.querySelector('.progreso i')); inp.value = ''; } };
     }
     function cablearDrop(p) {
-      bindDrop($('#dropzone'), $('#fileinp'), () => (p || {}).id, recargar);
+      bindDrop($('#dropzone'), $('#fileinp'), () => (p || {}).id);
       const copia = document.querySelector('.copiar');
       if (copia) copia.onclick = () => { navigator.clipboard.writeText($('#scripttxt').textContent).then(() => toast('Guión copiado')); };
     }
@@ -538,7 +559,7 @@ export function appPage() {
 
     // ---------- GALERÍA MIS VÍDEOS ----------
     function renderGaleria() {
-      const piezas = (S.assets || []).filter((p) => p.filename);
+      const piezas = (S.assets || []).filter((p) => p.takes && p.takes.length);
       const planList = (S.plan.pieces || []).slice().sort((a, b) => a.day.localeCompare(b.day));
       const defaultId = S.preselect || (S.today ? S.today.id : (S.next ? S.next.id : (planList[0] ? planList[0].id : '')));
       let html = '<h1 class="saludo">Mis <em>vídeos</em> —</h1>';
@@ -551,26 +572,30 @@ export function appPage() {
           : '<p style="font-size:14.5px;color:var(--gris);margin-top:10px;">Cuando tengas un plan cargado, aquí eliges a qué pieza pertenece cada vídeo.</p>') +
         (S.me.tier === 'plan' ? '<p class="hint" style="margin-top:10px;">El drop forma parte del tier PRODUCCIÓN — al soltar te contamos cómo subir.</p>' : '') +
         '<div class="drop" id="upldrop" style="margin-top:14px;"><div class="d1">Arrastra aquí el vídeo o haz clic para elegirlo</div><div class="d2">Se asocia a la pieza seleccionada arriba</div><div class="progreso"><i></i></div></div>' +
-        '<input type="file" id="uplinp" accept="video/*,.mp4,.mov" style="display:none"></div>';
+        '<input type="file" id="uplinp" accept="video/*,.mp4,.mov" multiple style="display:none"></div>';
       if (!piezas.length) {
         html += '<div class="vacio" style="margin-top:28px;">Todavía no has soltado ningún vídeo.<br><span style="font-size:14px;">Cuando grabes la pieza del día, suéltala en HOY y aparecerá aquí con su estado.</span></div>';
       } else {
-        html += '<p class="introf" style="margin-top:10px;">Todo lo que has soltado, con su estado. Reprodúcelo aquí, descárgalo, reemplázalo o elimínalo.</p><div class="galeria">';
+        html += '<p class="introf" style="margin-top:10px;">Todo lo que has soltado, con sus tomas. Reprodúcelas aquí, descárgalas, reemplázalas o elimínalas.</p><div class="galeria">';
         for (const p of piezas) {
           const fbBtns = p.status === 'published'
             ? '<div class="fbx"><button class="fbb' + (p.vote === 'mas' ? ' on' : '') + '" data-fbp="' + p.id + '" data-v="mas">▲ Más como esta</button>' +
               '<button class="fbb' + (p.vote === 'menos' ? ' on' : '') + '" data-fbp="' + p.id + '" data-v="menos">▼ Menos así</button></div>' : '';
           html += '<div class="vcard">' +
-            '<video controls preload="metadata" src="/api/asset/' + p.id + '"></video>' +
             '<div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap;">' +
             '<div class="mono" style="font-size:10px;letter-spacing:.14em;color:var(--gris);text-transform:uppercase;">' + esc(fmtFecha(p.day)) + ' · ' + (FMT[p.format] || esc(p.format || '')) + '</div>' +
             '<span class="chip ghost">' + (STATUS[p.status] || esc(p.status)) + '</span></div>' +
             '<div style="font-size:18px;font-weight:500;line-height:1.3;" data-det="' + p.id + '" title="Ver detalle" class="titlink">' + esc(p.title) + '</div>' +
-            '<div class="meta">' + esc(p.filename) + ' · ' + (Math.round((p.size || 0) / 104857.6) / 10) + ' MB · ' + esc(String(p.uploaded_at || '').slice(0, 10)) +
-            (p.metrics ? ' · ' + fmtK(p.metrics.views) + ' vistas' : '') + '</div>' + fbBtns +
-            '<div class="vacc"><a class="go" href="/api/asset/' + p.id + '">Descargar</a>' +
-            '<button class="go ghost" data-rep="' + p.id + '">Reemplazar</button>' +
-            '<button class="go danger" data-del="' + p.id + '">Eliminar</button></div></div>';
+            p.takes.map((t, i) => {
+              const nombre = p.takes.length > 1 ? 'Toma ' + (i + 1) + ' · ' : '';
+              return '<div class="take">' +
+                '<video controls preload="metadata" src="/api/take/' + t.id + '"></video>' +
+                '<div class="meta">' + nombre + esc(t.filename) + ' · ' + (Math.round((t.size || 0) / 104857.6) / 10) + ' MB · ' + esc(String(t.uploaded_at || '').slice(0, 10)) + '</div>' +
+                '<div class="vacc"><a class="go" href="/api/take/' + t.id + '?dl=1">Descargar</a>' +
+                '<button class="go ghost" data-rept="' + t.id + '" data-piece="' + p.id + '">Reemplazar</button>' +
+                '<button class="go danger" data-delt="' + t.id + '">Eliminar</button></div></div>';
+            }).join('') +
+            '<div class="vacc"><button class="go ghost" data-add="' + p.id + '">+ Añadir toma</button></div>' + fbBtns + '</div>';
         }
         html += '</div>';
       }
@@ -590,16 +615,17 @@ export function appPage() {
       }
       document.querySelectorAll('[data-det]').forEach((el) => el.onclick = () => abrirDetallePieza(Number(el.dataset.det)));
       wireAcciones();
-      document.querySelectorAll('[data-rep]').forEach((b) => b.onclick = () => pedirArchivo(Number(b.dataset.rep)));
-      document.querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => {
+      document.querySelectorAll('[data-delt]').forEach((b) => b.onclick = async () => {
         if (b.dataset.armed !== '1') {
           b.dataset.armed = '1'; b.classList.add('armed'); b.textContent = '¿Seguro?';
           setTimeout(() => { b.dataset.armed = ''; b.classList.remove('armed'); b.textContent = 'Eliminar'; }, 3000);
           return;
         }
-        try { await api('/api/asset/' + b.dataset.del, { method: 'DELETE' }); toast('Vídeo eliminado'); recargar(); }
+        try { await api('/api/take/' + b.dataset.delt, { method: 'DELETE' }); toast('Toma eliminada'); recargar(); }
         catch (e) { toast(e.message); }
       });
+      document.querySelectorAll('[data-rept]').forEach((b) => b.onclick = () => elegirArchivo(false, (files) => subirLote(files, Number(b.dataset.piece), null).then((ok) => { if (ok) return api('/api/take/' + b.dataset.rept, { method: 'DELETE' }); })));
+      document.querySelectorAll('[data-add]').forEach((b) => b.onclick = () => elegirArchivo(true, (files) => subirLote(files, Number(b.dataset.add), null)));
       const send = $('#reqsend');
       if (send) send.onclick = async () => {
         if (!$('#reqnota').value.trim()) { $('#reqfb').style.color = 'var(--rojo)'; $('#reqfb').textContent = 'Cuéntame qué necesitas'; return; }
@@ -612,19 +638,10 @@ export function appPage() {
         } catch (e) { $('#reqfb').style.color = 'var(--rojo)'; $('#reqfb').textContent = e.message; }
       };
     }
-    function pedirArchivo(pieceId) {
+    function elegirArchivo(multiple, done) {
       const inp = document.createElement('input');
-      inp.type = 'file'; inp.accept = 'video/*,.mp4,.mov';
-      inp.onchange = () => {
-        if (!inp.files[0]) return;
-        const fd = new FormData(); fd.append('pieceId', pieceId); fd.append('file', inp.files[0]);
-        const x = new XMLHttpRequest(); x.open('POST', '/api/upload');
-        x.onload = () => {
-          if (x.status === 200) { toast('Vídeo reemplazado'); recargar(); }
-          else { let m = 'No se pudo subir'; try { m = JSON.parse(x.responseText).error || m; } catch(_){} toast(m); }
-        };
-        x.send(fd);
-      };
+      inp.type = 'file'; inp.accept = 'video/*,.mp4,.mov'; if (multiple) inp.multiple = true;
+      inp.onchange = () => { if (inp.files.length) done(inp.files); };
       inp.click();
     }
 
@@ -685,7 +702,7 @@ export function appPage() {
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('#overlay').classList.remove('on'); $('#dragov').classList.remove('on'); } });
 
     // ---------- drag&drop global estilo WeTransfer ----------
-    let dragDepth = 0, subiendo = false;
+    let dragDepth = 0;
     const defaultPieceId = () => S.today ? S.today.id : (S.next ? S.next.id : ((S.plan.pieces || [])[0] || {}).id);
     function fillOvsel() {
       const sel = $('#ovsel');
@@ -693,39 +710,21 @@ export function appPage() {
       const def = defaultPieceId();
       sel.innerHTML = list.map((p) => '<option value="' + p.id + '"' + (String(p.id) === String(def) ? ' selected' : '') + '>' + esc(fmtFecha(p.day)) + ' — ' + esc(p.title) + '</option>').join('');
     }
-    function subirDesdeOverlay(file) {
-      if (subiendo) return;
-      subiendo = true;
-      const bar = $('#dragov .progreso i'), wrap = $('#dragov .progreso');
-      wrap.style.display = 'block';
-      const fd = new FormData(); fd.append('pieceId', $('#ovsel').value); fd.append('file', file);
-      const x = new XMLHttpRequest();
-      x.open('POST', '/api/upload');
-      x.upload.onprogress = (e) => { if (e.lengthComputable) bar.style.width = Math.round(e.loaded / e.total * 100) + '%'; };
-      x.onload = () => {
-        subiendo = false;
-        $('#dragov').classList.remove('on'); wrap.style.display = 'none'; bar.style.width = '0';
-        if (x.status === 200) { toast('Vídeo recibido — pasa a edición'); recargar(); }
-        else { let m = 'No se pudo subir'; try { m = JSON.parse(x.responseText).error || m; } catch(_){} toast(m); }
-      };
-      x.onerror = () => { subiendo = false; $('#dragov').classList.remove('on'); wrap.style.display = 'none'; toast('Error de red al subir'); };
-      x.send(fd);
-    }
     window.addEventListener('dragenter', (e) => {
       if (![...e.dataTransfer.types].includes('Files')) return;
       e.preventDefault(); dragDepth++;
-      if (!subiendo) { fillOvsel(); $('#dragov .progreso').style.display = 'none'; $('#dragov').classList.add('on'); }
+      if (!$('#dragov .progreso').style.display || $('#dragov .progreso').style.display === 'none') { fillOvsel(); $('#dragov').classList.add('on'); }
     });
     window.addEventListener('dragleave', (e) => {
       e.preventDefault(); dragDepth = Math.max(0, dragDepth - 1);
-      if (dragDepth === 0 && !subiendo) $('#dragov').classList.remove('on');
+      if (dragDepth === 0) $('#dragov').classList.remove('on');
     });
     window.addEventListener('dragover', (e) => e.preventDefault());
     window.addEventListener('drop', (e) => {
       e.preventDefault(); dragDepth = 0;
-      const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-      $('#dragov').classList.remove('on');
-      if (file) subirDesdeOverlay(file);
+      const files = e.dataTransfer ? e.dataTransfer.files : null;
+      if (files && files.length) subirLote(files, $('#ovsel').value, $('#dragov .progreso i')).then(() => $('#dragov').classList.remove('on'));
+      else $('#dragov').classList.remove('on');
     });
     window.addEventListener('hashchange', () => {
       const t = (location.hash || '').replace('#', '');

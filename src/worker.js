@@ -15,6 +15,7 @@ const MAX_UPLOAD = 250 * 1024 * 1024; // 250 MB
 
 const j = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: JSONH });
 const err = (msg, status = 400) => j({ error: msg }, status);
+const escHtml = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 async function sha256hex(s) {
   const b = await crypto.subtle.digest("SHA-256", enc.encode(s));
@@ -123,6 +124,54 @@ async function handle(req, env) {
   const { pathname } = new URL(req.url);
   const db = env.DB;
   const method = req.method;
+
+  // ---------- OAuth Business Login for Instagram (App Review) ----------
+  if (method === "GET" && pathname === "/api/ig/connect") {
+    const admin = await requireRole(db, req, "admin");
+    if (!admin) return err("Solo Pablo puede iniciar la conexión", 401);
+    const clientId = Number(new URL(req.url).searchParams.get("client"));
+    if (!clientId || !(await db.prepare("SELECT id FROM clients WHERE id = ?").bind(clientId).first())) return err("Cliente no válido", 400);
+    if (!env.IG_APP_ID || !env.IG_APP_SECRET) {
+      return new Response("<meta charset='utf-8'><body style='font-family:Helvetica,Arial;background:#FAF8F3;padding:40px;'><h2>OAuth todavía no configurado</h2><p>Faltan las variables IG_APP_ID e IG_APP_SECRET — se activan cuando la app de Meta tenga el producto Instagram + Business Login aprobado (App Review). Mientras tanto, usa la ruta manual: token largo en la ficha del cliente.</p></body>", { headers: { "content-type": "text/html; charset=utf-8" } });
+    }
+    const redirect = `${env.PUBLIC_BASE}/api/ig/callback`;
+    const state = `${randHex(8)}.${clientId}`;
+    const auth = new URL("https://www.instagram.com/oauth/authorize");
+    auth.searchParams.set("client_id", env.IG_APP_ID);
+    auth.searchParams.set("redirect_uri", redirect);
+    auth.searchParams.set("response_type", "code");
+    auth.searchParams.set("scope", "instagram_business_basic,instagram_business_content_publish,instagram_business_manage_insights");
+    auth.searchParams.set("state", state);
+    return new Response(null, { status: 302, headers: { location: auth.toString() } });
+  }
+  if (method === "GET" && pathname === "/api/ig/callback") {
+    const u = new URL(req.url);
+    const code = u.searchParams.get("code");
+    const clientId = Number((u.searchParams.get("state") || ".0").split(".").pop());
+    const html = (msg, ok) => new Response(`<meta charset='utf-8'><body style='font-family:Helvetica,Arial;background:#FAF8F3;color:#14131A;padding:40px;max-width:560px;margin:0 auto;'><h2>${ok ? "Instagram conectada" : "No se pudo conectar"}</h2><p>${msg}</p><p><a href='/admin'>Volver al panel</a></p></body>`, { status: ok ? 200 : 400, headers: { "content-type": "text/html; charset=utf-8" } });
+    if (!code || !clientId) return html("Faltan el código o el cliente en el callback (state).", false);
+    if (!env.IG_APP_ID || !env.IG_APP_SECRET) return html("OAuth no configurado (faltan IG_APP_ID / IG_APP_SECRET).", false);
+    const redirect = `${env.PUBLIC_BASE}/api/ig/callback`;
+    const tk = await fetch("https://api.instagram.com/oauth/access_token", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ client_id: env.IG_APP_ID, client_secret: env.IG_APP_SECRET, grant_type: "authorization_code", redirect_uri: redirect, code }),
+    }).then((r) => r.json()).catch(() => null);
+    if (!tk || !tk.access_token) return html("Error canjeando el código: " + escHtml(tk?.error_message || "sin respuesta de Meta"), false);
+    const ll = await fetch(`https://graph.instagram.com/access_token?grant_type=ig_exchange_token&client_secret=${encodeURIComponent(env.IG_APP_SECRET)}&access_token=${encodeURIComponent(tk.access_token)}`).then((r) => r.json()).catch(() => null);
+    const token = (ll && ll.access_token) || tk.access_token;
+    const expIso = ll && ll.expires_in ? new Date(Date.now() + ll.expires_in * 1000).toISOString().slice(0, 10) : new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10);
+    const uid = String(tk.user_id);
+    const prof = await fetch(`https://graph.instagram.com/v21.0/${uid}?fields=username&access_token=${encodeURIComponent(token)}`).then((r) => r.json()).catch(() => null);
+    await db.prepare(
+      `INSERT INTO social_accounts (client_id, platform, ig_user_id, username, token_enc, token_exp, status)
+       VALUES (?,?,?,?,?,?, 'activa')
+       ON CONFLICT(client_id, platform) DO UPDATE SET ig_user_id = excluded.ig_user_id,
+         username = excluded.username, token_enc = excluded.token_enc, token_exp = excluded.token_exp,
+         status = 'activa', updated_at = datetime('now')`
+    ).bind(clientId, "instagram", uid, (prof && prof.username) || "", await encryptToken(env, token), expIso).run();
+    return html(`Cuenta <b>@${(prof && prof.username) || uid}</b> conectada. Caduca el ${expIso} — el portal te avisará antes.`, true);
+  }
 
   // ---------- media público para el rastreador de Meta (claves aleatorias = inguessables) ----------
   const mMedia = pathname.match(/^\/media\/(.+)$/);
@@ -260,6 +309,22 @@ async function handle(req, env) {
       .bind(Number(b.piece_id), b.views || 0, b.likes || 0, b.comments || 0, b.shares || 0, b.reach || 0).run();
     await db.prepare("UPDATE pieces SET status = 'published', updated_at = datetime('now') WHERE id = ? AND status IN ('planned','grabado','editing','scheduled')").bind(Number(b.piece_id)).run();
     return j({ ok: true });
+  }
+  if (method === "POST" && pathname === "/api/hooks/media") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    if (!env.DROPS) return err("R2 no disponible", 503);
+    const form = await req.formData();
+    const file = form.get("file");
+    const pieceId = Number(form.get("pieceId"));
+    if (!file || typeof file === "string" || !pieceId) return err("Archivo y pieceId obligatorios");
+    const p = await db.prepare("SELECT id, day, client_id, title FROM pieces WHERE id = ?").bind(pieceId).first();
+    if (!p) return err("Pieza no encontrada", 404);
+    const slug = (await db.prepare("SELECT slug FROM clients WHERE id = ?").bind(p.client_id).first()).slug;
+    const key = `${slug}/${p.day}/${randHex(6)}-${file.name.replace(/[^\w.\-]/g, "_")}`;
+    await env.DROPS.put(key, file.stream(), { httpMetadata: { contentType: file.type || "application/octet-stream" } });
+    await db.prepare("INSERT INTO assets (piece_id, client_id, r2_key, filename, size) VALUES (?,?,?,?,?)")
+      .bind(pieceId, p.client_id, key, file.name, file.size).run();
+    return j({ ok: true, asset_key: key, filename: file.name, size: file.size });
   }
   if (method === "GET" && pathname === "/api/hooks/avisos") {
     if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);

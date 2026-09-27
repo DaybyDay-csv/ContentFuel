@@ -339,12 +339,15 @@ export function adminPage() {
       if (!soc) return;
       soc.innerHTML = S.social && S.social.connection
         ? '<p style="font-size:15px;">Cuenta <b>' + esc(S.social.connection.username || S.social.connection.ig_user_id) + '</b> conectada — caduca el ' + esc(S.social.connection.token_exp) + '.</p>' +
-          '<p style="margin-top:10px;"><button class="btn mini" id="socdel" style="background:var(--rojo);border-color:var(--rojo);">Desconectar</button></p>'
+          '<p style="margin-top:10px;"><button class="btn mini" id="socdel" style="background:var(--rojo);border-color:var(--rojo);">Desconectar</button> ' +
+          '<a class="btn sec mini" style="text-decoration:none;" href="/api/ig/connect?client=' + S.cid + '">Renovar vía OAuth</a></p>'
         : '<div class="row c3">' +
           '<div><label>Token de larga duración</label><input id="soc_token" placeholder="EAAG… (60 días)"></div>' +
           '<div><label>IG user ID</label><input id="soc_igid" placeholder="17841…"></div>' +
           '<div><label>&nbsp;</label><button class="btn" id="soc_save">Conectar</button></div></div>' +
-          '<p class="hint">Guía: negocio/sistema-contenido-marcas/CONECTAR-IG-CLIENTE.md — el token se valida contra Meta antes de guardarse (cifrado en reposo).</p>';
+          '<p class="hint">Guía: negocio/sistema-contenido-marcas/CONECTAR-IG-CLIENTE.md — el token se valida contra Meta antes de guardarse (cifrado en reposo).</p>' +
+          '<p style="margin-top:10px;"><a class="btn sec mini" style="text-decoration:none;" href="/api/ig/connect?client=' + S.cid + '">Conectar vía Instagram (OAuth)</a>' +
+          '<span class="hint" style="margin-left:10px;">Requiere IG_APP_ID/IG_APP_SECRET configurados (post-App Review).</span></p>';
       const sd = $('#socdel');
       if (sd) sd.onclick = async () => {
         try { await api('/api/admin/social/' + S.cid, { method: 'DELETE' }); fb('#f_fb', 'Instagram desconectada', true); cargarSocial(); } catch (e) { fb('#f_fb', e.message, false); }

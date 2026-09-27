@@ -170,7 +170,53 @@ const APP_CSS = `
   #dragov select{width:100%;margin-top:18px;padding:12px;border:1px solid rgba(250,248,243,.3);border-radius:8px;background:var(--elevado);color:var(--crema);font-size:14px;}
   #dragov .progreso{margin-top:18px;height:6px;background:rgba(250,248,243,.2);border-radius:3px;overflow:hidden;display:none;}
   #dragov .progreso i{display:block;height:100%;width:0;background:var(--crema);transition:width .2s;}
-  /* ---- responsive ---- */
+  /* ---- estudio ---- */
+  .studio-grid{display:grid;grid-template-columns:1.2fr 1fr;gap:16px;margin-top:24px;}
+  .scard{border:1.5px solid var(--linea);border-radius:12px;background:#fff;padding:20px 22px;}
+  .scard .k{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--gris);}
+  .scard select{width:100%;padding:11px;border:1px solid var(--linea);border-radius:8px;background:var(--crema);font-size:14px;margin-top:8px;}
+  .scard video{width:100%;border-radius:10px;background:var(--tinta);aspect-ratio:16/9;object-fit:cover;margin-top:12px;}
+  .scard video.espejo{transform:scaleX(-1);}
+  .filadev{display:flex;gap:10px;margin-top:10px;flex-wrap:wrap;}
+  .filadev > div{flex:1;min-width:180px;}
+  .tgl{display:inline-flex;align-items:center;gap:8px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12px;color:var(--gris);margin-top:10px;cursor:pointer;}
+  .btnp{padding:13px 20px;border:none;border-radius:10px;background:var(--tinta);color:var(--crema);font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;cursor:pointer;}
+  .btnp.sec{background:transparent;color:var(--tinta);border:1.5px solid var(--tinta);}
+  .btnp:disabled{opacity:.4;cursor:default;}
+  .pmax{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12px;color:var(--gris);line-height:1.5;}
+  /* teleprompter */
+  .tpbox{border:1.5px solid var(--tinta);border-radius:12px;background:var(--elevado);color:var(--crema);height:340px;overflow:hidden;position:relative;margin-top:14px;}
+  .tpscroll{position:absolute;inset:0;overflow:hidden;}
+  .tpinner{position:absolute;left:0;right:0;top:0;padding:60px 30px;}
+  .tpline{font-size:26px;line-height:1.45;margin-bottom:22px;font-family:'Source Serif 4',Georgia,serif;}
+  .tpnote{font-size:14px;color:var(--gris-suave);border-left:2px solid var(--gris-suave);padding-left:12px;margin:-10px 0 22px;line-height:1.5;}
+  .tpnote textarea{width:100%;background:rgba(250,248,243,.06);color:var(--crema);border:1px solid rgba(250,248,243,.2);border-radius:6px;padding:8px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12.5px;resize:vertical;}
+  .tpctrl{display:flex;align-items:center;gap:14px;padding:12px 4px 0;flex-wrap:wrap;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;color:var(--gris);}
+  .tpctrl input[type=range]{flex:1;min-width:120px;}
+  .srcswitch{display:flex;gap:0;border:1.5px solid var(--tinta);border-radius:8px;overflow:hidden;width:max-content;margin-top:14px;}
+  .srcswitch button{border:none;background:transparent;color:var(--tinta);padding:10px 16px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;cursor:pointer;}
+  .srcswitch button.on{background:var(--tinta);color:var(--crema);}
+  .guionedit textarea{width:100%;min-height:220px;border:1px solid var(--linea);border-radius:10px;background:var(--crema);padding:14px;font-size:15px;line-height:1.6;font-family:'Source Serif 4',Georgia,serif;resize:vertical;}
+  /* overlay de grabación */
+  .recov{position:fixed;inset:0;background:var(--tinta);z-index:50;display:none;flex-direction:column;}
+  .recov.on{display:flex;}
+  .recov .cam{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;}
+  .recov .cam.espejo{transform:scaleX(-1);}
+  .recov .tplayer{position:absolute;left:50%;transform:translateX(-50%);top:7vh;width:min(760px,86vw);height:72vh;overflow:hidden;background:rgba(20,19,26,.72);border:1.5px solid rgba(250,248,243,.25);border-radius:16px;}
+  .recov .tplayer .tpinner{padding:55% 36px 40px;}
+  .recov .recbar{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:16px;padding:16px 22px;background:rgba(20,19,26,.85);color:var(--crema);font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;}
+  .recov .rectime{font-size:15px;font-weight:600;letter-spacing:.06em;}
+  .recov .recdot{width:12px;height:12px;border-radius:50%;background:var(--rojo);animation:blink 1s infinite;}
+  @keyframes blink{50%{opacity:.25;}}
+  .recov .recbar button{background:rgba(250,248,243,.12);border:1px solid rgba(250,248,243,.3);color:var(--crema);border-radius:8px;padding:11px 16px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;cursor:pointer;}
+  .recov .recbar button.stop{background:var(--rojo);border-color:var(--rojo);}
+  .recov .recbar .sp{flex:1;}
+  .recov .cuenta{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:120px;color:var(--crema);font-family:'Source Serif 4',Georgia,serif;z-index:5;}
+  .resultov{position:fixed;inset:0;background:rgba(20,19,26,.9);z-index:55;display:none;align-items:center;justify-content:center;padding:24px;}
+  .resultov.on{display:flex;}
+  .resultov .box{background:var(--crema);border-radius:14px;padding:24px;max-width:640px;width:100%;}
+  .resultov video{width:100%;border-radius:10px;background:var(--tinta);}
+  /* responsive */
   @media (max-width:899px){
     html,body{overflow-x:hidden;}
     .rail{display:none;}
@@ -247,6 +293,7 @@ export function appPage() {
     <div class="brand">${LOGO_SVG}<span>ContentFlow</span></div>
     <nav>
       <button data-tab="hoy" class="on">HOY</button>
+      <button data-tab="estudio">ESTUDIO</button>
       <button data-tab="videos">MIS VÍDEOS</button>
       <button data-tab="calendario">CALENDARIO</button>
       <button data-tab="analisis">ANÁLISIS</button>
@@ -267,6 +314,7 @@ export function appPage() {
   </main>
   <nav class="bottombar">
     <button data-tab="hoy" class="on">HOY</button>
+    <button data-tab="estudio">ESTUDIO</button>
     <button data-tab="videos">VÍDEOS</button>
     <button data-tab="calendario">PLAN</button>
     <button data-tab="analisis">ANÁLISIS</button>
@@ -279,6 +327,30 @@ export function appPage() {
     <select id="ovsel"></select>
     <div class="progreso"><i></i></div>
     <div class="sm" style="margin-top:16px;">suelta fuera o pulsa Esc para cancelar</div>
+  </div></div>
+  <div class="recov" id="recov">
+    <video class="cam" id="recvideo" autoplay playsinline muted></video>
+    <div class="tplayer"><div class="tpscroll"><div class="tpinner" id="rectp"></div></div></div>
+    <div class="cuenta" id="cuenta" style="display:none;"></div>
+    <div class="recbar">
+      <span class="recdot" id="recdot" style="display:none;"></span>
+      <span class="rectime" id="rectime">00:00</span>
+      <button id="rcplay">▶ Scroll</button>
+      <button id="rcslower">−</button>
+      <button id="rcfaster">+</button>
+      <span id="rcspeed">40 px/s</span>
+      <span class="sp"></span>
+      <button class="stop" id="rcstop">■ Terminar</button>
+      <button id="rcexit">Salir</button>
+    </div>
+  </div>
+  <div class="resultov" id="resultov"><div class="box">
+    <div style="font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--gris);">Resultado de la grabación</div>
+    <video id="resvideo" controls style="margin-top:14px;width:100%;border-radius:10px;background:var(--tinta);"></video>
+    <div style="display:flex;gap:10px;margin-top:16px;">
+      <button class="btnp" id="resguardar" style="flex:1;">Guardar como toma</button>
+      <button class="btnp sec" id="resdesc" style="flex:1;">Descartar</button>
+    </div>
   </div></div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script>
@@ -703,13 +775,301 @@ export function appPage() {
       wireAcciones();
     }
 
+    // ---------- ESTUDIO ----------
+    const ST = { pieceId:null, source:'bullets', notes:[], scriptOverride:'', editingScript:false,
+                 camStream:null, camId:'', micId:'', mirror:true, speed:40, playing:false, y:0,
+                 raf:null, recorder:null, chunks:[], blob:null, t0:0, timer:null, saveT:null };
+
+    function stPiece() { return (S.plan.pieces || []).find((p) => p.id === Number(ST.pieceId)) || null; }
+    function stScript() { return ST.scriptOverride || (stPiece() ? stPiece().script : '') || ''; }
+    function stNoteFor(i) { const n = ST.notes.find((x) => x.i === i); return n ? n.t : ''; }
+
+    function stQueueSave() {
+      clearTimeout(ST.saveT);
+      ST.saveT = setTimeout(() => {
+        api('/api/mynote/' + ST.pieceId, {method:'PUT', headers:{'content-type':'application/json'},
+          body: JSON.stringify({notes: ST.notes, script_override: ST.scriptOverride})}).catch(() => {});
+      }, 700);
+    }
+    function stTpInner(readOnly) {
+      const p = stPiece();
+      if (!p) return '';
+      if (ST.source === 'bullets') {
+        return (p.bullets || []).map((b, i) => {
+          const note = stNoteFor(i);
+          return '<div class="tpline">' + esc(b) + '</div>' +
+            (readOnly
+              ? (note ? '<div class="tpnote">' + esc(note) + '</div>' : '')
+              : '<div class="tpnote"><textarea data-note="' + i + '" rows="2" placeholder="Tu nota para desarrollar este punto…">' + esc(note) + '</textarea></div>');
+        }).join('');
+      }
+      return stScript().split(/\\n+/).filter(Boolean).map((l) => '<div class="tpline">' + esc(l) + '</div>').join('');
+    }
+    function stRenderTp() {
+      const inner = $('#tpinner');
+      if (inner) { inner.innerHTML = stTpInner(false); inner.style.transform = 'translateY(0)'; }
+    }
+    function stRenderPiece() {
+      const p = stPiece();
+      $('#tpcontent').innerHTML = p
+        ? '<div class="lblmid" style="margin:14px 0 0;">Teleprompter</div>' +
+          '<div class="tpbox"><div class="tpscroll"><div class="tpinner" id="tpinner">' + stTpInner(false) + '</div></div></div>' +
+          '<div class="tpctrl"><button class="btnp sec" id="tpplay" style="padding:9px 14px;">▶ Previsualizar</button>' +
+          '<span>Velocidad</span><input type="range" id="stspeed" min="10" max="160" step="5" value="' + ST.speed + '"><span id="stspeedv">' + ST.speed + ' px/s</span></div>'
+        : '<p class="pmax" style="margin-top:14px;">Elige una pieza arriba: aquí verás sus bullets y tu guión para leer mientras grabas.</p>';
+      if (p) {
+        document.querySelectorAll('[data-note]').forEach((t) => t.addEventListener('input', () => {
+          const i = Number(t.dataset.note);
+          const n = ST.notes.find((x) => x.i === i);
+          if (n) n.t = t.value; else ST.notes.push({ i, t: t.value });
+          stQueueSave();
+        }));
+        let y = 0, playing = false, last = 0;
+        const loop = (ts) => {
+          if (playing) {
+            const dt = (ts - last) / 1000; last = ts;
+            y += ST.speed * dt;
+            const max = $('#tpinner').scrollHeight;
+            if (y > max) { playing = false; $('#tpplay').textContent = '▶ Previsualizar'; }
+            $('#tpinner').style.transform = 'translateY(' + (-y) + 'px)';
+          } else last = ts;
+          ST.raf = requestAnimationFrame(loop);
+        };
+        ST.raf = requestAnimationFrame(loop);
+        $('#tpplay').onclick = () => {
+          playing = !playing;
+          if (playing) { y = 0; last = performance.now(); $('#tpplay').textContent = '⏸ Pausa'; }
+          else $('#tpplay').textContent = '▶ Previsualizar';
+        };
+        $('#stspeed').oninput = (e) => { ST.speed = Number(e.target.value); $('#stspeedv').textContent = ST.speed + ' px/s'; };
+      }
+    }
+    function stRenderScript() {
+      const p = stPiece();
+      $('#sguion').innerHTML = p ? (
+        '<div class="srcswitch"><button id="srcbul" class="' + (ST.source === 'bullets' ? 'on' : '') + '">Bullets</button>' +
+        '<button id="srcscr" class="' + (ST.source === 'guion' ? 'on' : '') + '">Guión palabra por palabra</button></div>' +
+        (ST.source === 'guion'
+          ? '<div class="guionedit" style="margin-top:14px;">' +
+            (ST.editingScript
+              ? '<textarea id="scedit">' + esc(ST.scriptOverride || (p.script || '')) + '</textarea>' +
+                '<div style="display:flex;gap:10px;margin-top:10px;align-items:center;">' +
+                '<span class="pmax">Editando tu copia — el guión original del plan no se toca.</span>' +
+                '<button class="btnp sec" id="screstore" style="padding:8px 12px;font-size:9.5px;">Restaurar original</button></div>'
+              : (p.script
+                  ? '<div style="white-space:pre-wrap;font-size:15px;line-height:1.6;">' + esc(ST.scriptOverride || p.script) + '</div>' +
+                    '<p style="margin-top:10px;"><button class="btnp sec" id="sceditbtn" style="padding:9px 14px;">Editar mi copia</button></p>'
+                  : '<p class="pmax" style="margin-top:10px;">Esta pieza no tiene guión palabra por palabra — usa los bullets o edita tu copia.</p>' +
+                    '<p style="margin-top:10px;"><button class="btnp sec" id="sceditbtn" style="padding:9px 14px;">Escribir mi guión</button></p>')) +
+            '</div>'
+          : '<p class="pmax" style="margin-top:12px;">En el teleprompter, cada bullet lleva tu nota debajo para desarrollarlo a tu manera.</p>')
+      ) : '';
+      const sb = $('#srcbul'); if (sb) sb.onclick = () => { ST.source = 'bullets'; stRenderPiece(); stRenderScript(); };
+      const ss = $('#srcscr'); if (ss) ss.onclick = () => { ST.source = 'guion'; stRenderPiece(); stRenderScript(); };
+      const eb = $('#sceditbtn'); if (eb) eb.onclick = () => { ST.editingScript = true; stRenderScript(); };
+      const rs = $('#screstore'); if (rs) rs.onclick = () => { ST.scriptOverride = ''; stQueueSave(); stRenderScript(); stRenderPiece(); };
+      const ed = $('#scedit');
+      if (ed) ed.addEventListener('input', () => {
+        ST.scriptOverride = ed.value;
+        clearTimeout(ST.saveT);
+        ST.saveT = setTimeout(() => {
+          api('/api/mynote/' + ST.pieceId, {method:'PUT', headers:{'content-type':'application/json'},
+            body: JSON.stringify({notes: ST.notes, script_override: ST.scriptOverride})}).catch(() => {});
+        }, 700);
+      });
+    }
+    async function stLoadPiece() {
+      ST.notes = []; ST.scriptOverride = ''; ST.editingScript = false;
+      try {
+        const n = await api('/api/mynote/' + ST.pieceId);
+        ST.notes = n.notes || []; ST.scriptOverride = n.script_override || '';
+      } catch (_) {}
+      stRenderPiece(); stRenderScript();
+    }
+    async function stCam(on, deviceId) {
+      try {
+        if (ST.camStream) { ST.camStream.getTracks().forEach((t) => t.stop()); ST.camStream = null; }
+        if (!on) { $('#stcam').srcObject = null; return true; }
+        ST.camStream = await navigator.mediaDevices.getUserMedia({
+          video: deviceId ? { deviceId: { exact: deviceId } } : true,
+          audio: ST.micId ? { deviceId: { exact: ST.micId } } : true,
+        });
+        $('#stcam').srcObject = ST.camStream;
+        return true;
+      } catch (e) {
+        $('#stcamerr').textContent = 'No se pudo abrir la cámara/micrófono: revisa los permisos del navegador para este sitio.';
+        return false;
+      }
+    }
+    async function stEnumerate() {
+      try {
+        const devs = await navigator.mediaDevices.enumerateDevices();
+        const cams = devs.filter((d) => d.kind === 'videoinput');
+        const mics = devs.filter((d) => d.kind === 'audioinput');
+        const cs = $('#stcamid'), ms = $('#stmicid');
+        if (cs) cs.innerHTML = cams.map((d) => '<option value="' + d.deviceId + '"' + (d.deviceId === ST.camId ? ' selected' : '') + '>' + esc(d.label || 'Cámara') + '</option>').join('');
+        if (ms) ms.innerHTML = mics.map((d) => '<option value="' + d.deviceId + '"' + (d.deviceId === ST.micId ? ' selected' : '') + '>' + esc(d.label || 'Micrófono') + '</option>').join('');
+      } catch (_) {}
+    }
+    function stStopCam() {
+      if (ST.camStream) { ST.camStream.getTracks().forEach((t) => t.stop()); ST.camStream = null; }
+      const v = $('#stcam'); if (v) v.srcObject = null;
+    }
+    function stRecTpFill() {
+      $('#rectp').innerHTML = stTpInner(true);
+      $('#rectp').style.transform = 'translateY(0)';
+    }
+    function stRecScrollStart() {
+      ST.playing = true; ST.y = 0; let last = performance.now();
+      cancelAnimationFrame(ST.raf);
+      const loop = (ts) => {
+        if (ST.playing) {
+          const dt = (ts - last) / 1000; last = ts;
+          ST.y += ST.speed * dt;
+          $('#rectp').style.transform = 'translateY(' + (-ST.y) + 'px)';
+        } else last = ts;
+        ST.raf = requestAnimationFrame(loop);
+      };
+      ST.raf = requestAnimationFrame(loop);
+    }
+    function stRecScrollStop() { ST.playing = false; cancelAnimationFrame(ST.raf); }
+    function stFmtT(s) { return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); }
+    async function stRecord(stream) {
+      if (!ST.pieceId) { toast('Elige primero la pieza'); return; }
+      $('#recov').classList.add('on');
+      $('#recvideo').srcObject = stream;
+      $('#recvideo').className = 'cam' + (ST.mirror && stream === ST.camStream ? ' espejo' : '');
+      stRecTpFill();
+      ST.chunks = [];
+      let mime = ['video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
+      ST.recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+      ST.recorder.ondataavailable = (e) => { if (e.data.size) ST.chunks.push(e.data); };
+      ST.recorder.onstop = () => {
+        ST.blob = new Blob(ST.chunks, { type: ST.recorder.mimeType || 'video/webm' });
+        clearInterval(ST.timer);
+        $('#recov').classList.remove('on');
+        stRecScrollStop();
+        $('#resvideo').src = URL.createObjectURL(ST.blob);
+        $('#resultov').classList.add('on');
+      };
+      ST.recorder.start(1000);
+      ST.t0 = Math.floor(Date.now() / 1000);
+      $('#recdot').style.display = '';
+      ST.timer = setInterval(() => { $('#rectime').textContent = stFmtT(Math.floor(Date.now() / 1000) - ST.t0); }, 500);
+      // cuenta atrás y arranque del scroll
+      const cu = $('#cuenta');
+      cu.style.display = 'flex';
+      for (const n of ['3', '2', '1']) {
+        cu.textContent = n;
+        await new Promise((r) => setTimeout(r, 800));
+      }
+      cu.style.display = 'none';
+      if ($('#recov').classList.contains('on')) stRecScrollStart();
+    }
+    function stRecCleanup() {
+      stRecScrollStop();
+      clearInterval(ST.timer);
+      if (ST.recorder && ST.recorder.state !== 'inactive') { ST.recorder.onstop = null; ST.recorder.stop(); }
+      $('#recov').classList.remove('on');
+      $('#recdot').style.display = 'none';
+      $('#rectime').textContent = '00:00';
+      $('#cuenta').style.display = 'none';
+    }
+    function renderStudio() {
+      if (!S.plan.today) { $('#view').innerHTML = '<div class="vacio">Cargando…</div>'; return; }
+      const planList = (S.plan.pieces || []).slice().sort((a, b) => a.day.localeCompare(b.day));
+      if (!ST.pieceId) {
+        const def = S.today ? S.today.id : (S.next ? S.next.id : (planList[0] ? planList[0].id : ''));
+        ST.pieceId = def ? Number(def) : null;
+      }
+      let html = '<h1 class="saludo">Tu <em>estudio</em> —</h1>' +
+        '<p class="introf" style="margin-top:10px;">Elige la pieza, prepara tus notas, y graba con el teleprompter. La grabación se guarda como toma de esa pieza.</p>' +
+        '<div class="studio-grid">' +
+        '<div class="scard"><div class="k">Pieza a grabar</div>' +
+        (planList.length
+          ? '<select id="stpiece">' + planList.map((p) => '<option value="' + p.id + '"' + (p.id === ST.pieceId ? ' selected' : '') + '>' + esc(fmtFecha(p.day)) + ' — ' + esc(p.title) + ' · ' + (STATUS[p.status] || esc(p.status)) + '</option>').join('') + '</select>' +
+            '<div class="srcswitch" id="stsrc">' +
+            '<button data-src="bullets" class="' + (ST.source === 'bullets' ? 'on' : '') + '">Bullets</button>' +
+            '<button data-src="guion" class="' + (ST.source === 'guion' ? 'on' : '') + '">Guión</button></div>' +
+            '<div id="tpcontent"></div>'
+          : '<p class="pmax" style="margin-top:8px;">Cuando tengas un plan cargado, aquí aparece tu teleprompter.</p>') +
+        '</div>' +
+        '<div>' +
+        '<div class="scard"><div class="k">Cámara y sonido</div>' +
+        '<video id="stcam" autoplay playsinline muted class="' + (ST.mirror ? 'espejo' : '') + '"></video>' +
+        '<p id="stcamerr" style="color:var(--rojo);font-size:13px;margin-top:8px;"></p>' +
+        '<div class="filadev"><div><div class="k">Cámara</div><select id="stcamid"></select></div>' +
+        '<div><div class="k">Micrófono</div><select id="stmicid"></select></div></div>' +
+        '<label class="tgl"><input type="checkbox" id="stmirror" ' + (ST.mirror ? 'checked' : '') + '> Espejo (como te ves en el móvil)</label>' +
+        '<div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap;">' +
+        '<button class="btnp" id="stopen">● Grabar con teleprompter</button>' +
+        '<button class="btnp sec" id="stscreen">Grabar pantalla</button></div></div>' +
+        '<div class="scard" style="margin-top:16px;"><div class="k">Guión palabra por palabra</div><div id="sguion"></div></div>' +
+        '</div></div>';
+      $('#view').innerHTML = html;
+      const sp = $('#stpiece');
+      if (sp) sp.onchange = () => { ST.pieceId = Number(sp.value); stLoadPiece(); };
+      document.querySelectorAll('#stsrc button').forEach((b) => b.onclick = () => {
+        ST.source = b.dataset.src;
+        document.querySelectorAll('#stsrc button').forEach((x) => x.classList.toggle('on', x.dataset.src === ST.source));
+        stRenderPiece(); stRenderScript();
+      });
+      stCam(true).then(async () => { await stEnumerate(); stLoadPiece(); });
+      $('#stcamid').onchange = async (e) => { ST.camId = e.target.value; await stCam(true, ST.camId); await stEnumerate(); };
+      $('#stmicid').onchange = (e) => { ST.micId = e.target.value; stCam(true, ST.camId); };
+      $('#stmirror').onchange = (e) => { ST.mirror = e.target.checked; $('#stcam').classList.toggle('espejo', ST.mirror); };
+      $('#stopen').onclick = async () => {
+        if (!ST.camStream) { toast('Abre la cámara primero'); return; }
+        stRecord(ST.camStream);
+      };
+      $('#stscreen').onclick = async () => {
+        try {
+          const scr = await navigator.mediaDevices.getDisplayMedia({ video: true });
+          let stream = scr;
+          try {
+            const mic = await navigator.mediaDevices.getUserMedia({ audio: ST.micId ? { deviceId: { exact: ST.micId } } : true });
+            stream = new MediaStream([...scr.getVideoTracks(), ...mic.getAudioTracks()]);
+          } catch (_) {}
+          stRecord(stream);
+        } catch (e) { toast('No se compartió la pantalla'); }
+      };
+      // controles del overlay
+      $('#rcplay').onclick = () => {
+        if (ST.playing) { stRecScrollStop(); $('#rcplay').textContent = '▶ Scroll'; }
+        else { stRecScrollStart(); $('#rcplay').textContent = '⏸ Pausa'; }
+      };
+      $('#rcslower').onclick = () => { ST.speed = Math.max(10, ST.speed - 10); $('#rcspeed').textContent = ST.speed + ' px/s'; };
+      $('#rcfaster').onclick = () => { ST.speed = Math.min(200, ST.speed + 10); $('#rcspeed').textContent = ST.speed + ' px/s'; };
+      $('#rcstop').onclick = () => { if (ST.recorder && ST.recorder.state !== 'inactive') ST.recorder.stop(); };
+      $('#rcexit').onclick = () => stRecCleanup();
+      $('#resdesc').onclick = () => { ST.blob = null; $('#resultov').classList.remove('on'); };
+      $('#resguardar').onclick = async () => {
+        if (!ST.blob) return;
+        const ext = (ST.blob.type || '').indexOf('mp4') >= 0 ? 'mp4' : 'webm';
+        const file = new File([ST.blob], 'estudio-' + new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '') + '.' + ext, { type: ST.blob.type });
+        try {
+          await uploadOne(file, ST.pieceId);
+          toast('Toma guardada en la pieza');
+          ST.blob = null;
+          $('#resultov').classList.remove('on');
+          stRecCleanup();
+          recargar();
+        } catch (e) { toast(typeof e === 'string' ? e : 'No se pudo guardar'); }
+      };
+    }
+    function stCleanup() {
+      stStopCam();
+      cancelAnimationFrame(ST.raf);
+    }
+
     // ---------- shell ----------
     function render() {
-      if (S.tab === 'hoy') renderHoy();
-      else if (S.tab === 'videos') renderGaleria();
-      else if (S.tab === 'calendario') renderCal();
-      else if (S.tab === 'funcionalidades') renderFuncionalidades();
-      else renderAnalisis();
+      if (S.tab === 'hoy') { stCleanup(); renderHoy(); }
+      else if (S.tab === 'estudio') renderStudio();
+      else if (S.tab === 'videos') { stCleanup(); renderGaleria(); }
+      else if (S.tab === 'calendario') { stCleanup(); renderCal(); }
+      else if (S.tab === 'funcionalidades') { stCleanup(); renderFuncionalidades(); }
+      else { stCleanup(); renderAnalisis(); }
     }
     function setTab(t) {
       document.querySelectorAll('[data-tab]').forEach((x) => x.classList.toggle('on', x.dataset.tab === t));
@@ -755,7 +1115,7 @@ export function appPage() {
     });
     window.addEventListener('hashchange', () => {
       const t = (location.hash || '').replace('#', '');
-      if (['hoy','videos','calendario','analisis','funcionalidades'].includes(t) && t !== S.tab) setTab(t);
+      if (['hoy','estudio','videos','calendario','analisis','funcionalidades'].includes(t) && t !== S.tab) setTab(t);
     });
 
     async function cargar() {
@@ -767,7 +1127,7 @@ export function appPage() {
         S.mes = [Number(t.split('/')[2]), Number(t.split('/')[1])];
         await recargar();
         const inicial = (location.hash || '').replace('#', '');
-        if (['hoy','videos','calendario','analisis','funcionalidades'].includes(inicial) && inicial !== S.tab) setTab(inicial);
+        if (['hoy','estudio','videos','calendario','analisis','funcionalidades'].includes(inicial) && inicial !== S.tab) setTab(inicial);
       } catch (e) {
         if (e.message === 'auth') return;
         $('#view').innerHTML = '<div class="vacio">No se pudo cargar (la API respondió mal o tu conexión falló).<br><br><button class="go" style="border:1.5px solid var(--tinta);background:transparent;color:var(--tinta);" onclick="location.reload()">Reintentar</button></div>';

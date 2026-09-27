@@ -217,7 +217,8 @@ export function adminPage() {
       const v = S.fbMap[p.id];
       return '<tr data-row="' + id + '">' +
         '<td class="c-dia"><input data-id="' + id + '" data-f="day" type="date" value="' + esc(p.day) + '"></td>' +
-        '<td class="c-tit"><input data-id="' + id + '" data-f="title" value="' + esc(p.title) + '"></td>' +
+        '<td class="c-tit"><input data-id="' + id + '" data-f="title" value="' + esc(p.title) + '">' +
+        '<input data-id="' + id + '" data-f="caption" placeholder="caption IG (opcional)" style="font-size:11px;color:var(--gris);margin-top:2px;" value="' + esc(p.caption || '') + '"></td>' +
         '<td><select class="mini" data-id="' + id + '" data-f="stage">' + sel(STAGE, p.stage) + '</select></td>' +
         '<td class="c-why"><textarea data-id="' + id + '" data-f="why" rows="2">' + esc(p.why) + '</textarea></td>' +
         '<td class="c-bul"><textarea data-id="' + id + '" data-f="bullets" rows="2">' + esc((p.bullets || []).join('\\n')) + '</textarea></td>' +
@@ -281,7 +282,8 @@ export function adminPage() {
                 '<td style="white-space:nowrap;">' + (esWa ? '<a class="btn sec mini" style="text-decoration:none;" target="_blank" rel="noopener" href="' + esc(link) + '">WhatsApp</a> ' : '') +
                 '<button class="btn mini" data-av="' + a.id + '">Enviado ✓</button></td></tr>';
               }).join('') + '</table>'
-            : '<p style="color:var(--gris);">Sin avisos pendientes.</p>') + '</section>';
+            : '<p style="color:var(--gris);">Sin avisos pendientes.</p>') + '</section>' +
+        '<section><h2>Conexión Instagram (publicar como cliente)</h2><div id="socialbox"><p style="color:var(--gris);">Cargando…</p></div></section>';
       $('#btnvolver').onclick = volverPanel;
       const crecerTodo = () => document.querySelectorAll('textarea.f, .tabla-c textarea').forEach((t) => {
         t.style.height = 'auto'; t.style.height = (t.scrollHeight + 2) + 'px';
@@ -299,6 +301,7 @@ export function adminPage() {
           fb('#f_fb', 'Ficha guardada', true);
         } catch (e) { fb('#f_fb', e.message, false); }
       };
+      cargarSocial();
       document.querySelectorAll('[data-st]').forEach((sel) => sel.onchange = async () => {
         try {
           await api('/api/admin/pieces/' + sel.dataset.st, {method:'PATCH', headers:{'content-type':'application/json'}, body: JSON.stringify({status: sel.value})});
@@ -315,6 +318,7 @@ export function adminPage() {
       };
       const desc = $('#descartar'); if (desc) desc.onclick = () => abrirFicha(S.cid);
       const guardar = $('#guardar'); if (guardar) guardar.onclick = guardarPlan;
+      cargarSocial();
       document.querySelectorAll('[data-req]').forEach((sel) => sel.onchange = async () => {
         try {
           await api('/api/admin/requests/' + sel.dataset.req, {method:'PATCH', headers:{'content-type':'application/json'}, body: JSON.stringify({status: sel.value})});
@@ -327,6 +331,33 @@ export function adminPage() {
           b.closest('tr').style.opacity = '.35'; b.disabled = true;
         } catch (e) { fb('#f_fb', e.message, false); }
       });
+    }
+    async function cargarSocial() {
+      if (!$('#socialbox')) return;
+      try { S.social = await api('/api/admin/social/' + S.cid); } catch (e) { S.social = null; }
+      const soc = $('#socialbox');
+      if (!soc) return;
+      soc.innerHTML = S.social && S.social.connection
+        ? '<p style="font-size:15px;">Cuenta <b>' + esc(S.social.connection.username || S.social.connection.ig_user_id) + '</b> conectada — caduca el ' + esc(S.social.connection.token_exp) + '.</p>' +
+          '<p style="margin-top:10px;"><button class="btn mini" id="socdel" style="background:var(--rojo);border-color:var(--rojo);">Desconectar</button></p>'
+        : '<div class="row c3">' +
+          '<div><label>Token de larga duración</label><input id="soc_token" placeholder="EAAG… (60 días)"></div>' +
+          '<div><label>IG user ID</label><input id="soc_igid" placeholder="17841…"></div>' +
+          '<div><label>&nbsp;</label><button class="btn" id="soc_save">Conectar</button></div></div>' +
+          '<p class="hint">Guía: negocio/sistema-contenido-marcas/CONECTAR-IG-CLIENTE.md — el token se valida contra Meta antes de guardarse (cifrado en reposo).</p>';
+      const sd = $('#socdel');
+      if (sd) sd.onclick = async () => {
+        try { await api('/api/admin/social/' + S.cid, { method: 'DELETE' }); fb('#f_fb', 'Instagram desconectada', true); cargarSocial(); } catch (e) { fb('#f_fb', e.message, false); }
+      };
+      const ss = $('#soc_save');
+      if (ss) ss.onclick = async () => {
+        try {
+          const r = await api('/api/admin/social/' + S.cid, {method:'POST', headers:{'content-type':'application/json'},
+            body: JSON.stringify({token: $('#soc_token').value.trim(), ig_user_id: $('#soc_igid').value.trim()})});
+          fb('#f_fb', 'Instagram conectada (' + r.username + ') — caduca ' + r.caduca, true);
+          cargarSocial();
+        } catch (e) { fb('#f_fb', e.message, false); }
+      };
     }
     function refrescarBtns() {
       const hay = Object.keys(S.dirty).length + S.newRows.length;

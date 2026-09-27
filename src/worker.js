@@ -59,10 +59,31 @@ async function clientFromSession(db, req) {
 const pieceShape = (p) => p && ({
   id: p.id, day: p.day, title: p.title, stage: p.stage, why: p.why,
   bullets: JSON.parse(p.bullets || "[]"), script: p.script, format: p.format, status: p.status,
+  caption: p.caption || "",
 });
 
 async function aviso(db, clientId, pieceId, texto) {
   await db.prepare("INSERT INTO avisos (client_id, piece_id, texto) VALUES (?,?,?)").bind(clientId, pieceId, texto).run();
+}
+
+// ---------- crypto de tokens sociales (AES-GCM con SOCIAL_KEY hex) ----------
+function socialKey(env) {
+  if (!env.SOCIAL_KEY) throw new Error("Falta SOCIAL_KEY");
+  const raw = new Uint8Array(env.SOCIAL_KEY.match(/.{2}/g).map((b) => parseInt(b, 16)));
+  return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+}
+async function encryptToken(env, plain) {
+  const key = await socialKey(env);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const buf = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, enc.encode(plain));
+  return [...iv].map((x) => x.toString(16).padStart(2, "0")).join("") + ":" + [...new Uint8Array(buf)].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+async function decryptToken(env, stored) {
+  const key = await socialKey(env);
+  const [ivH, dataH] = stored.split(":");
+  const iv = new Uint8Array(ivH.match(/.{2}/g).map((b) => parseInt(b, 16)));
+  const buf = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, new Uint8Array(dataH.match(/.{2}/g).map((b) => parseInt(b, 16))));
+  return new TextDecoder().decode(buf);
 }
 
 async function latestAssets(db, pieceIds) {
@@ -102,6 +123,14 @@ async function handle(req, env) {
   const { pathname } = new URL(req.url);
   const db = env.DB;
   const method = req.method;
+
+  // ---------- media público para el rastreador de Meta (claves aleatorias = inguessables) ----------
+  const mMedia = pathname.match(/^\/media\/(.+)$/);
+  if (method === "GET" && mMedia && env.DROPS) {
+    const obj = await env.DROPS.get(decodeURIComponent(mMedia[1]));
+    if (!obj) return err("No encontrado", 404);
+    return new Response(obj.body, { headers: { "content-type": obj.httpMetadata?.contentType || "application/octet-stream" } });
+  }
 
   // ---------- páginas ----------
   if (method === "GET" && pathname === "/") {
@@ -160,6 +189,78 @@ async function handle(req, env) {
   }
 
   // ---------- hook n8n (API key, sin sesión) ----------
+  if (method === "GET" && pathname === "/api/hooks/social-queue") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const today = madridToday();
+    const { results } = await db.prepare(
+      `SELECT p.id AS piece_id, p.client_id, p.caption, p.title, p.day, p.format,
+              c.name AS client_name, s.ig_user_id, s.token_enc
+       FROM pieces p
+       JOIN social_accounts s ON s.client_id = p.client_id AND s.platform = 'instagram' AND s.status = 'activa'
+       JOIN clients c ON c.id = p.client_id
+       WHERE p.status = 'scheduled' AND p.day <= ?
+         AND NOT EXISTS (SELECT 1 FROM social_posts sp WHERE sp.piece_id = p.id AND sp.status IN ('queued','published'))
+       ORDER BY p.day LIMIT 20`
+    ).bind(today).all();
+    const out = [];
+    for (const q of results) {
+      const toma = await db.prepare(
+        `SELECT a.r2_key, a.filename FROM assets a WHERE a.piece_id = ? ORDER BY a.id DESC LIMIT 1`
+      ).bind(q.piece_id).first();
+      if (!toma) continue;
+      out.push({
+        piece_id: q.piece_id, client_name: q.client_name, ig_user_id: q.ig_user_id,
+        token: await decryptToken(env, q.token_enc),
+        video_url: `${env.PUBLIC_BASE}/media/${toma.r2_key}`,
+        caption: (q.caption || q.title).slice(0, 2200),
+        is_webm: /\.webm$/i.test(toma.filename),
+      });
+    }
+    return j({ queue: out });
+  }
+  if (method === "POST" && pathname === "/api/hooks/social-posted") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const b = await req.json().catch(() => ({}));
+    if (!b.piece_id) return err("piece_id obligatorio");
+    await db.prepare(
+      `INSERT INTO social_posts (piece_id, client_id, ig_media_id, permalink, status, error, posted_at)
+       VALUES (?,?,?,?,?,?, datetime('now'))
+       ON CONFLICT(piece_id) DO UPDATE SET ig_media_id = excluded.ig_media_id,
+         permalink = excluded.permalink, status = excluded.status, error = excluded.error,
+         posted_at = excluded.posted_at`
+    ).bind(Number(b.piece_id), Number(b.client_id || 0), b.ig_media_id || "", b.permalink || "", b.ok === false ? "failed" : "published", b.error || "").run();
+    if (b.ok !== false) {
+      const q = await db.prepare("SELECT client_id FROM social_posts WHERE piece_id = ?").bind(Number(b.piece_id)).first();
+      if (q) {
+        await db.prepare("UPDATE pieces SET status = 'published', updated_at = datetime('now') WHERE id = ?").bind(Number(b.piece_id)).run();
+        const p = await db.prepare("SELECT title FROM pieces WHERE id = ?").bind(Number(b.piece_id)).first();
+        await aviso(db, q.client_id, Number(b.piece_id), "¡Tu pieza «" + (p ? p.title : "") + "» ya está publicada en Instagram!");
+      }
+    }
+    return j({ ok: true });
+  }
+  if (method === "GET" && pathname === "/api/hooks/social-insights") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const { results } = await db.prepare(
+      `SELECT sp.piece_id, sp.ig_media_id, sp.client_id, s.token_enc, s.ig_user_id
+       FROM social_posts sp
+       JOIN social_accounts s ON s.client_id = sp.client_id AND s.platform = 'instagram' AND s.status = 'activa'
+       WHERE sp.status = 'published' AND sp.ig_media_id != '' AND sp.posted_at >= datetime('now', '-30 days')
+       ORDER BY sp.id LIMIT 50`
+    ).all();
+    const out = [];
+    for (const r of results) out.push({ piece_id: r.piece_id, ig_media_id: r.ig_media_id, ig_user_id: r.ig_user_id, token: await decryptToken(env, r.token_enc) });
+    return j({ posts: out });
+  }
+  if (method === "POST" && pathname === "/api/hooks/metrics") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const b = await req.json().catch(() => ({}));
+    if (!b.piece_id) return err("piece_id obligatorio");
+    await db.prepare("INSERT INTO metrics (piece_id, views, likes, comments, shares, reach) VALUES (?,?,?,?,?,?)")
+      .bind(Number(b.piece_id), b.views || 0, b.likes || 0, b.comments || 0, b.shares || 0, b.reach || 0).run();
+    await db.prepare("UPDATE pieces SET status = 'published', updated_at = datetime('now') WHERE id = ? AND status IN ('planned','grabado','editing','scheduled')").bind(Number(b.piece_id)).run();
+    return j({ ok: true });
+  }
   if (method === "GET" && pathname === "/api/hooks/avisos") {
     if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
     const { results } = await db.prepare(
@@ -307,6 +408,30 @@ async function handle(req, env) {
       return j({ ok: true });
     }
 
+    if (method === "GET" && pathname === "/api/myconnection") {
+      const a = await db.prepare("SELECT username, token_exp, status FROM social_accounts WHERE client_id = ? AND platform = 'instagram'").bind(me.id).first();
+      return j(a ? { conectada: a.status === "activa", username: a.username, caduca: a.token_exp } : { conectada: false });
+    }
+
+    // ---------- notas de estudio del cliente ----------
+    const mNote = pathname.match(/^\/api\/mynote\/(\d+)$/);
+    if (mNote && (method === "GET" || method === "PUT")) {
+      const pieceId = Number(mNote[1]);
+      const p = await db.prepare("SELECT id FROM pieces WHERE id = ? AND client_id = ?").bind(pieceId, me.id).first();
+      if (!p) return err("Pieza no encontrada", 404);
+      if (method === "PUT") {
+        const b = await req.json().catch(() => ({}));
+        await db.prepare(
+          `INSERT INTO piece_notes (client_id, piece_id, notes, script_override) VALUES (?,?,?,?)
+           ON CONFLICT(client_id, piece_id) DO UPDATE SET notes = excluded.notes,
+             script_override = excluded.script_override, updated_at = datetime('now')`
+        ).bind(me.id, pieceId, JSON.stringify(Array.isArray(b.notes) ? b.notes.slice(0, 30) : []), String(b.script_override || "").slice(0, 20000)).run();
+        return j({ ok: true });
+      }
+      const n = await db.prepare("SELECT notes, script_override FROM piece_notes WHERE client_id = ? AND piece_id = ?").bind(me.id, pieceId).first();
+      return j({ notes: n ? JSON.parse(n.notes || "[]") : [], script_override: n ? n.script_override || "" : "" });
+    }
+
     if (method === "POST" && pathname === "/api/upload") {
       if (!env.DROPS) return err("El almacenamiento de vídeos (R2) todavía no está activado en la cuenta — avísanos y lo encendemos", 503);
       if ((me.tier || "plan") === "plan") return err("El drop de vídeos está en el tier PRODUCCIÓN — habla con Pablo para subir de tier", 403);
@@ -446,7 +571,7 @@ async function handle(req, env) {
         if (!valid.includes(b.status)) return err("Estado no válido");
         sets.push("status = ?"); vals.push(b.status);
       }
-      for (const f of ["day", "title", "stage", "why", "script", "format"]) {
+      for (const f of ["day", "title", "stage", "why", "script", "format", "caption"]) {
         if (f in b) { sets.push(`${f} = ?`); vals.push(String(b[f] ?? "")); }
       }
       if (Array.isArray(b.bullets)) { sets.push("bullets = ?"); vals.push(JSON.stringify(b.bullets)); }
@@ -493,6 +618,33 @@ async function handle(req, env) {
       const b = await req.json().catch(() => ({}));
       if (!["pendiente", "enviado"].includes(b.status)) return err("Estado no válido");
       await db.prepare("UPDATE avisos SET status = ? WHERE id = ?").bind(b.status, Number(mAv[1])).run();
+      return j({ ok: true });
+    }
+
+    // ---------- conexión Instagram (ruta manual: token largo pegado por Pablo) ----------
+    const mSoc = pathname.match(/^\/api\/admin\/social\/(\d+)$/);
+    if (mSoc && method === "GET") {
+      const a = await db.prepare("SELECT ig_user_id, username, token_exp, status, updated_at FROM social_accounts WHERE client_id = ? AND platform = 'instagram'").bind(Number(mSoc[1])).first();
+      return j({ connection: a || null });
+    }
+    if (mSoc && method === "POST") {
+      const b = await req.json().catch(() => ({}));
+      if (!b.token || !b.ig_user_id) return err("token e ig_user_id obligatorios");
+      // validar el token contra la Graph API antes de guardar
+      const v = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(b.ig_user_id)}?fields=username&access_token=${encodeURIComponent(b.token)}`).then((r) => r.json()).catch(() => null);
+      if (!v || v.error) return err("Token no válido para esa cuenta IG: " + (v?.error?.message || "sin respuesta de Meta"));
+      const exp = new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10);
+      await db.prepare(
+        `INSERT INTO social_accounts (client_id, platform, ig_user_id, username, token_enc, token_exp, status)
+         VALUES (?,?,?,?,?,?, 'activa')
+         ON CONFLICT(client_id, platform) DO UPDATE SET ig_user_id = excluded.ig_user_id,
+           username = excluded.username, token_enc = excluded.token_enc, token_exp = excluded.token_exp,
+           status = 'activa', updated_at = datetime('now')`
+      ).bind(Number(mSoc[1]), "instagram", b.ig_user_id, v.username || b.username || "", await encryptToken(env, b.token), exp).run();
+      return j({ ok: true, username: v.username || b.username || "", caduca: exp });
+    }
+    if (mSoc && method === "DELETE") {
+      await db.prepare("DELETE FROM social_accounts WHERE client_id = ? AND platform = 'instagram'").bind(Number(mSoc[1])).run();
       return j({ ok: true });
     }
   }

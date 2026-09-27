@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS pieces (
   script TEXT DEFAULT '',                         -- guión palabra por palabra
   format TEXT DEFAULT 'reel',
   status TEXT NOT NULL DEFAULT 'planned',         -- planned|grabado|editing|scheduled|published
+  caption TEXT DEFAULT '',                        -- caption IG (opcional; fallback título)
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE(client_id, day)
 );
@@ -93,3 +94,38 @@ CREATE TABLE IF NOT EXISTS avisos (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_avisos_status ON avisos(status);
+
+CREATE TABLE IF NOT EXISTS piece_notes (
+  client_id INTEGER NOT NULL,
+  piece_id INTEGER NOT NULL REFERENCES pieces(id),
+  notes TEXT DEFAULT '[]',        -- JSON [{i: bulletIndex, t: texto}]
+  script_override TEXT DEFAULT '',-- guión editado por el cliente (opcional)
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(client_id, piece_id)
+);
+
+CREATE TABLE IF NOT EXISTS social_accounts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  client_id INTEGER NOT NULL,
+  platform TEXT NOT NULL DEFAULT 'instagram',
+  ig_user_id TEXT DEFAULT '',
+  username TEXT DEFAULT '',
+  token_enc TEXT NOT NULL,        -- AES-GCM con SOCIAL_KEY
+  token_exp TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'activa',  -- activa | caducada
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(client_id, platform)
+);
+
+CREATE TABLE IF NOT EXISTS social_posts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  piece_id INTEGER NOT NULL,
+  client_id INTEGER NOT NULL,
+  ig_media_id TEXT DEFAULT '',
+  permalink TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'queued',  -- queued | published | failed
+  error TEXT DEFAULT '',
+  posted_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_social_posts_piece ON social_posts(piece_id);

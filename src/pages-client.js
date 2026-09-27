@@ -108,6 +108,9 @@ const APP_CSS = `
   .fcard .badge.pronto{background:transparent;color:var(--gris);border:1px dashed var(--gris-suave);}
   .fcard .desc{font-size:14.5px;line-height:1.5;color:var(--gris);flex:1;}
   .fcard .acc{display:flex;justify-content:flex-end;}
+  .connline{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11.5px;letter-spacing:.04em;margin-top:10px;padding:8px 11px;border-radius:8px;background:var(--crema);}
+  .connline.ok{color:#2E6B4F;border:1px solid #C9D8CD;}
+  .connline.warn{color:var(--rojo);border:1px solid #E5CFC9;}
   .fcard button.go{padding:12px 18px;border:none;border-radius:8px;background:var(--tinta);color:var(--crema);font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;}
   .fcard button.go.lock{background:transparent;color:var(--tinta);border:1.5px solid var(--tinta);}
   .introf{font-size:17px;color:var(--gris);max-width:640px;line-height:1.55;}
@@ -375,7 +378,7 @@ export function appPage() {
       const hoyAnio = new Date().toLocaleDateString('es-ES', { timeZone: 'Europe/Madrid' }).split('/')[2];
       return (y !== hoyAnio ? Number(d) + ' ' + MESES_C[Number(m) - 1] + ' ' + y : Number(d) + ' ' + MESES_C[Number(m) - 1]);
     };
-    const S = { me:null, today:null, next:null, plan:[], analysis:[], assets:[], tab:'hoy', mes:null, periodo:'MES', upPiece:null };
+    const S = { me:null, today:null, next:null, plan:[], analysis:[], assets:[], conn:null, tab:'hoy', mes:null, periodo:'MES', upPiece:null };
 
     async function api(path, opts) {
       const r = await fetch(path, opts);
@@ -615,8 +618,21 @@ export function appPage() {
           : st === 'pronto' ? '<span class="badge pronto">Próximamente</span>'
           : '<span class="badge lock">Tier ' + TIER_LABEL[f.tier] + (f.fase ? ' · ' + f.fase.toUpperCase() : '') + '</span>';
         const btn = '<button class="go' + (st === 'abierto' ? '' : ' lock') + '" data-fid="' + f.id + '">' + f.accion + '</button>';
+        let connline = '';
+        if (f.id === 'publicacion' && (st === 'abierto' || st === 'incluido') && S.conn) {
+          if (S.conn.conectada && S.conn.username) {
+            const caducada = S.conn.caduca && S.conn.caduca < new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Madrid' });
+            connline = '<div class="connline' + (caducada ? ' warn' : ' ok') + '">' +
+              (caducada
+                ? '⚠ Tu conexión de Instagram caducó el ' + esc(S.conn.caduca) + ' — escribe a Pablo para renovarla'
+                : 'Instagram conectada como @' + esc(S.conn.username) + ' · caduca el ' + esc(S.conn.caduca || '?')) +
+              '</div>';
+          } else {
+            connline = '<div class="connline">Instagram todavía no conectada — Pablo la activa contigo en un WhatsApp.</div>';
+          }
+        }
         html += '<div class="fcard' + (st === 'abierto' ? ' disponible' : '') + '"><div class="head"><div class="nombre">' + esc(f.nombre) + '</div>' + badge + '</div>' +
-          '<div class="desc">' + esc(f.desc) + '</div><div class="acc">' + btn + '</div></div>';
+          '<div class="desc">' + esc(f.desc) + connline + '</div><div class="acc">' + btn + '</div></div>';
       }
       html += '</div>';
       $('#view').innerHTML = html;
@@ -1135,8 +1151,8 @@ export function appPage() {
     }
     cargar();
     async function recargar() {
-      const [t, p, a, g] = await Promise.all([api('/api/today'), api('/api/plan'), api('/api/analysis'), api('/api/assets')]);
-      S.today = t.piece; S.next = t.next; S.plan = p; S.analysis = a.pieces; S.assets = g.pieces;
+      const [t, p, a, g, c] = await Promise.all([api('/api/today'), api('/api/plan'), api('/api/analysis'), api('/api/assets'), api('/api/myconnection').catch(() => ({ conectada: false }))]);
+      S.today = t.piece; S.next = t.next; S.plan = p; S.analysis = a.pieces; S.assets = g.pieces; S.conn = c;
       render();
     }
   })();

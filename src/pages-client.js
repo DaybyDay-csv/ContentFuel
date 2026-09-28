@@ -3,6 +3,9 @@ import { head, LOGO_SVG, STAGE_LABELS, STATUS_LABELS } from "./brand.js";
 
 const APP_CSS = `
   body{min-height:100vh;}
+  /* disciplina tipográfica estilo landing: serif SOLO en titulares grandes, sans en todo lo funcional */
+  body{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;}
+  .saludo,.titulo,.podio .tt,.modal h3,#dragov .dz .big{font-family:'Source Serif 4',Georgia,serif;}
   .rail{position:fixed;left:0;top:0;bottom:0;width:232px;background:var(--tinta);color:var(--crema);display:flex;flex-direction:column;padding:26px 18px 22px;z-index:5;}
   .rail .brand{display:flex;align-items:center;gap:10px;color:var(--crema);padding:0 10px;}
   .rail .brand span{font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:11.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;}
@@ -33,7 +36,7 @@ const APP_CSS = `
   .fase-icon{font-size:28px;}
   .fase-t{font-size:16px;font-weight:600;}
   .fase-d{font-size:13.5px;color:var(--gris);margin-top:3px;}
-  .card{border:1.5px solid var(--tinta);border-radius:12px;background:#fff;padding:30px 34px;margin-top:28px;box-shadow:0 18px 40px rgba(20,19,26,.07);}
+  .card{border:1.5px solid var(--linea);border-radius:12px;background:#fff;padding:30px 34px;margin-top:28px;}
   .chips{display:flex;gap:10px;flex-wrap:wrap;align-items:center;}
   .chip{font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;padding:5px 10px;border-radius:4px;background:var(--tinta);color:var(--crema);}
   .chip.ghost{background:transparent;color:var(--gris);border:1px solid var(--linea);}
@@ -79,7 +82,7 @@ const APP_CSS = `
   .qbadge.q2{border-style:dashed;background:transparent;color:var(--gris);}
   .cal .dia.out{background:transparent;border-style:dashed;color:var(--gris-suave);}
   .cal .dia.hoy{border:1.5px solid var(--rojo);}
-  .cal .pieza{margin-top:6px;font-family:'Source Serif 4',Georgia,serif;font-weight:400;font-size:12.5px;line-height:1.3;color:var(--tinta);border-top:2px solid var(--linea);padding-top:5px;cursor:pointer;border-radius:0 0 4px 4px;}
+  .cal .pieza{margin-top:6px;font-size:12px;line-height:1.35;color:var(--tinta);border-top:2px solid var(--linea);padding-top:5px;cursor:pointer;border-radius:0 0 4px 4px;}
   .cal .pieza:hover{background:var(--crema);}
   .cal .pieza .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:1px;}
   .cal .pieza .st{display:block;font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:8.5px;letter-spacing:.1em;color:var(--gris);margin-top:3px;text-transform:uppercase;}
@@ -89,8 +92,8 @@ const APP_CSS = `
   .periodos button{background:none;border:1px solid var(--linea);border-radius:999px;padding:11px 18px;font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.12em;color:var(--gris);text-transform:uppercase;}
   .periodos button.on{background:var(--tinta);border-color:var(--tinta);color:var(--crema);}
   .podio{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;}
-  .podio .p{border:1.5px solid var(--tinta);border-radius:10px;background:#fff;padding:18px 18px 16px;}
-  .podio .p.p1{background:var(--tinta);color:var(--crema);}
+  .podio .p{border:1.5px solid var(--linea);border-radius:10px;background:#fff;padding:18px 18px 16px;}
+  .podio .p.p1{background:var(--tinta);border-color:var(--tinta);color:var(--crema);}
   .podio .pos{font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.16em;color:var(--gris);}
   .podio .p.p1 .pos{color:var(--gris-suave);}
   .podio video{width:100%;max-height:240px;background:var(--tinta);border-radius:8px;aspect-ratio:16/10;object-fit:contain;margin-bottom:12px;}
@@ -128,7 +131,7 @@ const APP_CSS = `
   #sosbtn:hover{background:var(--rojo);border-color:var(--rojo);}
   .sosov{position:fixed;inset:0;background:rgba(20,19,26,.55);display:none;align-items:center;justify-content:center;z-index:22;padding:20px;}
   .sosov.on{display:flex;}
-  .sosbox{background:var(--crema);color:var(--tinta);max-width:480px;width:100%;border-radius:14px;padding:28px;border:1.5px solid var(--tinta);box-shadow:0 30px 80px rgba(20,19,26,.3);}
+  .sosbox{background:var(--crema);color:var(--tinta);max-width:480px;width:100%;border-radius:14px;padding:28px;border:1.5px solid var(--linea);box-shadow:0 20px 50px rgba(20,19,26,.22);}
   .sosbox .chip{display:inline-block;background:var(--tinta);color:var(--crema);font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;padding:5px 10px;border-radius:4px;}
   .sostipos{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px;}
   .sostipo{background:#fff;border:1.5px solid var(--linea);border-radius:999px;padding:10px 14px;font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.08em;color:var(--gris);cursor:pointer;}
@@ -139,7 +142,7 @@ const APP_CSS = `
   .sosbox .cta button{background:var(--tinta);border:none;color:var(--crema);border-radius:8px;padding:12px 16px;font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;cursor:pointer;}
   .sosbox .cta a{background:transparent;border:1.5px solid var(--rojo);color:var(--rojo);border-radius:8px;padding:12px 16px;font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;text-decoration:none;}
   .sosbox .cta button:last-child{background:transparent;border:1px solid var(--linea);color:var(--gris);}
-  @media (max-width:899px){ #sosbtn{right:16px;bottom:76px;width:46px;height:46px;font-size:20px;} }
+  @media (max-width:899px){ #sosbtn{right:16px;bottom:calc(76px + env(safe-area-inset-bottom));width:46px;height:46px;font-size:20px;} }
   .connline{font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:11.5px;letter-spacing:.04em;margin-top:10px;padding:8px 11px;border-radius:8px;background:var(--crema);}
   .connline.ok{color:#2E6B4F;border:1px solid #C9D8CD;}
   .connline.warn{color:var(--rojo);border:1px solid #E5CFC9;}
@@ -184,7 +187,7 @@ const APP_CSS = `
   /* ---- modal tier ---- */
   .overlay{position:fixed;inset:0;background:rgba(20,19,26,.55);display:none;align-items:center;justify-content:center;z-index:20;padding:20px;}
   .overlay.on{display:flex;}
-  .modal{background:var(--crema);color:var(--tinta);max-width:460px;width:100%;border-radius:14px;padding:30px;border:1.5px solid var(--tinta);box-shadow:0 30px 80px rgba(20,19,26,.3);}
+  .modal{background:var(--crema);color:var(--tinta);max-width:460px;width:100%;border-radius:14px;padding:30px;border:1.5px solid var(--linea);box-shadow:0 20px 50px rgba(20,19,26,.22);}
   .modal .chip{display:inline-block;}
   .modal h3{font-size:26px;font-weight:500;margin-top:14px;line-height:1.2;}
   .modal p{margin-top:12px;font-size:15.5px;line-height:1.55;color:var(--gris);}
@@ -273,14 +276,39 @@ const APP_CSS = `
     .mhead .brand{display:flex;align-items:center;gap:8px;color:var(--tinta);}
     .mhead .brand span{font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;}
     .mhead a{font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:11px;color:var(--gris);text-decoration:none;border-bottom:1px solid var(--linea);}
-    .bottombar{display:flex;position:fixed;bottom:0;left:0;right:0;background:var(--tinta);z-index:15;}
+    .bottombar{display:flex;position:fixed;bottom:0;left:0;right:0;background:var(--tinta);z-index:15;padding-bottom:env(safe-area-inset-bottom);}
     .bottombar button{flex:1;min-width:0;background:none;border:none;color:var(--gris-suave);font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:8.5px;font-weight:600;letter-spacing:.06em;padding:13px 0 15px;text-transform:uppercase;}
     .bottombar button.on{color:var(--crema);border-top:2px solid var(--crema);}
     .fgrid{grid-template-columns:1fr;}
     .podio{grid-template-columns:1fr;}
     .galeria{grid-template-columns:1fr;}
+    .studio-grid{grid-template-columns:1fr;}
     .saludo{font-size:30px;}
-    .wrap{padding:26px 20px 100px;}
+    .wrap{padding:26px 16px calc(108px + env(safe-area-inset-bottom));}
+    .card{padding:20px 16px;}
+    .titulo{font-size:24px;}
+    .fasebanner{padding:13px 14px;gap:12px;}
+    .cadena{gap:6px;}
+    .cadena .estado{padding:5px 9px;font-size:9px;letter-spacing:.08em;}
+    .cadena .flecha{display:none;}
+    .cal{gap:4px;grid-template-columns:repeat(7,minmax(0,1fr));}
+    .cal .dow{font-size:8px;letter-spacing:.06em;}
+    .cal .dia{min-height:58px;padding:5px;font-size:9.5px;}
+    .cal .pieza{font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+    .cal .pieza .dot{width:6px;height:6px;margin-right:3px;}
+    .cal .pieza .st{display:none;}
+    .podio video{max-height:210px;}
+    .proxima{padding:16px;}
+    /* evita el auto-zoom de iOS al enfocar campos */
+    input,select,textarea{font-size:16px !important;}
+    .toast{bottom:calc(84px + env(safe-area-inset-bottom));max-width:92vw;text-align:center;}
+    /* overlay de grabación: la barra de acciones envuelve en dos filas */
+    .recov .recbar{flex-wrap:wrap;gap:8px;padding:12px 14px calc(12px + env(safe-area-inset-bottom));}
+    .recov .recbar .sp{display:none;}
+    .recov .recbar button{padding:11px 12px;font-size:9.5px;letter-spacing:.06em;}
+    .recov .recbar button.bigrec{padding:14px 18px;font-size:11.5px;}
+    .recov .tpbar{width:min(820px,94vw);top:calc(8px + env(safe-area-inset-top));gap:6px;padding:0 8px;}
+    .recov .tplayer .tpinner{padding:42% 20px 28px;}
   }
 `;
 
@@ -315,10 +343,10 @@ export function loginPage() {
   return `${head("Acceso · ContentFlow", APP_CSS)}<body>
   <main style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px;padding:24px;">
     <div style="color:var(--tinta)">${LOGO_SVG}</div>
-    <h1 style="font-weight:400;font-size:36px;letter-spacing:-.01em;">ContentFlow</h1>
-    <form id="f" style="display:flex;flex-direction:column;gap:14px;width:320px;">
-      <input name="email" type="email" placeholder="Email" required style="padding:13px 14px;border:1px solid var(--linea);border-radius:8px;background:#fff;font-size:15px;">
-      <input name="code" placeholder="Código de acceso" required style="padding:13px 14px;border:1px solid var(--linea);border-radius:8px;background:#fff;font-size:15px;">
+    <h1 style="font-family:'Source Serif 4',Georgia,serif;font-weight:400;font-size:36px;letter-spacing:-.01em;">ContentFlow</h1>
+    <form id="f" style="display:flex;flex-direction:column;gap:14px;width:min(320px,100%);">
+      <input name="email" type="email" placeholder="Email" required style="padding:13px 14px;border:1px solid var(--linea);border-radius:8px;background:#fff;font-size:16px;">
+      <input name="code" placeholder="Código de acceso" required style="padding:13px 14px;border:1px solid var(--linea);border-radius:8px;background:#fff;font-size:16px;">
       <button style="padding:13px;border:none;border-radius:8px;background:var(--tinta);color:var(--crema);font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:12px;font-weight:600;letter-spacing:.16em;">ENTRAR</button>
       <p id="e" style="color:var(--rojo);font-size:14px;min-height:20px;text-align:center;"></p>
     </form>
@@ -407,9 +435,9 @@ export function appPage() {
   <div class="resultov" id="resultov"><div class="box">
     <div style="font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:10px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--gris);">Resultado de la grabación</div>
     <video id="resvideo" controls style="margin-top:14px;width:100%;border-radius:10px;background:var(--tinta);"></video>
-    <div style="display:flex;gap:10px;margin-top:16px;">
-      <button class="btnp" id="resguardar" style="flex:1;">Guardar como toma</button>
-      <button class="btnp" id="resguardarfin" style="flex:1;background:transparent;color:var(--tinta);border:1.5px solid var(--tinta);">Guardar y acabar</button>
+    <div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap;">
+      <button class="btnp" id="resguardar" style="flex:1;min-width:130px;">Guardar como toma</button>
+      <button class="btnp" id="resguardarfin" style="flex:1;min-width:130px;background:transparent;color:var(--tinta);border:1.5px solid var(--tinta);">Guardar y acabar</button>
       <button class="btnp sec" id="resdesc" style="flex:0 0 auto;">Descartar</button>
     </div>
   </div></div>
@@ -1669,7 +1697,24 @@ const LP_CSS = `
   .faq p{margin-top:10px;font-size:15.5px;line-height:1.55;color:var(--gris);}
   footer.lp{padding:40px 0 60px;border-top:1px solid var(--linea);display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--gris);}
   footer.lp a{color:var(--gris);}
-  @media (max-width:800px){ .pasos,.precios{grid-template-columns:1fr;} .hero h1{font-size:38px;} }
+  @media (max-width:800px){
+    .pasos,.precios{grid-template-columns:1fr;}
+    .lp{padding:0 18px;}
+    header.lpnav{flex-wrap:wrap;row-gap:8px;padding:20px 0;}
+    header.lpnav a.cta{padding:10px 14px;font-size:10px;}
+    .hero{padding:44px 0 48px;}
+    .hero h1{font-size:36px;}
+    .hero .sub{font-size:18px;margin-top:18px;}
+    .lpsec{padding:44px 0;}
+    .lpsec h2{font-size:30px;}
+    .ofertagrid{grid-template-columns:1fr;}
+    .ofertaprecio{padding:22px 20px;gap:20px;}
+    .ofertaprecio .op{font-size:44px;}
+    .ofertaprecio .operma{border-left:none;border-top:1px solid #3A3944;padding-left:0;padding-top:14px;width:100%;}
+    .garantia{padding:16px 18px;font-size:15.5px;}
+    .faq summary{font-size:16.5px;}
+    footer.lp{flex-direction:column;align-items:flex-start;gap:10px;}
+  }
 `;
 
 const LEGAL_CSS = `
@@ -1690,7 +1735,16 @@ const LEGAL_CSS = `
   footer.legalfoot{padding:28px 0 54px;border-top:1px solid var(--linea);font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--gris);display:flex;gap:20px;flex-wrap:wrap;}
   footer.legalfoot a{color:var(--gris);}
   footer.legalfoot a:hover{color:var(--tinta);}
-  @media (max-width:800px){ .legal-hero h1{font-size:33px;} }
+  @media (max-width:800px){
+    .legal-hero h1{font-size:31px;}
+    .legal-hero .lead{font-size:16.5px;}
+    .lp{padding:0 18px;}
+    .prose{font-size:15.5px;}
+    .prose h2{font-size:21px;}
+    table.legal{display:block;overflow-x:auto;}
+    table.legal th,table.legal td{padding:8px 10px;font-size:13.5px;}
+    footer.legalfoot{gap:12px;row-gap:8px;}
+  }
 `;
 
 const SOLICITUD_CSS = `
@@ -1704,7 +1758,11 @@ const SOLICITUD_CSS = `
   .fmsg{font-size:15.5px;margin-top:14px;min-height:24px;}
   .fmsg.ok{color:#2E6B4F;font-weight:500;}
   .fmsg.bad{color:var(--rojo);}
-  @media (max-width:640px){ .formgrid{grid-template-columns:1fr;} }
+  @media (max-width:640px){
+    .formgrid{grid-template-columns:1fr;}
+    .formgrid input,.formgrid textarea{font-size:16px;}
+    .pcta{width:100%;}
+  }
 `;
 
 function legalPage(opts) {

@@ -64,7 +64,29 @@ const ADMIN_CSS = `
   .tabla-c tr.dirty{background:#F5EFDF;}
   .tabla-c tr.nueva{background:#EDF2EC;}
   .tabla-c td.vacia{padding:16px;color:var(--gris);text-align:center;font-style:italic;}
-  @media (max-width:720px){ .fichagrid{grid-template-columns:1fr;} .row.c4{grid-template-columns:1fr;} }
+  /* ---- móvil: una columna, secciones con scroll-x para tablas anchas, inputs 16px (sin zoom iOS) ---- */
+  @media (max-width:720px){
+    .fichagrid{grid-template-columns:1fr;}
+    .row.c4{grid-template-columns:1fr;}
+    .row.c3{grid-template-columns:1fr;}
+    .wrap{padding:18px 14px 70px;}
+    header.top{padding:16px 14px 0;}
+    section{padding:16px 14px;overflow-x:auto;}
+    h1{font-size:24px;margin-top:12px;}
+    .cabeceracliente{gap:10px;}
+    .cabeceracliente .n{font-size:26px;}
+    input,select,textarea{font-size:16px !important;}
+    textarea{min-height:120px;}
+    .btn{padding:12px 16px;}
+    .btn.mini{padding:9px 12px;font-size:10.5px;}
+    .accionesplan{flex-wrap:wrap;gap:8px;}
+    .accionesplan .spacer{display:none;}
+    .totales{gap:18px;}
+    .totales .t .n{font-size:24px;}
+    th{white-space:normal;}
+    td{font-size:14px;}
+    .rend{white-space:normal;}
+  }
 `;
 
 const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -86,8 +108,8 @@ export function adminLoginPage() {
   <main style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;padding:24px;">
     <div style="color:var(--tinta)">${LOGO_SVG}</div>
     <h1 style="font-weight:400;font-size:30px;">Panel interno</h1>
-    <form id="f" style="display:flex;gap:10px;width:320px;">
-      <input name="code" placeholder="Código de acceso" required autocomplete="off" style="flex:1;padding:12px;border:1px solid var(--linea);border-radius:8px;">
+    <form id="f" style="display:flex;gap:10px;width:min(320px,100%);">
+      <input name="code" placeholder="Código de acceso" required autocomplete="off" style="flex:1;min-width:0;padding:12px;border:1px solid var(--linea);border-radius:8px;font-size:16px;">
       <button style="padding:12px 16px;border:none;border-radius:8px;background:var(--tinta);color:var(--crema);font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.14em;">ENTRAR</button>
     </form>
     <p id="e" style="color:var(--rojo);font-size:14px;min-height:18px;"></p>

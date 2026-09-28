@@ -26,6 +26,7 @@ function cookies(req) {
   const raw = req.headers.get("cookie") || "";
   return Object.fromEntries(raw.split(";").map((p) => p.trim().split("=")).filter((p) => p[0]));
 }
+const u2 = (u) => new URL(u);
 function madridToday() {
   return new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Madrid" }); // YYYY-MM-DD
 }
@@ -121,7 +122,10 @@ export default {
 };
 
 async function handle(req, env) {
-  const { pathname } = new URL(req.url);
+  const { pathname, hostname } = new URL(req.url);
+  if (hostname === 'contenido.daybydayconsulting.com') {
+    return new Response(null, { status: 301, headers: { location: 'https://contentflow.daybydayconsulting.com' + pathname + (u2(req.url).search || '') } });
+  }
   const db = env.DB;
   const method = req.method;
 

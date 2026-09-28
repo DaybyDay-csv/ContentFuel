@@ -4,7 +4,7 @@ El software del servicio de contenido para marcas personales: el cliente entra,
 ve "Hoy te toca grabar X" con su etapa de funnel, bullets o guión palabra por
 palabra, suelta el vídeo grabado, ve sus estados y el rendimiento de lo publicado.
 
-**Producción:** https://contenido.daybydayconsulting.com · admin en `/admin`
+**Producción:** https://contentflow.daybydayconsulting.com · admin en `/admin`
 **Fallback workers.dev:** https://portal-contenido.bitter-smoke-89c0.workers.dev
 
 ## Stack

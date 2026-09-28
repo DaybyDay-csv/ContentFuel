@@ -6,6 +6,7 @@ workers_dev = true
 # Dominio propio (crea el DNS automáticamente en la zona daybydayconsulting.com).
 # Si el nombre del producto se decide más adelante, basta cambiar aquí y re-desplegar.
 routes = [
+  { pattern = "contentflow.daybydayconsulting.com", custom_domain = true },
   { pattern = "contenido.daybydayconsulting.com", custom_domain = true }
 ]
 
@@ -19,6 +20,6 @@ binding = "DROPS"
 bucket_name = "portal-drops"
 
 [vars]
-PUBLIC_BASE = "https://contenido.daybydayconsulting.com"
+PUBLIC_BASE = "https://contentflow.daybydayconsulting.com"
 PABLO_CONTACT = "https://wa.me/34644387715"
 # SECRET (SESSION_SECRET, ADMIN_CODE, N8N_KEY): se fijan con `wrangler secret put`

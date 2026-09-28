@@ -1316,7 +1316,18 @@ const LP_CSS = `
   .plan ul{margin:16px 0 0;padding-left:18px;flex:1;}
   .plan ul li{margin:7px 0;font-size:14.5px;line-height:1.45;}
   .plan .cta{margin-top:20px;text-align:center;background:var(--tinta);color:var(--crema);border-radius:8px;padding:13px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;text-decoration:none;}
-  .garantia{margin-top:26px;border:1.5px dashed var(--tinta);border-radius:12px;padding:20px 24px;font-size:16px;line-height:1.55;background:#fff;}
+  .oferta-sub{margin-top:14px;font-size:19px;color:var(--gris);max-width:760px;line-height:1.5;}
+  .ofertagrid{display:grid;grid-template-columns:1fr 1fr;gap:0 46px;margin-top:30px;}
+  .oitem{font-size:16.5px;line-height:1.55;padding:12px 0;border-bottom:1px solid var(--linea);}
+  .oitem b{font-weight:600;}
+  .ofertaprecio{margin-top:26px;border:2.5px solid var(--tinta);border-radius:16px;background:var(--tinta);color:var(--crema);padding:28px 34px;display:flex;gap:36px;align-items:center;flex-wrap:wrap;}
+  .ofertaprecio .op{font-size:54px;font-weight:400;white-space:nowrap;}
+  .ofertaprecio .op small{font-size:19px;color:var(--gris-suave);}
+  .ofertaprecio .od{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:13px;line-height:1.6;color:var(--gris-suave);flex:1;min-width:220px;}
+  .ofertaprecio .operma{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:13.5px;line-height:1.7;border-left:1px solid #3A3944;padding-left:26px;}
+  .ofertaprecio .operma b{color:var(--crema);font-weight:600;}
+  .ofertaprecio .pt{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--gris-suave);margin-bottom:4px;}
+  .garantia{margin-top:26px;border:1.5px dashed var(--tinta);border-radius:12px;padding:20px 24px;font-size:17px;line-height:1.5;background:#fff;}
   .garantia b{font-weight:600;}
   .faq{margin-top:30px;}
   .faq details{border-bottom:1px solid var(--linea);padding:16px 0;}
@@ -1341,7 +1352,7 @@ export function landingPage() {
     </header>
     <section class="hero">
       <h1>ContentFlow: tu equipo de contenido para tu <em>marca personal</em>.</h1>
-      <p class="sub">Nosotros miramos tu nicho, escribimos tus guiones con tu voz, editamos tus vídeos y los publicamos en tus redes. Tú solo apareces y grabas — 10 minutos al día.</p>
+      <p class="sub">Nosotros analizamos tu nicho, escribimos tus guiones con tu voz, editamos tus vídeos y los publicamos en tus redes. Tú solo apareces y grabas — 10 minutos al día.</p>
       <div class="ctas">
         <a class="p" href="https://wa.me/34644387715" target="_blank" rel="noopener">Hablar con Pablo</a>
         <a class="s" href="#precios">Ver precios</a>
@@ -1357,45 +1368,62 @@ export function landingPage() {
         <div class="paso"><div class="n">04</div><div class="t">Publicamos y analizamos</div><div class="d">Calendarizamos en tus redes y medimos qué funciona. Cada mes, más de lo que funciona.</div></div>
       </div>
     </section>
+    <section class="lpsec">
+      <div class="k">Cómo funciona</div>
+      <h2>Un motor de contenido en 4 fases.</h2>
+      <div class="pasos">
+        <div class="paso"><div class="n">01</div><div class="t">Investigamos</div><div class="d">A ti y a tu nicho: qué funciona ahora mismo en tu mercado, antes de escribir nada.</div></div>
+        <div class="paso"><div class="n">02</div><div class="t">Guionizamos</div><div class="d">El plan del mes, día a día, con tu tono y tu historia. Bullets a tu manera o guión palabra por palabra.</div></div>
+        <div class="paso"><div class="n">03</div><div class="t">Editamos</div><div class="d">Grabas y sueltas el vídeo en tu portal privado. Te lo devolvemos editado.</div></div>
+        <div class="paso"><div class="n">04</div><div class="t">Publicamos y analizamos</div><div class="d">Calendarizamos en tus redes y medimos qué funciona. Cada mes, más de lo que funciona.</div></div>
+      </div>
+    </section>
+    <section class="lpsec">
+      <div class="k">Cómo funciona</div>
+      <h2>Un motor de contenido en 4 fases.</h2>
+      <div class="pasos">
+        <div class="paso"><div class="n">01</div><div class="t">Investigamos</div><div class="d">A ti y a tu nicho: qué funciona ahora mismo en tu mercado, antes de escribir nada.</div></div>
+        <div class="paso"><div class="n">02</div><div class="t">Guionizamos</div><div class="d">El plan del mes, día a día, con tu tono y tu historia. Bullets a tu manera o guión palabra por palabra.</div></div>
+        <div class="paso"><div class="n">03</div><div class="t">Editamos</div><div class="d">Grabas y sueltas el vídeo en tu portal privado. Te lo devolvemos editado.</div></div>
+        <div class="paso"><div class="n">04</div><div class="t">Publicamos y analizamos</div><div class="d">Calendarizamos en tus redes y medimos qué funciona. Cada mes, más de lo que funciona.</div></div>
+      </div>
+    </section>
     <section class="lpsec" id="precios">
-      <div class="k">Precios</div>
-      <h2>Tres tiers. Sin letra pequeña.</h2>
-      <div class="precios">
-        <div class="plan">
-          <div class="nm">Plan</div>
-          <div class="pr">690 €<small>/mes</small></div>
-          <ul>
-            <li>Onboarding e investigación de tu nicho</li>
-            <li>Plan mensual guionizado, día a día</li>
-            <li>Portal privado con tu pieza de cada día</li>
-            <li>Análisis de rendimiento en tiempo real</li>
-          </ul>
-          <a class="cta" href="https://wa.me/34644387715" target="_blank" rel="noopener">Empezar</a>
+      <div class="k">La oferta</div>
+      <h2>Un solo servicio. <em>Lo tomas o lo dejas.</em></h2>
+      <p class="oferta-sub">Sin menús ni módulos. Esto es lo que funciona, completo: tú grabas 20 minutos al día y de los 20 vídeos al mes nos encargamos nosotros, de principio a fin.</p>
+      <div class="ofertagrid">
+        <div class="ofcol">
+          <div class="oitem"><b>Analizamos tu nicho</b> — tus 5 referentes, sus videos top y sus anuncios activos, cada mes.</div>
+          <div class="oitem"><b>Guionizamos 20 piezas</b> — día a día, con tu voz: bullets a tu manera o palabra por palabra.</div>
+          <div class="oitem"><b>Editamos y publicamos</b> — sueltas las tomas en tu portal y tus vídeos salen en Instagram, TikTok, Shorts y LinkedIn.</div>
         </div>
-        <div class="plan star">
-          <div class="nm">Producción · el que eligen</div>
-          <div class="pr">1.690 €<small>/mes</small></div>
-          <ul>
-            <li>Todo lo del Plan</li>
-            <li>Edición profesional de tus vídeos (8–12/mes)</li>
-            <li>Publicación automática en tus redes</li>
-            <li>Sincronizado con tu calendario</li>
-          </ul>
-          <a class="cta" href="https://wa.me/34644387715" target="_blank" rel="noopener">Empezar</a>
-        </div>
-        <div class="plan">
-          <div class="nm">Full</div>
-          <div class="pr">2.990 €<small>/mes</small></div>
-          <ul>
-            <li>Todo lo de Producción</li>
-            <li>Informe mensual + sesión de feedback</li>
-            <li>Optimization engine y vigilancia de competidores</li>
-            <li>Email flows y anuncios con tu material</li>
-          </ul>
-          <a class="cta" href="https://wa.me/34644387715" target="_blank" rel="noopener">Empezar</a>
+        <div class="ofcol">
+          <div class="oitem"><b>Analizamos</b> — cada vídeo con su rendimiento en tu portal, top 3 y comparativa mensual.</div>
+          <div class="oitem"><b>Optimizamos</b> — sesión mensual: el patrón que te funciona vuelve al plan siguiente, amplificado.</div>
+          <div class="oitem"><b>Vigilamos tu nicho</b> — tendencias y anuncios de tu mercado. Tú no miras hacia fuera.</div>
         </div>
       </div>
-      <div class="garantia"><b>Garantía de 30 días:</b> si el motor no está rodando — plan entregado y primeros vídeos publicados — te devuelvo la parte proporcional del primer mes. Y el compromiso mínimo es de 3 meses porque el motor arranca en el mes 1 y mejora cada mes.</div>
+      <div class="ofertaprecio">
+        <div class="op">2.490 €<small>/mes</small></div>
+        <div class="od">Mínimo trimestral · pago mensual<br>Pieza adicional 75 € · email flows 290 €/mes</div>
+        <div class="operma">
+          <div class="pt">Permanencia</div>
+          6 meses → <b>2.241 €/mes</b> (−10 %)<br>
+          12 meses → <b>2.117 €/mes</b> (−15 %)
+        </div>
+      </div>
+      <div class="garantia"><b>Garantía de 30 días:</b> si el motor no está rodando — plan entregado y primeros vídeos publicados — te devuelvo la parte proporcional del primer mes. El compromiso mínimo es de 3 meses porque el motor arranca en el mes 1 y mejora cada mes.</div>
+    </section>
+    <section class="lpsec">
+      <div class="k">Cómo funciona</div>
+      <h2>Un motor de contenido en 4 fases.</h2>
+      <div class="pasos">
+        <div class="paso"><div class="n">01</div><div class="t">Investigamos</div><div class="d">A ti y a tu nicho: qué funciona ahora mismo en tu mercado, antes de escribir nada.</div></div>
+        <div class="paso"><div class="n">02</div><div class="t">Guionizamos</div><div class="d">El plan del mes, día a día, con tu tono y tu historia. Bullets a tu manera o guión palabra por palabra.</div></div>
+        <div class="paso"><div class="n">03</div><div class="t">Editamos</div><div class="d">Grabas y sueltas el vídeo en tu portal privado. Te lo devolvemos editado.</div></div>
+        <div class="paso"><div class="n">04</div><div class="t">Publicamos y analizamos</div><div class="d">Calendarizamos en tus redes y medimos qué funciona. Cada mes, más de lo que funciona.</div></div>
+      </div>
     </section>
     <section class="lpsec">
       <div class="k">Preguntas</div>

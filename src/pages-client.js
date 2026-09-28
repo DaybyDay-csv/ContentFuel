@@ -1672,22 +1672,241 @@ const LP_CSS = `
   @media (max-width:800px){ .pasos,.precios{grid-template-columns:1fr;} .hero h1{font-size:38px;} }
 `;
 
+const LEGAL_CSS = `
+  .legal-hero{padding:56px 0 30px;}
+  .legal-hero h1{font-size:44px;font-weight:400;line-height:1.08;letter-spacing:-.015em;}
+  .legal-hero .lead{margin-top:16px;font-size:19px;color:var(--gris);max-width:680px;line-height:1.5;}
+  .legal-hero .fecha{margin-top:16px;font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--gris-suave);}
+  .legal-body{padding:10px 0 50px;max-width:780px;}
+  .prose{font-size:16.5px;line-height:1.65;}
+  .prose h2{font-size:25px;font-weight:500;margin:38px 0 12px;line-height:1.2;}
+  .prose p{margin:12px 0;}
+  .prose ul{margin:12px 0 14px 20px;}
+  .prose li{margin:8px 0;}
+  .prose a{color:var(--tinta);text-underline-offset:3px;}
+  table.legal{width:100%;border-collapse:collapse;margin:16px 0 20px;font-size:15px;}
+  table.legal th,table.legal td{border:1px solid var(--linea);padding:10px 13px;text-align:left;vertical-align:top;line-height:1.45;}
+  table.legal th{font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:10px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;background:#fff;color:var(--gris);}
+  footer.legalfoot{padding:28px 0 54px;border-top:1px solid var(--linea);font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--gris);display:flex;gap:20px;flex-wrap:wrap;}
+  footer.legalfoot a{color:var(--gris);}
+  footer.legalfoot a:hover{color:var(--tinta);}
+  @media (max-width:800px){ .legal-hero h1{font-size:33px;} }
+`;
+
+const SOLICITUD_CSS = `
+  .formgrid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:26px;max-width:780px;}
+  .formgrid input,.formgrid textarea{padding:13px 14px;border:1px solid var(--linea);border-radius:8px;background:#fff;font-size:15px;font-family:inherit;color:inherit;width:100%;}
+  .formgrid input:focus,.formgrid textarea:focus{outline:none;border-color:var(--tinta);}
+  .formgrid .full{grid-column:1/-1;}
+  .formgrid .hp{position:absolute;left:-9999px;height:0;width:0;opacity:0;}
+  .pcta{padding:15px 22px;border:none;border-radius:10px;background:var(--tinta);color:var(--crema);font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:12px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;cursor:pointer;}
+  .pcta:hover{background:#000;}
+  .fmsg{font-size:15.5px;margin-top:14px;min-height:24px;}
+  .fmsg.ok{color:#2E6B4F;font-weight:500;}
+  .fmsg.bad{color:var(--rojo);}
+  @media (max-width:640px){ .formgrid{grid-template-columns:1fr;} }
+`;
+
+function legalPage(opts) {
+  const { title, meta, h1, lead, fecha, body } = opts;
+  return `${head(title, LP_CSS + LEGAL_CSS, meta)}<body>
+  <div class="lp">
+    <header class="lpnav">
+      <div class="brand">${LOGO_SVG}<span>ContentFlow</span></div>
+      <div class="sp"></div>
+      <a href="/">Inicio</a>
+      <a href="/login">Acceso clientes</a>
+    </header>
+    <section class="legal-hero">
+      <h1>${h1}</h1>
+      <p class="lead">${lead}</p>
+      <span class="fecha">Última actualización: ${fecha}</span>
+    </section>
+    <section class="legal-body"><div class="prose">
+${body}
+    </div></section>
+    <footer class="legalfoot">
+      <span>DaybyDay Consulting · ContentFlow</span>
+      <a href="/privacidad">Privacidad</a>
+      <a href="/terminos">Términos</a>
+      <a href="https://www.daybydayconsulting.com/aviso-legal.html" target="_blank" rel="noopener">Aviso legal</a>
+      <a href="https://www.daybydayconsulting.com/cookies.html" target="_blank" rel="noopener">Cookies</a>
+      <a href="/">← ContentFlow</a>
+    </footer>
+  </div>
+</body></html>`;
+}
+
+export function privacyPage() {
+  const meta = `<meta name="description" content="Qué datos personales trata DaybyDay Consulting (ContentFlow) en este portal, con qué base legal, con quién los comparte, cuánto tiempo los guarda y cómo ejercer tus derechos (RGPD y LOPDGDD).">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://contentflow.daybydayconsulting.com/privacidad">`;
+  const body = `
+      <h2>Quién trata tus datos</h2>
+      <p>El responsable es Pablo Santirso, que ejerce por cuenta propia bajo las marcas DaybyDay Consulting y ContentFlow. ContentFlow es un producto de DaybyDay Consulting: este portal, el equipo detrás y la persona responsable de tus datos son los mismos.</p>
+      <ul>
+        <li>NIF: 53990683T</li>
+        <li>Domicilio: Calle Santillana del Mar, 9 · 28660 Boadilla del Monte (Madrid)</li>
+        <li>Email de contacto y de derechos: contact@daybydayconsulting.com</li>
+      </ul>
+      <p>No estoy obligado a designar un delegado de protección de datos: la actividad es unipersonal y no hago tratamientos a gran escala de categorías especiales. Si eso cambia, se actualiza aquí.</p>
+
+      <h2>Qué datos trato y de dónde salen</h2>
+      <p>Este portal es una herramienta de trabajo del servicio ContentFlow. Solo trato datos que me das tú, que generamos al prestarte el servicio o que son técnicos de la conexión. Nada de listas compradas ni enriquecimiento a escondidas.</p>
+      <ul>
+        <li><b>Acceso al portal:</b> tu email y el código de acceso que te entrego en el onboarding.</li>
+        <li><b>Tu material:</b> los vídeos que grabas y sueltas en el portal (tomas en bruto) y las piezas editadas que te devolvemos, junto con guiones, bullets y calendario del plan.</li>
+        <li><b>Conexiones de cuentas:</b> si conectas Instagram o tu calendario (Google u Outlook) desde Conexiones, guardo el identificador de la cuenta y el token necesario para publicar y calendarizar. Los tokens se cifran y no se usan para ningún otro fin.</li>
+        <li><b>Peticiones y feedback:</b> lo que escribas en el portal (peticiones, avisos, votos de funcionalidades) y lo que me escribas por email o WhatsApp.</li>
+        <li><b>Si contratamos:</b> los datos necesarios para prestar el servicio y facturar (datos de contacto, fiscales y de pago).</li>
+        <li><b>Datos técnicos de la visita:</b> Cloudflare, que sirve este portal, registra datos de conexión (dirección IP, fecha y hora, navegador) para filtrar bots y ataques. Detalles en la <a href="https://www.daybydayconsulting.com/cookies.html" target="_blank" rel="noopener">política de cookies</a>.</li>
+      </ul>
+
+      <h2>Para qué y con qué base legal</h2>
+      <p>Cada finalidad tiene su base en el artículo 6 del RGPD:</p>
+      <table class="legal">
+        <thead><tr><th>Finalidad</th><th>Base legal</th></tr></thead>
+        <tbody>
+          <tr><td>Darte acceso al portal y prestarte el servicio de contenido</td><td>Ejecución del contrato (art. 6.1.b)</td></tr>
+          <tr><td>Guardar, editar y publicar tu contenido en tus redes</td><td>Ejecución del contrato (art. 6.1.b)</td></tr>
+          <tr><td>Conectar tus cuentas de Instagram o de calendario</td><td>Tu consentimiento, revocable desconectando la cuenta (art. 6.1.a)</td></tr>
+          <tr><td>Facturar y cumplir las obligaciones fiscales</td><td>Obligación legal (art. 6.1.c)</td></tr>
+          <tr><td>Analizar las métricas de tus publicaciones para mejorar el servicio</td><td>Interés legítimo (art. 6.1.f)</td></tr>
+          <tr><td>Proteger el portal frente a abusos y accesos indebidos</td><td>Interés legítimo (art. 6.1.f)</td></tr>
+        </tbody>
+      </table>
+      <p>No perfilo para publicidad propia, no tomo decisiones automatizadas sobre ti y no trato categorías especiales de datos. Las métricas de tus publicaciones se usan solo para informarte y mejorar tu plan de contenido.</p>
+
+      <h2>Con quién los comparto</h2>
+      <p>Nadie compra, alquila o recibe tus datos para sus propios fines. Los únicos que los tocan son proveedores técnicos imprescindibles para que el portal funcione:</p>
+      <table class="legal">
+        <thead><tr><th>Proveedor</th><th>Para qué</th><th>Dónde trata</th></tr></thead>
+        <tbody>
+          <tr><td>Cloudflare</td><td>Hosting del portal, base de datos y almacenamiento de tus vídeos</td><td>EEE y EEUU (ver transferencias)</td></tr>
+          <tr><td>Meta / Instagram</td><td>Publicar tu contenido y leer sus métricas, solo con la cuenta que tú conectas</td><td>EEE y EEUU (ver transferencias)</td></tr>
+          <tr><td>Google / Microsoft</td><td>Sincronizar tu calendario de grabaciones, solo si conectas la cuenta</td><td>EEE y EEUU (ver transferencias)</td></tr>
+          <tr><td>Servidor propio</td><td>Automatizaciones propias (n8n) de publicación y avisos, alojado en España</td><td>España</td></tr>
+        </tbody>
+      </table>
+      <p>Algunos de estos servicios actúan como encargados de tratamiento con contrato conforme al art. 28 del RGPD; otros son simples conductos técnicos. Si al contratar hace falta compartir datos con un tercero concreto (contable, gestor, plataforma del cliente), se te informa en su momento.</p>
+
+      <h2>Transferencias internacionales</h2>
+      <p>Cloudflare, Meta, Google y Microsoft son empresas de Estados Unidos acogidas al Marco de Privacidad de Datos UE-EE.UU. (EU-US Data Privacy Framework), la decisión de adecuación de la Comisión Europea que ampara esas transferencias. Puedes comprobar la certificación vigente de cada una en el registro público de la Comisión. Si alguna deja de estar certificada, se sustituye el proveedor o se cubre la transferencia con cláusulas contractuales tipo, y esta página lo refleja.</p>
+
+      <h2>Cuánto tiempo los guardo</h2>
+      <table class="legal">
+        <thead><tr><th>Dato</th><th>Plazo</th></tr></thead>
+        <tbody>
+          <tr><td>Sesiones de acceso al portal</td><td>30 días desde el último acceso</td></tr>
+          <tr><td>Tus vídeos (tomas y piezas editadas)</td><td>Mientras seas cliente; al terminar la relación te entrego el material y lo borro del portal en 90 días</td></tr>
+          <tr><td>Tokens de cuentas conectadas (Instagram, calendario)</td><td>Hasta que desconectes la cuenta o el token caduque</td></tr>
+          <tr><td>Guiones, captions y calendario del plan</td><td>Mientras seas cliente</td></tr>
+          <tr><td>Datos de clientes y facturación</td><td>La duración de la relación más los plazos legales de conservación fiscal y mercantil (hasta 6 años)</td></tr>
+          <tr><td>Conversaciones por email o WhatsApp</td><td>12 meses tras cerrarse el tema</td></tr>
+        </tbody>
+      </table>
+      <p>Caducado el plazo, los datos se borran o se anonimizan.</p>
+
+      <h2>Tus derechos y cómo usarlos</h2>
+      <p>Puedes ejercer acceso, rectificación, supresión, oposición, limitación del tratamiento y portabilidad, y retirar el consentimiento que me hayas dado (por ejemplo, desconectando tus cuentas desde Conexiones), sin que eso afecte a los tratamientos anteriores a la retirada.</p>
+      <p>El camino corto: escribe a contact@daybydayconsulting.com con lo que pides y suficiente para identificarte. Contesto en un mes como máximo. Es gratis, salvo solicitudes manifiestamente infundadas o excesivas (y eso lo tiene que justificar la ley, no yo).</p>
+      <p>Si no estás conforme con cómo trato tus datos, puedes reclamar ante la Agencia Española de Protección de Datos (www.aepd.es, C/ Jorge Juan 6, 28001 Madrid).</p>
+
+      <h2>Cómo protejo los datos</h2>
+      <ul>
+        <li>Todo el portal viaja cifrado (HTTPS).</li>
+        <li>Los tokens de tus cuentas conectadas (Instagram, calendario) se guardan cifrados y solo se descifran para publicar o calendarizar.</li>
+        <li>Las cookies de sesión son HttpOnly y Secure: no las lee el navegador más allá del portal.</li>
+        <li>Tus vídeos se almacenan en un bucket privado; cada petición saliente del portal pasa por una lista cerrada de proveedores autorizados.</li>
+        <li>Acceso a los datos por mi única persona física y el equipo de producción bajo confidencialidad; no hay equipos con acceso compartido.</li>
+      </ul>
+
+      <h2>Si tienes una duda</h2>
+      <p>Escríbeme a contact@daybydayconsulting.com. Prefiero resolverlo por email en un mensaje que por un formulario de reclamación.</p>
+
+      <h2>Cambios en esta política</h2>
+      <p>Si cambia algo (un proveedor nuevo, una finalidad distinta, la normativa), actualizo esta página y la fecha de arriba. Los cambios no aplican con efecto retroactivo a los datos ya tratados bajo la política anterior salvo obligación legal.</p>`;
+  return legalPage({
+    title: "Política de privacidad · ContentFlow (DaybyDay Consulting)",
+    meta,
+    h1: "Política de privacidad",
+    lead: "Sin letra pequeña: qué datos me das al usar el portal de ContentFlow, para qué los uso, quién más los ve y cómo los borras si quieres.",
+    fecha: "28/09/2026",
+    body,
+  });
+}
+
+export function termsPage() {
+  const meta = `<meta name="description" content="Condiciones de uso del portal de ContentFlow y marco general del servicio de contenido para marcas personales de DaybyDay Consulting: alcance, precios y pagos, propiedad intelectual, confidencialidad y jurisdicción.">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://contentflow.daybydayconsulting.com/terminos">`;
+  const body = `
+      <h2>Qué regulan estos términos</h2>
+      <p>Estos términos y condiciones regulan el uso de este portal y el marco general del servicio de ContentFlow, un producto de DaybyDay Consulting. Al usar el portal los aceptas; si contratamos, además firmamos (o aceptamos por email) una propuesta concreta, que prevalece sobre esta página en todo lo que las contradiga.</p>
+      <p>Estos términos complementan el <a href="https://www.daybydayconsulting.com/aviso-legal.html" target="_blank" rel="noopener">aviso legal</a>, la <a href="/privacidad">política de privacidad</a> y la <a href="https://www.daybydayconsulting.com/cookies.html" target="_blank" rel="noopener">política de cookies</a>, que forman parte de ellos.</p>
+
+      <h2>El servicio</h2>
+      <p>ContentFlow es un servicio de contenido para marcas personales: análisis de tu nicho y competencia, guionización de tus piezas, edición de tus vídeos, y calendarización y publicación en tus redes (Instagram, TikTok, YouTube Shorts y LinkedIn). El método es el mismo en todos los casos: tú grabas —entre 10 y 20 minutos al día en las ventanas de grabación— y del resto nos encargamos nosotros, con un motor que arranca el primer mes y se optimiza con datos reales mes a mes.</p>
+      <p>Lo concreto de cada encargo (alcance, redes, volumen de piezas, precio y condiciones de pago) queda definido en la propuesta que aceptes. Esa propuesta es el contrato.</p>
+
+      <h2>Precios y pagos</h2>
+      <p>El servicio se contrata por suscripción mensual de <b>999 €/mes</b> (IVA aparte) con un compromiso mínimo de <b>tres meses</b> — 2.997 € en total. El mínimo existe por estrategia, no por capricho: el mes 1 arrancamos el motor (análisis, plan y primeros vídeos), el mes 2 optimizamos con datos reales y el mes 3 escalamos lo que funciona. Antes de eso no hay resultados que juzgar.</p>
+      <p>Si te comprometes a más plazo, el precio baja: <b>seis meses → 899 €/mes (−10 %)</b> y <b>doce meses → 849 €/mes (−15 %)</b>. Las piezas adicionales (75 €) y los email flows (290 €/mes) se facturan según lo pactado en cada caso.</p>
+      <p>El retraso sostenido en un pago permite suspender los servicios en curso hasta regularizarlo, sin perjuicio de los importes devengados hasta esa fecha.</p>
+
+      <h2>Lo que aporta cada parte</h2>
+      <p>Para que el motor funcione, el cliente graba su material en las ventanas pactadas y lo suelta en el portal a tiempo. El cliente garantiza que tiene los derechos necesarios sobre lo que graba y sube (personas que aparecen, música, marcas y contenidos de terceros) y es responsable de sus propias cuentas de redes y calendario, que se conectan a su nombre y con su consentimiento.</p>
+      <p>ContentFlow aporta el análisis, los guiones, la edición, la calendarización, la publicación y la información de resultados con la periodicidad acordada, y responde de su diligencia profesional. Los datos que el cliente facilita deben ser ciertos y lícitos: sobre eso no se puede construir nada serio.</p>
+
+      <h2>Resultados y responsabilidad</h2>
+      <p>En contenido y marketing no existe el resultado garantizado, y quien promete lo contrario miente. Lo que se puede garantizar queda por escrito en la propuesta (métricas objetivo, criterios de éxito, garantías concretas si las hay); manda lo que diga esa propuesta antes que cualquier expectativa creada en conversaciones o en este sitio.</p>
+      <p>La responsabilidad de ContentFlow sobre el servicio queda limitada al importe efectivamente facturado en los últimos tres meses del mismo. Nadie responde aquí de daños indirectos o lucro cesante de la otra parte.</p>
+
+      <h2>Propiedad intelectual</h2>
+      <p>El material en bruto que el cliente graba y sube es del cliente siempre. Los entregables creados para él (guiones, vídeos editados, captions, calendario) son del cliente una vez pagados, para el uso de su negocio. Los métodos, el motor, las plantillas, el portal y los sistemas internos que ContentFlow aplique para producirlos siguen siendo de DaybyDay Consulting, que podrá reutilizarlos en otros proyectos sin datos ni confidencias del cliente.</p>
+      <p>Los textos, el diseño y los elementos gráficos de este portal son titularidad de DaybyDay Consulting. Puedes citar fragmentos con atribución y enlace; para usos mayores, escríbeme primero.</p>
+
+      <h2>Confidencialidad</h2>
+      <p>Cada parte guardará confidencialidad sobre la información no pública de la otra: material sin publicar, datos de negocio, cifras de resultados y lo que se trate en las reuniones. La obligación se mantiene un año tras el final de la relación y no cubre lo que sea público, exigido por ley o conocido lícitamente de otra fuente.</p>
+
+      <h2>Uso del portal</h2>
+      <p>El acceso al portal es personal e intransferible: cada cliente usa su email y su código, y no debe compartirlos. Se espera un uso lícito del servicio, sin intentar acceder a datos de otros clientes ni alterar el funcionamiento del portal. El incumplimiento permite suspender el acceso hasta regularizarlo.</p>
+      <p>El portal es una herramienta de trabajo del servicio: no hay compra directa desde esta web. El contenido de las páginas públicas es orientación profesional general, no asesoramiento jurídico, fiscal o de inversión para un caso concreto.</p>
+
+      <h2>Finalización</h2>
+      <p>El servicio dura lo pactado en la propuesta: suscripción mensual con mínimo de tres meses (2.997 €), o permanencia de seis o doce meses con descuento según su plazo. En defecto de plazo pactado, cualquiera de las partes puede terminar con un aviso de 30 días, cerrando lo devengado hasta la fecha. Al terminar, se entrega al cliente su material y se cierran sus accesos y cuentas conectadas.</p>
+      <p>Si eres consumidor y no profesional, tus derechos legales de desistimiento no quedan afectados por estos términos.</p>
+
+      <h2>Cambios en estos términos</h2>
+      <p>Si algo cambia, se actualiza esta página con nueva fecha. Los servicios en curso siguen rigiéndose por la propuesta y los términos vigentes cuando se firmaron.</p>
+
+      <h2>Legislación y jurisdicción</h2>
+      <p>Estos términos se rigen por la legislación española. Si eres consumidor, las controversias se someten a los juzgados de tu domicilio; en otro caso, a los de Madrid, sin perjuicio del intento honesto de resolverlo primero hablando.</p>`;
+  return legalPage({
+    title: "Términos y condiciones · ContentFlow (DaybyDay Consulting)",
+    meta,
+    h1: "Términos y condiciones",
+    lead: "El marco general de usar este portal y de trabajar juntos. Cada cliente tiene su propuesta concreta, y esa propuesta manda.",
+    fecha: "28/09/2026",
+    body,
+  });
+}
+
 export function landingPage() {
-  const price = (n) => String(n).replace(".", ".") + " €";
-  return `${head("ContentFlow — dirección de contenido para marcas personales", LP_CSS)}<body>
+  return `${head("ContentFlow — dirección de contenido para marcas personales", LP_CSS + SOLICITUD_CSS)}<body>
   <div class="lp">
     <header class="lpnav">
       <div class="brand">${LOGO_SVG}<span>ContentFlow</span></div>
       <div class="sp"></div>
       <a href="#precios">Precios</a>
       <a href="/login">Acceso clientes</a>
-      <a class="cta" href="https://wa.me/34644387715" target="_blank" rel="noopener">Hablar con Pablo</a>
+      <a class="cta" href="#solicitud">Solicitar llamada de cualificación</a>
     </header>
     <section class="hero">
       <h1>ContentFlow: tu equipo de contenido para tu <em>marca personal</em>.</h1>
       <p class="sub">Nosotros analizamos tu nicho, escribimos tus guiones con tu voz, editamos tus vídeos y los publicamos en tus redes. Tú solo apareces y grabas — 20 minutos al día.</p>
       <div class="ctas">
-        <a class="p" href="https://wa.me/34644387715" target="_blank" rel="noopener">Hablar con Pablo</a>
+        <a class="p" href="#solicitud">Solicitar llamada de cualificación</a>
         <a class="s" href="#precios">Ver precios</a>
       </div>
     </section>
@@ -1719,12 +1938,12 @@ export function landingPage() {
         </div>
       </div>
       <div class="ofertaprecio">
-        <div class="op">2.490 €<small>/mes</small></div>
-        <div class="od">Mínimo trimestral · pago mensual<br>Pieza adicional 75 € · email flows 290 €/mes</div>
+        <div class="op">999 €<small>/mes</small></div>
+        <div class="od">Mínimo trimestral (2.997 €) · pago mensual<br>Pieza adicional 75 € · email flows 290 €/mes</div>
         <div class="operma">
           <div class="pt">Permanencia</div>
-          6 meses → <b>2.241 €/mes</b> (−10 %)<br>
-          12 meses → <b>2.117 €/mes</b> (−15 %)
+          6 meses → <b>899 €/mes</b> (−10 %)<br>
+          12 meses → <b>849 €/mes</b> (−15 %)
         </div>
       </div>
       <div class="garantia"><b>Garantía de 30 días:</b> si el motor no está rodando — plan entregado y primeros vídeos publicados — te devuelvo la parte proporcional del primer mes. El compromiso mínimo es de 3 meses porque el motor arranca en el mes 1 y mejora cada mes.</div>
@@ -1741,10 +1960,53 @@ export function landingPage() {
       </div>
     </section>
 
+    <section class="lpsec" id="solicitud">
+      <div class="k">Empieza</div>
+      <h2>Solicita tu llamada de cualificación.</h2>
+      <p class="oferta-sub">Cuéntame qué marca estás construyendo y te llamo para ver si ContentFlow encaja contigo. Sin compromiso y sin discurso: 20 minutos y una respuesta clara, sí o no.</p>
+      <form id="sform" class="formgrid" autocomplete="on">
+        <input name="nombre" placeholder="Tu nombre" required maxlength="80">
+        <input name="email" type="email" placeholder="Tu email" required maxlength="120">
+        <input name="telefono" placeholder="WhatsApp o teléfono (opcional)" maxlength="40">
+        <input name="instagram" placeholder="Instagram (opcional)" maxlength="60">
+        <input name="marca" class="full" placeholder="Tu marca personal y tu nicho" required maxlength="120">
+        <textarea name="mensaje" class="full" rows="3" placeholder="Algo que deba saber antes de la llamada (opcional)" maxlength="1000"></textarea>
+        <input name="web" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
+        <div class="full"><button class="pcta" type="submit">Solicitar llamada de cualificación</button></div>
+      </form>
+      <p class="fmsg" id="fmsg"></p>
+    </section>
+
       <footer class="lp">
       <span>DaybyDay Consulting · ContentFlow</span>
       <a href="/login">Acceso clientes</a>
       <a href="https://wa.me/34644387715" target="_blank" rel="noopener">WhatsApp</a>
+      <a href="/privacidad">Privacidad</a>
+      <a href="/terminos">Términos</a>
     </footer>
-  </body></html>`;
+  </div>
+  <script>
+    document.getElementById('sform').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const f = ev.target, msg = document.getElementById('fmsg');
+      msg.className = 'fmsg'; msg.textContent = 'Enviando…';
+      try {
+        const r = await fetch('/api/lead', { method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(Object.fromEntries(new FormData(f).entries())) });
+        if (r.ok) {
+          f.style.display = 'none';
+          msg.className = 'fmsg ok';
+          msg.textContent = 'Recibido. Te escribo hoy mismo para cerrar día y hora de la llamada. — Pablo';
+        } else {
+          const d = await r.json().catch(() => ({}));
+          msg.className = 'fmsg bad';
+          msg.textContent = d.error || 'No se pudo enviar. Escríbeme a contact@daybydayconsulting.com';
+        }
+      } catch (_) {
+        msg.className = 'fmsg bad';
+        msg.textContent = 'No se pudo enviar. Escríbeme a contact@daybydayconsulting.com';
+      }
+    });
+  </script>
+</body></html>`;
 }

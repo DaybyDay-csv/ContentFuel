@@ -19,6 +19,12 @@ database_id = "85f83434-c6e3-4a8f-9929-bdd3a487ba86"
 binding = "DROPS"
 bucket_name = "portal-drops"
 
+# Envío de email (solicitudes de llamada → contact@daybydayconsulting.com).
+# Requiere: npx wrangler email sending enable daybydayconsulting.com (toggle único,
+# cuenta Cloudflare con scope de Email Sending). Sin él, la solicitud queda
+# igualmente guardada en D1 y visible en /admin.
+send_email = [{ name = "SEND_EMAIL" }]
+
 [vars]
 PUBLIC_BASE = "https://contentflow.daybydayconsulting.com"
 PABLO_CONTACT = "https://wa.me/34644387715"

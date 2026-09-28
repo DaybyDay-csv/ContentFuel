@@ -31,13 +31,14 @@ export const BRAND_CSS = `
   h1,h2,h3{margin:0;font-weight:500;}
 `;
 
-export function head(title, extraCss = "") {
+export function head(title, extraCss = "", meta = "") {
   return `<!doctype html>
 <html lang="es">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title}</title>
+${meta}
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 

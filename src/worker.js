@@ -5,7 +5,7 @@
 // Hook n8n:          /api/hooks/pending-drops (header X-API-KEY = env.N8N_KEY)
 
 import { head } from "./brand.js";
-import { loginPage, appPage, landingPage } from "./pages-client.js";
+import { loginPage, appPage, landingPage, privacyPage, termsPage } from "./pages-client.js";
 import { adminLoginPage, adminPage } from "./pages-admin.js";
 
 const enc = new TextEncoder();
@@ -100,6 +100,35 @@ async function aviso(db, clientId, pieceId, texto) {
 }
 
 const htmlAviso = (msg, ok) => `<meta charset='utf-8'><body style='font-family:Helvetica,Arial,sans-serif;background:#FAF8F3;color:#14131A;padding:40px;max-width:560px;margin:0 auto;'><h2>${ok ? "✓ Listo" : "Ups"}</h2><p>${msg}</p><p><a href='/app#funcionalidades'>Volver a ContentFlow</a></p></body>`;
+
+// Solicitud de llamada de cualificación (landing) → contact@daybydayconsulting.com
+// El binding SEND_EMAIL exige el dominio onboarded en Email Sending; si no lo está,
+// la solicitud queda guardada en D1 y visible en /admin (buzón) de todos modos.
+async function sendLeadEmail(env, l) {
+  if (!env.SEND_EMAIL) return false;
+  const fila = (k, v) => `<tr><td style="padding:4px 14px 4px 0;color:#6E6C75;vertical-align:top;">${k}</td><td style="padding:4px 0;">${escHtml(v || "—")}</td></tr>`;
+  const html = `<div style="font-family:Helvetica,Arial,sans-serif;max-width:560px;color:#14131A;">
+    <h2 style="font-weight:600;">Nueva solicitud de llamada de cualificación</h2>
+    <table style="border-collapse:collapse;font-size:15px;">
+      ${fila("Nombre", l.nombre)}${fila("Email", l.email)}${fila("Teléfono", l.telefono)}
+      ${fila("Marca / nicho", l.marca)}${fila("Instagram", l.instagram)}${fila("Mensaje", l.mensaje)}
+      ${fila("Recibida", l.created_at + " UTC")}
+    </table></div>`;
+  const text = `Nueva solicitud de llamada de cualificación\nNombre: ${l.nombre}\nEmail: ${l.email}\nTeléfono: ${l.telefono || "—"}\nMarca/nicho: ${l.marca}\nInstagram: ${l.instagram || "—"}\nMensaje: ${l.mensaje || "—"}\nRecibida: ${l.created_at} UTC`;
+  try {
+    await env.SEND_EMAIL.send({
+      to: "contact@daybydayconsulting.com",
+      from: { email: "no-reply@daybydayconsulting.com", name: "ContentFlow" },
+      replyTo: l.email,
+      subject: "Solicitud de llamada — " + l.marca + " (" + l.nombre + ")",
+      html, text,
+    });
+    return true;
+  } catch (e) {
+    console.error("SEND_EMAIL error:", (e && e.message) || e);
+    return false;
+  }
+}
 
 async function upsertCal(db, env, clientId, provider, email, refreshToken) {
   await db.prepare(
@@ -338,6 +367,8 @@ async function handle(req, env, ctx) {
     return new Response(landingPage(), { headers: { "content-type": "text/html; charset=utf-8" } });
   }
   if (method === "GET" && pathname === "/login") return new Response(loginPage(), { headers: { "content-type": "text/html; charset=utf-8" } });
+  if (method === "GET" && pathname === "/privacidad") return new Response(privacyPage(), { headers: { "content-type": "text/html; charset=utf-8" } });
+  if (method === "GET" && pathname === "/terminos") return new Response(termsPage(), { headers: { "content-type": "text/html; charset=utf-8" } });
   if (method === "GET" && pathname === "/app") {
     // Magic link: /app?token=<token de sesión> — valida, fija cookie y redirige limpio
     const tk = new URL(req.url).searchParams.get("token");
@@ -387,6 +418,28 @@ async function handle(req, env, ctx) {
     const res = new Response(null, { status: 302, headers: { location: "/login" } });
     res.headers.append("set-cookie", `${COOKIE}=; Path=/; Max-Age=0`);
     return res;
+  }
+
+  // ---------- solicitud de llamada de cualificación (público, landing) ----------
+  if (method === "POST" && pathname === "/api/lead") {
+    const b = await req.json().catch(() => ({}));
+    // honeypot: si el campo trampa viene relleno, responder OK sin guardar
+    if (b.web) return j({ ok: true });
+    const v = (x) => String(x ?? "").trim();
+    const nombre = v(b.nombre), email = v(b.email), marca = v(b.marca);
+    const telefono = v(b.telefono).slice(0, 40), instagram = v(b.instagram).slice(0, 60), mensaje = v(b.mensaje).slice(0, 1000);
+    if (nombre.length < 2 || nombre.length > 80 || marca.length < 2 || marca.length > 120) return err("Nombre y marca son obligatorios");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 120) return err("Email no válido");
+    // rate limit: máximo 5 solicitudes por IP en la última hora
+    const ipHash = await sha256hex((req.headers.get("cf-connecting-ip") || "") + (req.headers.get("user-agent") || ""));
+    const recientes = await db.prepare("SELECT COUNT(*) AS n FROM leads WHERE ip_hash = ? AND created_at > datetime('now', '-1 hour')").bind(ipHash).first();
+    if ((recientes?.n || 0) >= 5) return err("Demasiadas solicitudes desde esta conexión — prueba más tarde", 429);
+    const r = await db.prepare(
+      `INSERT INTO leads (nombre, email, telefono, marca, instagram, mensaje, ip_hash) VALUES (?,?,?,?,?,?,?)`
+    ).bind(nombre, email, telefono, marca, instagram, mensaje, ipHash).run();
+    const sent = await sendLeadEmail(env, { nombre, email, telefono, marca, instagram, mensaje, created_at: new Date().toISOString().slice(0, 16).replace("T", " ") });
+    if (sent && r.meta?.last_row_id) await db.prepare("UPDATE leads SET email_sent = 1 WHERE id = ?").bind(r.meta.last_row_id).run();
+    return j({ ok: true });
   }
 
   // ---------- hook n8n (API key, sin sesión) ----------
@@ -925,7 +978,15 @@ async function handle(req, env, ctx) {
       const { results: votos } = await db.prepare(
         `SELECT nota AS feature, COUNT(*) AS n FROM requests WHERE tipo = 'voto' GROUP BY nota ORDER BY n DESC LIMIT 10`
       ).all();
-      return j({ reports: results || [], votos: votos || [] });
+      const { results: leads } = await db.prepare("SELECT * FROM leads ORDER BY id DESC LIMIT 20").all();
+      return j({ reports: results || [], votos: votos || [], leads: leads || [] });
+    }
+    const mLead = pathname.match(/^\/api\/admin\/lead\/(\d+)$/);
+    if (mLead && method === "PATCH") {
+      const b = await req.json().catch(() => ({}));
+      if (b.status !== "atendida") return err("status debe ser 'atendida'");
+      await db.prepare("UPDATE leads SET status = 'atendida' WHERE id = ?").bind(Number(mLead[1])).run();
+      return j({ ok: true });
     }
 
     if (method === "POST" && pathname === "/api/admin/clients") {
@@ -1146,10 +1207,17 @@ async function handle(req, env, ctx) {
     }
     if (mSoc && method === "POST") {
       const b = await req.json().catch(() => ({}));
-      if (!b.token || !b.ig_user_id) return err("token e ig_user_id obligatorios");
-      // validar el token contra la Graph API antes de guardar
-      const v = await sfFetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(b.ig_user_id)}?fields=username&access_token=${encodeURIComponent(b.token)}`).then((r) => r.json()).catch(() => null);
-      if (!v || v.error) return err("Token no válido para esa cuenta IG: " + (v?.error?.message || "sin respuesta de Meta"));
+      if (!b.token) return err("token obligatorio");
+      // validar antes de guardar; token de Instagram Login se resuelve con /me, el legacy de FB-Login necesita ig_user_id
+      let v = await sfFetch(`https://graph.instagram.com/v21.0/me?fields=id,username&access_token=${encodeURIComponent(b.token)}`).then((r) => r.json()).catch(() => null);
+      let uid = v && !v.error && v.id ? String(v.id) : null;
+      let uname = v && v.username ? v.username : "";
+      if (!uid && b.ig_user_id) {
+        v = await sfFetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(b.ig_user_id)}?fields=username&access_token=${encodeURIComponent(b.token)}`).then((r) => r.json()).catch(() => null);
+        if (!v || v.error) return err("Token no válido para esa cuenta IG: " + (v?.error?.message || "sin respuesta de Meta"));
+        uid = String(b.ig_user_id); uname = v.username || uname;
+      }
+      if (!uid) return err("Token no válido para esa cuenta IG: " + (v?.error?.message || "sin respuesta de Meta"));
       const exp = new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10);
       await db.prepare(
         `INSERT INTO social_accounts (client_id, platform, ig_user_id, username, token_enc, token_exp, status)
@@ -1157,8 +1225,8 @@ async function handle(req, env, ctx) {
          ON CONFLICT(client_id, platform) DO UPDATE SET ig_user_id = excluded.ig_user_id,
            username = excluded.username, token_enc = excluded.token_enc, token_exp = excluded.token_exp,
            status = 'activa', updated_at = datetime('now')`
-      ).bind(Number(mSoc[1]), "instagram", b.ig_user_id, v.username || b.username || "", await encryptToken(env, b.token), exp).run();
-      return j({ ok: true, username: v.username || b.username || "", caduca: exp });
+      ).bind(Number(mSoc[1]), "instagram", uid, uname || b.username || "", await encryptToken(env, b.token), exp).run();
+      return j({ ok: true, ig_user_id: uid, username: uname || b.username || "", caduca: exp });
     }
     if (mSoc && method === "DELETE") {
       await db.prepare("DELETE FROM social_accounts WHERE client_id = ? AND platform = 'instagram'").bind(Number(mSoc[1])).run();

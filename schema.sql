@@ -140,3 +140,18 @@ CREATE TABLE IF NOT EXISTS social_posts (
   posted_at TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_social_posts_piece ON social_posts(piece_id);
+
+CREATE TABLE IF NOT EXISTS leads (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  nombre TEXT NOT NULL,
+  email TEXT NOT NULL,
+  telefono TEXT DEFAULT '',
+  marca TEXT NOT NULL,
+  instagram TEXT DEFAULT '',
+  mensaje TEXT DEFAULT '',
+  ip_hash TEXT DEFAULT '',
+  email_sent INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'nueva',  -- nueva | atendida
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_leads_created ON leads(created_at);

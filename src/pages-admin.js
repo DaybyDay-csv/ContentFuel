@@ -143,6 +143,7 @@ export function adminPage() {
       $('#view').innerHTML =
         '<h1>Operación diaria</h1><div class="sub">clientes · fichas · planes · estados · métricas · drops</div>' +
         '<section><h2>Buzón de feedback</h2><div id="tbuzon"></div></section>' +
+        '<section><h2>Solicitudes de llamada (landing)</h2><div id="tleads"></div></section>' +
         '<section><h2>1 · Clientes y fichas</h2><div id="tclientes" class="mb"></div>' +
           '<div class="row c4">' +
             '<div><label>Nombre</label><input id="c_name" placeholder="Laura Martín"></div>' +
@@ -190,6 +191,19 @@ export function adminPage() {
           : '<p style="color:var(--gris);">Sin feedback pendiente. Buen síntoma.</p>');
       document.querySelectorAll('[data-visto]').forEach((b) => b.onclick = async () => {
         try { await api('/api/admin/requests/' + b.dataset.visto, {method:'PATCH', headers:{'content-type':'application/json'}, body: JSON.stringify({status: 'hecho'})}); cargarPanel(); } catch (e) {}
+      });
+      const leads = (S.inbox && S.inbox.leads) || [];
+      $('#tleads').innerHTML = leads.length
+        ? '<table><tr><th>Fecha</th><th>Nombre</th><th>Contacto</th><th>Marca / nicho</th><th>Mensaje</th><th></th></tr>' + leads.map((l) =>
+            '<tr><td class="rend">' + esc(String(l.created_at).slice(5, 10)) + '</td>' +
+            '<td><b>' + esc(l.nombre) + '</b>' + (l.status === 'atendida' ? ' <span style="color:#2E6B4F;">✓</span>' : '') + '</td>' +
+            '<td>' + esc(l.email) + (l.telefono ? '<br><span class="rend">' + esc(l.telefono) + '</span>' : '') + '</td>' +
+            '<td>' + esc(l.marca) + (l.instagram ? '<br><span class="rend">' + esc(l.instagram) + '</span>' : '') + '</td>' +
+            '<td>' + esc((l.mensaje || '—').slice(0, 80)) + '</td>' +
+            '<td>' + (l.status !== 'atendida' ? '<button class="btn sec mini" data-lead="' + l.id + '">Atendida ✓</button>' : '') + '</td></tr>').join('') + '</table>'
+        : '<p style="color:var(--gris);">Sin solicitudes de llamada aún. Cada una llega también a contact@daybydayconsulting.com (si el envío por email está activado).</p>';
+      document.querySelectorAll('[data-lead]').forEach((b) => b.onclick = async () => {
+        try { await api('/api/admin/lead/' + b.dataset.lead, {method:'PATCH', headers:{'content-type':'application/json'}, body: JSON.stringify({status: 'atendida'})}); cargarPanel(); } catch (e) {}
       });
       $('#c_add').onclick = async () => {
         try {
@@ -386,9 +400,9 @@ export function adminPage() {
           '<a class="btn sec mini" style="text-decoration:none;" href="/api/ig/connect?client=' + S.cid + '">Renovar vía OAuth</a></p>'
         : '<div class="row c3">' +
           '<div><label>Token de larga duración</label><input id="soc_token" placeholder="EAAG… (60 días)"></div>' +
-          '<div><label>IG user ID</label><input id="soc_igid" placeholder="17841…"></div>' +
+          '<div><label>IG user ID <span style="color:var(--gris);">(opcional)</span></label><input id="soc_igid" placeholder="auto con token de IG Login"></div>' +
           '<div><label>&nbsp;</label><button class="btn" id="soc_save">Conectar</button></div></div>' +
-          '<p class="hint">Guía: negocio/sistema-contenido-marcas/CONECTAR-IG-CLIENTE.md — el token se valida contra Meta antes de guardarse (cifrado en reposo).</p>' +
+          '<p class="hint">Token rápido de tu propia cuenta: developers.facebook.com → app → Instagram → API setup with Instagram login → Generate token, y pégalo aquí (el portal resuelve ID y usuario). Guía completa: negocio/sistema-contenido-marcas/CONECTAR-IG-CLIENTE.md — el token se valida contra Meta antes de guardarse (cifrado en reposo).</p>' +
           '<p style="margin-top:10px;"><a class="btn sec mini" style="text-decoration:none;" href="/api/ig/connect?client=' + S.cid + '">Conectar vía Instagram (OAuth)</a>' +
           '<span class="hint" style="margin-left:10px;">Requiere IG_APP_ID/IG_APP_SECRET configurados (post-App Review).</span></p>';
       const sd = $('#socdel');

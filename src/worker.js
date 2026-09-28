@@ -230,7 +230,7 @@ async function resyncCal(db, env, ctx, clientId) {
           method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
           body: new URLSearchParams({ client_id: env.GCAL_CLIENT_ID, client_secret: env.GCAL_CLIENT_SECRET, refresh_token: refresh, grant_type: "refresh_token" }),
         }).then((r) => r.json()).catch(() => null);
-        if (!tok || !tok.access_token) return;
+        if (!tok || !tok.access_token) { console.log("resyncCal", clientId, "google: token fallido", (tok && tok.error) || "?"); return; }
         const nowIso = new Date().toISOString();
         const list = await sfFetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=${nowIso}&maxResults=100&privateExtendedProperty=cf=1&showDeleted=false`, { headers: { authorization: "Bearer " + tok.access_token } }).then((r) => r.json()).catch(() => null);
         for (const ev of (list && list.items) || []) await sfFetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${ev.id}`, { method: "DELETE", headers: { authorization: "Bearer " + tok.access_token } }).catch(() => {});
@@ -241,12 +241,13 @@ async function resyncCal(db, env, ctx, clientId) {
             body: JSON.stringify({ summary: "🎬 Grabar: " + p.title, description: [p.why, bullets].filter(Boolean).join("\n\n"), start: { dateTime: p.day + "T09:00:00", timeZone: "Europe/Madrid" }, end: { dateTime: p.day + "T09:20:00", timeZone: "Europe/Madrid" }, extendedProperties: { private: { cf: "1" } } }),
           }).catch(() => {});
         }
+        console.log("resyncCal", clientId, "google OK:", (futuras.results || futuras).length, "eventos");
       } else if (acc.provider === "outlook") {
         const tok = await sfFetch("https://login.microsoftonline.com/common/oauth2/v2.0/token", {
           method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
           body: new URLSearchParams({ client_id: env.MSCAL_CLIENT_ID, client_secret: env.MSCAL_CLIENT_SECRET, refresh_token: refresh, grant_type: "refresh_token" }),
         }).then((r) => r.json()).catch(() => null);
-        if (!tok || !tok.access_token) return;
+        if (!tok || !tok.access_token) { console.log("resyncCal", clientId, "outlook: token fallido", (tok && tok.error_description) || "?"); return; }
         const H = { authorization: "Bearer " + tok.access_token, "content-type": "application/json" };
         const nowIso = new Date().toISOString();
         const list = await sfFetch(`https://graph.microsoft.com/v1.0/me/calendar/events?$filter=categories/any(a:a eq 'ContentFlow') and start/dateTime ge '${nowIso}'&$top=100`, { headers: H }).then((r) => r.json()).catch(() => null);
@@ -258,8 +259,9 @@ async function resyncCal(db, env, ctx, clientId) {
             body: JSON.stringify({ subject: "🎬 Grabar: " + p.title, body: { contentType: "Text", content: [p.why, bullets].filter(Boolean).join("\n\n") }, start: { dateTime: p.day + "T09:00:00.000", timeZone: "Europe/Madrid" }, end: { dateTime: p.day + "T09:20:00.000", timeZone: "Europe/Madrid" }, categories: ["ContentFlow"] }),
           }).catch(() => {});
         }
+        console.log("resyncCal", clientId, "outlook OK:", (futuras.results || futuras).length, "eventos");
       }
-    } catch (_) {}
+    } catch (e) { console.log("resyncCal", clientId, "error", (e && e.message) || e); }
   })());
 }
 
@@ -823,7 +825,7 @@ async function handle(req, env, ctx) {
       if (!tk || !tk.refresh_token) return new Response(htmlAviso("No se pudo completar el permiso: " + escHtml(tk?.error || "error de Google") + ". Vuelve a intentarlo."), { headers: { "content-type": "text/html; charset=utf-8" }, status: 400 });
       const email = tk.id_token ? JSON.parse(atob(tk.id_token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).email || "" : "";
       await upsertCal(db, env, clientId, "google", email || "Google Calendar", tk.refresh_token);
-      resyncCal(db, env, { waitUntil: (p) => p.catch(() => {}) }, clientId);
+      resyncCal(db, env, ctx, clientId);
       return new Response(htmlAviso("✓ Google Calendar sincronizado con tu plan. Cada pieza aparecerá en tu calendario — cierra esta pestaña.", true), { headers: { "content-type": "text/html; charset=utf-8" } });
     }
     if (method === "GET" && pathname === "/api/mscal/connect") {
@@ -855,7 +857,7 @@ async function handle(req, env, ctx) {
         email = me2.mail || me2.userPrincipalName || "";
       } catch (_) {}
       await upsertCal(db, env, clientId, "outlook", email || "Outlook Calendar", tk.refresh_token);
-      resyncCal(db, env, { waitUntil: (p) => p.catch(() => {}) }, clientId);
+      resyncCal(db, env, ctx, clientId);
       return new Response(htmlAviso("✓ Outlook sincronizado con tu plan. Cada pieza aparecerá en tu calendario — cierra esta pestaña.", true), { headers: { "content-type": "text/html; charset=utf-8" } });
     }
 
@@ -982,11 +984,66 @@ async function handle(req, env, ctx) {
       return j({ reports: results || [], votos: votos || [], leads: leads || [] });
     }
     const mLead = pathname.match(/^\/api\/admin\/lead\/(\d+)$/);
+    if (mLead && method === "GET") {
+      const l = await db.prepare("SELECT * FROM leads WHERE id = ?").bind(Number(mLead[1])).first();
+      if (!l) return err("Solicitud no encontrada", 404);
+      return j({ lead: l });
+    }
     if (mLead && method === "PATCH") {
       const b = await req.json().catch(() => ({}));
-      if (b.status !== "atendida") return err("status debe ser 'atendida'");
-      await db.prepare("UPDATE leads SET status = 'atendida' WHERE id = ?").bind(Number(mLead[1])).run();
-      return j({ ok: true });
+      const ESTADOS = ["recibida", "atendida", "call_venta", "confirmado"];
+      if ("status" in b && !ESTADOS.includes(b.status)) return err("status no válido (recibida, atendida, call_venta, confirmado)");
+      if (!("status" in b) && !("notas" in b)) return err("Nada que actualizar");
+      if ("status" in b) await db.prepare("UPDATE leads SET status = ? WHERE id = ?").bind(b.status, Number(mLead[1])).run();
+      if ("notas" in b) await db.prepare("UPDATE leads SET notas = ? WHERE id = ?").bind(String(b.notas ?? "").slice(0, 100000), Number(mLead[1])).run();
+      const l = await db.prepare("SELECT * FROM leads WHERE id = ?").bind(Number(mLead[1])).first();
+      return j({ ok: true, lead: l });
+    }
+    // confirmado → cliente: crea el cliente, arranca el onboarding y marca el lead
+    const mConv = pathname.match(/^\/api\/admin\/lead\/(\d+)\/convert$/);
+    if (mConv && method === "POST") {
+      const lead = await db.prepare("SELECT * FROM leads WHERE id = ?").bind(Number(mConv[1])).first();
+      if (!lead) return err("Solicitud no encontrada", 404);
+      if (lead.status !== "confirmado") return err("La solicitud tiene que estar en «confirmado» para crear el cliente");
+      if (lead.client_id) return j({ ok: true, client_id: lead.client_id, code: null, existed: true });
+      const dup = await db.prepare("SELECT id FROM clients WHERE lower(email) = lower(?)").bind(lead.email).first();
+      if (dup) {
+        await db.prepare("UPDATE leads SET status = 'cliente', client_id = ? WHERE id = ?").bind(dup.id, lead.id).run();
+        return j({ ok: true, client_id: dup.id, code: null, existed: true });
+      }
+      const base = String(lead.nombre).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "cliente";
+      const digitos = [...crypto.getRandomValues(new Uint8Array(2))].map((x) => x % 10).join("");
+      const code = base.toUpperCase().slice(0, 8) + "-" + digitos;
+      const h = await sha256hex(code);
+      const contacto = lead.telefono ? "https://wa.me/" + String(lead.telefono).replace(/[^0-9]/g, "") : "";
+      let slug = base, clientId = null;
+      for (let i = 0; i < 5 && clientId === null; i++) {
+        try {
+          const r = await db.prepare("INSERT INTO clients (name, slug, email, code_hash, strategy, contacto) VALUES (?,?,?,?,?,?)")
+            .bind(lead.nombre, slug, lead.email, h, "", contacto).run();
+          clientId = r.meta?.last_row_id;
+        } catch (_) { slug = base + "-" + (i + 2); }
+      }
+      if (!clientId) return err("No se pudo crear el cliente (conflicto de slug)", 500);
+      await db.prepare("INSERT INTO onboarding (client_id, lead_id) VALUES (?,?)").bind(clientId, lead.id).run();
+      await db.prepare("UPDATE leads SET status = 'cliente', client_id = ? WHERE id = ?").bind(clientId, lead.id).run();
+      return j({ ok: true, client_id: clientId, code });
+    }
+    const mOnb = pathname.match(/^\/api\/admin\/onboarding\/(\d+)$/);
+    if (mOnb && method === "PATCH") {
+      const b = await req.json().catch(() => ({}));
+      const call = String(b.call_transcript ?? "").slice(0, 400000);
+      const ana = String(b.ana_brief ?? "").slice(0, 200000);
+      const inv = String(b.investigacion ?? "").slice(0, 200000);
+      const notas = String(b.notas ?? "").slice(0, 200000);
+      await db.prepare(
+        `INSERT INTO onboarding (client_id, call_transcript, ana_brief, investigacion, notas, updated_at)
+         VALUES (?,?,?,?,?, datetime('now'))
+         ON CONFLICT(client_id) DO UPDATE SET call_transcript = excluded.call_transcript,
+           ana_brief = excluded.ana_brief, investigacion = excluded.investigacion,
+           notas = excluded.notas, updated_at = datetime('now')`
+      ).bind(Number(mOnb[1]), call, ana, inv, notas).run();
+      return j({ ok: true, updated_at: new Date().toISOString().slice(0, 19).replace("T", " ") });
     }
 
     if (method === "POST" && pathname === "/api/admin/clients") {
@@ -1015,6 +1072,7 @@ async function handle(req, env, ctx) {
       const fbk = await db.prepare(
         `SELECT f.piece_id, f.vote FROM feedback f JOIN pieces p ON p.id = f.piece_id WHERE p.client_id = ?`
       ).bind(c.id).all();
+      const onb = await db.prepare("SELECT * FROM onboarding WHERE client_id = ?").bind(c.id).first();
       return j({
         client: c,
         pieces: pieces.map((p) => ({ ...pieceShape(p), metrics: metrics[p.id] || null })),
@@ -1022,6 +1080,7 @@ async function handle(req, env, ctx) {
         requests: reqs.results || reqs,
         avisos: avPend.results || avPend,
         feedback: fbk.results || fbk,
+        onboarding: onb || null,
       });
     }
     if (mC && method === "PATCH") {

@@ -206,8 +206,9 @@ async function latestMetrics(db, pieceIds) {
 }
 
 export default {
-  async fetch(req, env) {
-    const ctx = { waitUntil: (p) => p.catch(() => {}) };
+  async fetch(req, env, ctx) {
+    // ctx real del runtime: sin él, todo waitUntil muere al devolver la respuesta (resync calendario)
+    if (!ctx || typeof ctx.waitUntil !== "function") ctx = { waitUntil: (p) => p.catch(() => {}) };
     try { return await handle(req, env, ctx); }
     catch (e) { return err("Error interno: " + (e?.message || e), 500); }
   },
@@ -216,51 +217,58 @@ export default {
 const CT_POR_EXT = { ".mp4": "video/mp4", ".mov": "video/mp4", ".m4v": "video/mp4", ".webm": "video/webm" };
 
 // resync del calendario conectado: borra nuestros eventos futuros y recrea los del plan
+// syncCal hace el trabajo y devuelve {ok, detalle}; resyncCal solo lo lanza en waitUntil
+async function syncCal(db, env, clientId) {
+  const acc = await db.prepare("SELECT provider, refresh_enc, status FROM cal_accounts WHERE client_id = ? AND status = 'activa'").bind(clientId).first();
+  if (!acc || acc.status !== "activa") return { ok: false, detalle: "sin conexión de calendario activa" };
+  const refresh = await decryptToken(env, acc.refresh_enc);
+  const today = madridToday();
+  const futuras = await db.prepare("SELECT day, title, why, bullets FROM pieces WHERE client_id = ? AND day >= ? ORDER BY day LIMIT 30").bind(clientId, today).all();
+  if (acc.provider === "google") {
+    const tok = await sfFetch("https://oauth2.googleapis.com/token", {
+      method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ client_id: env.GCAL_CLIENT_ID, client_secret: env.GCAL_CLIENT_SECRET, refresh_token: refresh, grant_type: "refresh_token" }),
+    }).then((r) => r.json()).catch(() => null);
+    if (!tok || !tok.access_token) return { ok: false, detalle: "token google fallido: " + ((tok && tok.error) || "sin respuesta") };
+    const nowIso = new Date().toISOString();
+    const list = await sfFetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=${nowIso}&maxResults=100&privateExtendedProperty=cf=1&showDeleted=false`, { headers: { authorization: "Bearer " + tok.access_token } }).then((r) => r.json()).catch(() => null);
+    for (const ev of (list && list.items) || []) await sfFetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${ev.id}`, { method: "DELETE", headers: { authorization: "Bearer " + tok.access_token } }).catch(() => {});
+    for (const p of futuras.results || futuras) {
+      const bullets = JSON.parse(p.bullets || "[]").map((b) => "• " + b).join("\n");
+      await sfFetch("https://www.googleapis.com/calendar/v3/calendars/primary/events", {
+        method: "POST", headers: { authorization: "Bearer " + tok.access_token, "content-type": "application/json" },
+        body: JSON.stringify({ summary: "🎬 Grabar: " + p.title, description: [p.why, bullets].filter(Boolean).join("\n\n"), start: { dateTime: p.day + "T09:00:00", timeZone: "Europe/Madrid" }, end: { dateTime: p.day + "T09:20:00", timeZone: "Europe/Madrid" }, extendedProperties: { private: { cf: "1" } } }),
+      }).catch(() => {});
+    }
+    return { ok: true, detalle: (futuras.results || futuras).length + " eventos en Google Calendar" };
+  } else if (acc.provider === "outlook") {
+    const tok = await sfFetch("https://login.microsoftonline.com/common/oauth2/v2.0/token", {
+      method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ client_id: env.MSCAL_CLIENT_ID, client_secret: env.MSCAL_CLIENT_SECRET, refresh_token: refresh, grant_type: "refresh_token" }),
+    }).then((r) => r.json()).catch(() => null);
+    if (!tok || !tok.access_token) return { ok: false, detalle: "token outlook fallido: " + ((tok && tok.error_description) || "sin respuesta") };
+    const H = { authorization: "Bearer " + tok.access_token, "content-type": "application/json" };
+    const nowIso = new Date().toISOString();
+    const list = await sfFetch(`https://graph.microsoft.com/v1.0/me/calendar/events?$filter=categories/any(a:a eq 'ContentFlow') and start/dateTime ge '${nowIso}'&$top=100`, { headers: H }).then((r) => r.json()).catch(() => null);
+    for (const ev of (list && list.value) || []) await sfFetch(`https://graph.microsoft.com/v1.0/me/events/${ev.id}`, { method: "DELETE", headers: H }).catch(() => {});
+    for (const p of futuras.results || futuras) {
+      const bullets = JSON.parse(p.bullets || "[]").map((b) => "• " + b).join("\n");
+      await sfFetch("https://graph.microsoft.com/v1.0/me/events", {
+        method: "POST", headers: H,
+        body: JSON.stringify({ subject: "🎬 Grabar: " + p.title, body: { contentType: "Text", content: [p.why, bullets].filter(Boolean).join("\n\n") }, start: { dateTime: p.day + "T09:00:00.000", timeZone: "Europe/Madrid" }, end: { dateTime: p.day + "T09:20:00.000", timeZone: "Europe/Madrid" }, categories: ["ContentFlow"] }),
+      }).catch(() => {});
+    }
+    return { ok: true, detalle: (futuras.results || futuras).length + " eventos en Outlook" };
+  }
+  return { ok: false, detalle: "proveedor desconocido: " + acc.provider };
+}
+
 async function resyncCal(db, env, ctx, clientId) {
-  if (!ctx || !ctx.waitUntil) return;
+  if (!ctx || typeof ctx.waitUntil !== "function") return;
   ctx.waitUntil((async () => {
     try {
-      const acc = await db.prepare("SELECT provider, refresh_enc, status FROM cal_accounts WHERE client_id = ? AND status = 'activa'").bind(clientId).first();
-      if (!acc || acc.status !== "activa") return;
-      const refresh = await decryptToken(env, acc.refresh_enc);
-      const today = madridToday();
-      const futuras = await db.prepare("SELECT day, title, why, bullets FROM pieces WHERE client_id = ? AND day >= ? ORDER BY day LIMIT 30").bind(clientId, today).all();
-      if (acc.provider === "google") {
-        const tok = await sfFetch("https://oauth2.googleapis.com/token", {
-          method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
-          body: new URLSearchParams({ client_id: env.GCAL_CLIENT_ID, client_secret: env.GCAL_CLIENT_SECRET, refresh_token: refresh, grant_type: "refresh_token" }),
-        }).then((r) => r.json()).catch(() => null);
-        if (!tok || !tok.access_token) { console.log("resyncCal", clientId, "google: token fallido", (tok && tok.error) || "?"); return; }
-        const nowIso = new Date().toISOString();
-        const list = await sfFetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=${nowIso}&maxResults=100&privateExtendedProperty=cf=1&showDeleted=false`, { headers: { authorization: "Bearer " + tok.access_token } }).then((r) => r.json()).catch(() => null);
-        for (const ev of (list && list.items) || []) await sfFetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${ev.id}`, { method: "DELETE", headers: { authorization: "Bearer " + tok.access_token } }).catch(() => {});
-        for (const p of futuras.results || futuras) {
-          const bullets = JSON.parse(p.bullets || "[]").map((b) => "• " + b).join("\n");
-          await sfFetch("https://www.googleapis.com/calendar/v3/calendars/primary/events", {
-            method: "POST", headers: { authorization: "Bearer " + tok.access_token, "content-type": "application/json" },
-            body: JSON.stringify({ summary: "🎬 Grabar: " + p.title, description: [p.why, bullets].filter(Boolean).join("\n\n"), start: { dateTime: p.day + "T09:00:00", timeZone: "Europe/Madrid" }, end: { dateTime: p.day + "T09:20:00", timeZone: "Europe/Madrid" }, extendedProperties: { private: { cf: "1" } } }),
-          }).catch(() => {});
-        }
-        console.log("resyncCal", clientId, "google OK:", (futuras.results || futuras).length, "eventos");
-      } else if (acc.provider === "outlook") {
-        const tok = await sfFetch("https://login.microsoftonline.com/common/oauth2/v2.0/token", {
-          method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
-          body: new URLSearchParams({ client_id: env.MSCAL_CLIENT_ID, client_secret: env.MSCAL_CLIENT_SECRET, refresh_token: refresh, grant_type: "refresh_token" }),
-        }).then((r) => r.json()).catch(() => null);
-        if (!tok || !tok.access_token) { console.log("resyncCal", clientId, "outlook: token fallido", (tok && tok.error_description) || "?"); return; }
-        const H = { authorization: "Bearer " + tok.access_token, "content-type": "application/json" };
-        const nowIso = new Date().toISOString();
-        const list = await sfFetch(`https://graph.microsoft.com/v1.0/me/calendar/events?$filter=categories/any(a:a eq 'ContentFlow') and start/dateTime ge '${nowIso}'&$top=100`, { headers: H }).then((r) => r.json()).catch(() => null);
-        for (const ev of (list && list.value) || []) await sfFetch(`https://graph.microsoft.com/v1.0/me/events/${ev.id}`, { method: "DELETE", headers: H }).catch(() => {});
-        for (const p of futuras.results || futuras) {
-          const bullets = JSON.parse(p.bullets || "[]").map((b) => "• " + b).join("\n");
-          await sfFetch("https://graph.microsoft.com/v1.0/me/events", {
-            method: "POST", headers: H,
-            body: JSON.stringify({ subject: "🎬 Grabar: " + p.title, body: { contentType: "Text", content: [p.why, bullets].filter(Boolean).join("\n\n") }, start: { dateTime: p.day + "T09:00:00.000", timeZone: "Europe/Madrid" }, end: { dateTime: p.day + "T09:20:00.000", timeZone: "Europe/Madrid" }, categories: ["ContentFlow"] }),
-          }).catch(() => {});
-        }
-        console.log("resyncCal", clientId, "outlook OK:", (futuras.results || futuras).length, "eventos");
-      }
+      const r = await syncCal(db, env, clientId);
+      console.log("resyncCal", clientId, r.ok ? "OK:" : "FALLO:", r.detalle);
     } catch (e) { console.log("resyncCal", clientId, "error", (e && e.message) || e); }
   })());
 }
@@ -1092,6 +1100,13 @@ async function handle(req, env, ctx) {
       vals.push(Number(mC[1]));
       await db.prepare(`UPDATE clients SET ${sets.join(", ")} WHERE id = ?`).bind(...vals).run();
       return j({ ok: true });
+    }
+
+    if (method === "POST" && pathname === "/api/admin/cal-resync") {
+      const b = await req.json().catch(() => ({}));
+      const cid = Number(b.client_id);
+      if (!cid) return err("client_id obligatorio");
+      return j(await syncCal(db, env, cid));
     }
 
     if (method === "POST" && pathname === "/api/admin/pieces") {

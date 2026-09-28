@@ -188,12 +188,13 @@ const APP_CSS = `
   .btnp:disabled{opacity:.4;cursor:default;}
   .pmax{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12px;color:var(--gris);line-height:1.5;}
   /* teleprompter */
-  .tpbox{border:1.5px solid var(--tinta);border-radius:12px;background:var(--elevado);color:var(--crema);height:340px;overflow:hidden;position:relative;margin-top:14px;}
-  .tpscroll{position:absolute;inset:0;overflow:hidden;}
-  .tpinner{position:absolute;left:0;right:0;top:0;padding:60px 30px;}
-  .tpline{font-size:26px;line-height:1.45;margin-bottom:22px;font-family:'Source Serif 4',Georgia,serif;}
-  .tpnote{font-size:14px;color:var(--gris-suave);border-left:2px solid var(--gris-suave);padding-left:12px;margin:-10px 0 22px;line-height:1.5;}
-  .tpnote textarea{width:100%;background:rgba(250,248,243,.06);color:var(--crema);border:1px solid rgba(250,248,243,.2);border-radius:6px;padding:8px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12.5px;resize:vertical;}
+  .tpbox{border:1.5px solid var(--tinta);border-radius:12px;background:var(--tpbg,#1C1B24);color:var(--tpfg,#FAF8F3);height:340px;position:relative;margin-top:14px;}
+  .tpscroll{position:absolute;inset:0;overflow-y:auto;scrollbar-width:none;}
+  .tpscroll::-webkit-scrollbar{display:none;}
+  .tpinner{padding:40px 30px;}
+  .tpline{font-size:var(--tpfs,26px);line-height:1.45;margin-bottom:22px;font-family:'Source Serif 4',Georgia,serif;}
+  .tpnote{font-size:14px;opacity:.75;border-left:2px solid var(--tpfg,#FAF8F3);padding-left:12px;margin:-10px 0 22px;line-height:1.5;}
+  .tpnote textarea{width:100%;background:transparent;color:inherit;border:1px solid rgba(128,128,128,.4);border-radius:6px;padding:8px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12.5px;resize:vertical;}
   .tpctrl{display:flex;align-items:center;gap:14px;padding:12px 4px 0;flex-wrap:wrap;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;color:var(--gris);}
   .tpctrl input[type=range]{flex:1;min-width:120px;}
   .srcswitch{display:flex;gap:0;border:1.5px solid var(--tinta);border-radius:8px;overflow:hidden;width:max-content;margin-top:14px;}
@@ -205,8 +206,14 @@ const APP_CSS = `
   .recov.on{display:flex;}
   .recov .cam{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;}
   .recov .cam.espejo{transform:scaleX(-1);}
-  .recov .tplayer{position:absolute;left:50%;transform:translateX(-50%);top:7vh;width:min(760px,86vw);height:72vh;overflow:hidden;background:rgba(20,19,26,.72);border:1.5px solid rgba(250,248,243,.25);border-radius:16px;}
-  .recov .tplayer .tpinner{padding:55% 36px 40px;}
+  #recov #scrvideo{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;}
+  #recov .pip{position:absolute;right:24px;bottom:96px;width:22vw;max-width:340px;aspect-ratio:16/10;object-fit:cover;border-radius:14px;border:2px solid rgba(250,248,243,.45);z-index:3;background:#000;}
+  .recov .tplayer{position:absolute;left:50%;transform:translateX(-50%);top:7vh;width:min(760px,86vw);height:72vh;background:var(--tpbg,#1C1B24);color:var(--tpfg,#FAF8F3);border:1.5px solid rgba(250,248,243,.25);border-radius:16px;}
+  .recov .tplayer .tpscroll{position:absolute;inset:0;overflow-y:auto;scrollbar-width:none;}
+  .recov .tplayer .tpscroll::-webkit-scrollbar{display:none;}
+  .recov .tplayer .tpinner{padding:60px 36px 40px;}
+  .recov .tplayer .tpline{font-size:var(--tpfs,26px);}
+  .recov .recbar button.bigrec{background:var(--rojo);border-color:var(--rojo);font-size:12.5px;padding:14px 26px;}
   .recov .recbar{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:16px;padding:16px 22px;background:rgba(20,19,26,.85);color:var(--crema);font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;}
   .recov .rectime{font-size:15px;font-weight:600;letter-spacing:.06em;}
   .recov .recdot{width:12px;height:12px;border-radius:50%;background:var(--rojo);animation:blink 1s infinite;}
@@ -332,7 +339,9 @@ export function appPage() {
     <div class="sm" style="margin-top:16px;">suelta fuera o pulsa Esc para cancelar</div>
   </div></div>
   <div class="recov" id="recov">
+    <video id="scrvideo" autoplay playsinline muted style="display:none;"></video>
     <video class="cam" id="recvideo" autoplay playsinline muted></video>
+    <video class="pip" id="recpip" autoplay playsinline muted style="display:none;"></video>
     <div class="tplayer"><div class="tpscroll"><div class="tpinner" id="rectp"></div></div></div>
     <div class="cuenta" id="cuenta" style="display:none;"></div>
     <div class="recbar">
@@ -343,7 +352,8 @@ export function appPage() {
       <button id="rcfaster">+</button>
       <span id="rcspeed">40 px/s</span>
       <span class="sp"></span>
-      <button class="stop" id="rcstop">■ Terminar</button>
+      <button class="bigrec" id="rcrec">● GRABAR</button>
+      <button class="stop" id="rcstop" style="display:none;">■ PARAR</button>
       <button id="rcexit">Salir</button>
     </div>
   </div>
@@ -793,8 +803,9 @@ export function appPage() {
 
     // ---------- ESTUDIO ----------
     const ST = { pieceId:null, source:'bullets', notes:[], scriptOverride:'', editingScript:false,
-                 camStream:null, camId:'', micId:'', mirror:true, speed:40, playing:false, y:0,
-                 raf:null, recorder:null, chunks:[], blob:null, t0:0, timer:null, saveT:null };
+                 camStream:null, camId:'', micId:'', mirror:true, speed:40, fontSize:26, dark:true,
+                 sessionOpen:false, recording:false, mode:'camara',
+                 screenStream:null, raf:null, recorder:null, chunks:[], blob:null, t0:0, timer:null, saveT:null };
 
     function stPiece() { return (S.plan.pieces || []).find((p) => p.id === Number(ST.pieceId)) || null; }
     function stScript() { return ST.scriptOverride || (stPiece() ? stPiece().script : '') || ''; }
@@ -821,43 +832,62 @@ export function appPage() {
       }
       return stScript().split(/\\n+/).filter(Boolean).map((l) => '<div class="tpline">' + esc(l) + '</div>').join('');
     }
+    function stApplyTpVars(el) {
+      el.style.setProperty('--tpfs', ST.fontSize + 'px');
+      el.style.setProperty('--tpbg', ST.dark ? 'var(--elevado)' : '#FFFFFF');
+      el.style.setProperty('--tpfg', ST.dark ? 'var(--crema)' : 'var(--tinta)');
+    }
     function stRenderTp() {
+      const box = $('#tpbox');
+      if (!box) return;
+      stApplyTpVars(box);
+      const sc = $('#tpscroll');
       const inner = $('#tpinner');
-      if (inner) { inner.innerHTML = stTpInner(false); inner.style.transform = 'translateY(0)'; }
+      if (inner) inner.innerHTML = stTpInner(false);
+      if (sc) sc.scrollTop = 0;
     }
     function stRenderPiece() {
       const p = stPiece();
       $('#tpcontent').innerHTML = p
         ? '<div class="lblmid" style="margin:14px 0 0;">Teleprompter</div>' +
-          '<div class="tpbox"><div class="tpscroll"><div class="tpinner" id="tpinner">' + stTpInner(false) + '</div></div></div>' +
-          '<div class="tpctrl"><button class="btnp sec" id="tpplay" style="padding:9px 14px;">▶ Previsualizar</button>' +
-          '<span>Velocidad</span><input type="range" id="stspeed" min="10" max="160" step="5" value="' + ST.speed + '"><span id="stspeedv">' + ST.speed + ' px/s</span></div>'
+          '<div class="tpbox" id="tpbox"><div class="tpscroll" id="tpscroll"><div class="tpinner" id="tpinner">' + stTpInner(false) + '</div></div></div>' +
+          '<div class="tpctrl">' +
+          '<button class="btnp sec" id="tpplay" style="padding:9px 14px;">▶ Previsualizar</button>' +
+          '<span>Velocidad</span><input type="range" id="stspeed" min="10" max="160" step="5" value="' + ST.speed + '"><span id="stspeedv">' + ST.speed + ' px/s</span></div>' +
+          '<div class="tpctrl"><span>Tamaño</span><input type="range" id="stfont" min="18" max="44" step="2" value="' + ST.fontSize + '"><span id="stfontv">' + ST.fontSize + ' px</span>' +
+          '<button class="btnp sec" id="stcolors" style="padding:8px 12px;font-size:9.5px;">Fondo ' + (ST.dark ? 'claro' : 'oscuro') + '</button>' +
+          '<span class="pmax">Rueda del ratón para desplazar</span></div>'
         : '<p class="pmax" style="margin-top:14px;">Elige una pieza arriba: aquí verás sus bullets y tu guión para leer mientras grabas.</p>';
       if (p) {
+        stRenderTp();
         document.querySelectorAll('[data-note]').forEach((t) => t.addEventListener('input', () => {
           const i = Number(t.dataset.note);
           const n = ST.notes.find((x) => x.i === i);
           if (n) n.t = t.value; else ST.notes.push({ i, t: t.value });
           stQueueSave();
         }));
-        let y = 0, playing = false, last = 0;
+        cancelAnimationFrame(ST.raf);
+        let playing = false, last = 0;
         const loop = (ts) => {
+          const sc = $('#tpscroll');
+          if (!sc || !document.contains(sc)) return; // la vista se re-renderizó: parar
           if (playing) {
             const dt = (ts - last) / 1000; last = ts;
-            y += ST.speed * dt;
-            const max = $('#tpinner').scrollHeight;
-            if (y > max) { playing = false; $('#tpplay').textContent = '▶ Previsualizar'; }
-            $('#tpinner').style.transform = 'translateY(' + (-y) + 'px)';
+            sc.scrollTop += ST.speed * dt;
+            if (sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2) { playing = false; $('#tpplay').textContent = '▶ Previsualizar'; }
           } else last = ts;
           ST.raf = requestAnimationFrame(loop);
         };
         ST.raf = requestAnimationFrame(loop);
         $('#tpplay').onclick = () => {
+          const sc = $('#tpscroll');
           playing = !playing;
-          if (playing) { y = 0; last = performance.now(); $('#tpplay').textContent = '⏸ Pausa'; }
+          if (playing) { sc.scrollTop = 0; last = performance.now(); $('#tpplay').textContent = '⏸ Pausa'; }
           else $('#tpplay').textContent = '▶ Previsualizar';
         };
         $('#stspeed').oninput = (e) => { ST.speed = Number(e.target.value); $('#stspeedv').textContent = ST.speed + ' px/s'; };
+        $('#stfont').oninput = (e) => { ST.fontSize = Number(e.target.value); $('#stfontv').textContent = ST.fontSize + ' px'; stRenderTp(); };
+        $('#stcolors').onclick = () => { ST.dark = !ST.dark; stRenderPiece(); };
       }
     }
     function stRenderScript() {
@@ -931,18 +961,26 @@ export function appPage() {
       if (ST.camStream) { ST.camStream.getTracks().forEach((t) => t.stop()); ST.camStream = null; }
       const v = $('#stcam'); if (v) v.srcObject = null;
     }
+    // ---- sesión de grabación (abrir ≠ grabar) ----
     function stRecTpFill() {
       $('#rectp').innerHTML = stTpInner(true);
-      $('#rectp').style.transform = 'translateY(0)';
+      const sc = $('#recov .tpscroll');
+      if (sc) sc.scrollTop = 0;
     }
     function stRecScrollStart() {
-      ST.playing = true; ST.y = 0; let last = performance.now();
+      ST.playing = true;
+      const sc = $('#recov .tpscroll'); if (sc) sc.scrollTop = 0;
+      let last = performance.now();
       cancelAnimationFrame(ST.raf);
       const loop = (ts) => {
+        if (!ST.sessionOpen) return;
         if (ST.playing) {
           const dt = (ts - last) / 1000; last = ts;
-          ST.y += ST.speed * dt;
-          $('#rectp').style.transform = 'translateY(' + (-ST.y) + 'px)';
+          const sc = $('#recov .tpscroll');
+          if (sc) {
+            sc.scrollTop += ST.speed * dt;
+            if (sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2) { ST.playing = false; $('#rcplay').textContent = '▶ Scroll'; }
+          }
         } else last = ts;
         ST.raf = requestAnimationFrame(loop);
       };
@@ -950,46 +988,111 @@ export function appPage() {
     }
     function stRecScrollStop() { ST.playing = false; cancelAnimationFrame(ST.raf); }
     function stFmtT(s) { return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); }
-    async function stRecord(stream) {
-      if (!ST.pieceId) { toast('Elige primero la pieza'); return; }
+    function stOpenSession(stream, mode) {
+      ST.mode = mode; ST.sessionOpen = true; ST.recording = false;
       $('#recov').classList.add('on');
-      $('#recvideo').srcObject = stream;
-      $('#recvideo').className = 'cam' + (ST.mirror && stream === ST.camStream ? ' espejo' : '');
+      stApplyTpVars($('#recov'));
+      if (mode === 'camara') {
+        $('#recvideo').srcObject = stream;
+        $('#recvideo').className = 'cam' + (ST.mirror ? ' espejo' : '');
+        $('#recvideo').style.display = '';
+        $('#scrvideo').style.display = 'none';
+        $('#recpip').style.display = 'none';
+      } else {
+        $('#scrvideo').srcObject = stream;
+        $('#scrvideo').style.display = '';
+        $('#recpip').srcObject = ST.camStream;
+        $('#recpip').style.display = ST.camStream ? '' : 'none';
+        $('#recvideo').style.display = 'none';
+      }
       stRecTpFill();
+      $('#rcrec').style.display = '';
+      $('#rcstop').style.display = 'none';
+      $('#recdot').style.display = 'none';
+      $('#rectime').textContent = '00:00';
+      $('#rcplay').textContent = '▶ Scroll';
+    }
+    function stPickMime() {
+      return ['video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
+    }
+    async function stStartRec() {
+      if (ST.recording) return;
+      const cu = $('#cuenta');
+      cu.style.display = 'flex';
+      for (const n of ['3', '2', '1']) { cu.textContent = n; await new Promise((r) => setTimeout(r, 800)); }
+      cu.style.display = 'none';
+      if (!ST.sessionOpen) return;
+      let input;
+      if (ST.mode === 'pantalla') {
+        // composite: pantalla + cámara PiP en canvas — el mini controlador (DOM) no entra en la grabación
+        const scr = $('#scrvideo');
+        const W = scr.videoWidth || 1280, H = scr.videoHeight || 720;
+        const cv = document.createElement('canvas');
+        cv.width = W; cv.height = H;
+        const ctx = cv.getContext('2d');
+        const pw = Math.round(W * 0.24), ph = Math.round(pw * (($('#recpip').videoHeight || 9) / ($('#recpip').videoWidth || 16)));
+        const draw = () => {
+          ctx.drawImage(scr, 0, 0, W, H);
+          if ($('#recpip').style.display !== 'none' && $('#recpip').videoWidth) {
+            const x = W - pw - Math.round(W * 0.02), y = H - ph - Math.round(H * 0.03), r = 18;
+            ctx.save();
+            ctx.beginPath();
+            ctx.moveTo(x + r, y);
+            ctx.arcTo(x + pw, y, x + pw, y + ph, r); ctx.arcTo(x + pw, y + ph, x, y + ph, r);
+            ctx.arcTo(x, y + ph, x, y, r); ctx.arcTo(x, y, x + pw, y, r);
+            ctx.closePath(); ctx.clip();
+            ctx.drawImage($('#recpip'), x, y, pw, ph);
+            ctx.restore();
+            ctx.strokeStyle = 'rgba(250,248,243,.5)'; ctx.lineWidth = 3;
+            ctx.strokeRect(x, y, pw, ph);
+          }
+        };
+        draw();
+        ST.rafDraw = setInterval(draw, 1000 / 30);
+        const vtrack = cv.captureStream(30).getVideoTracks()[0];
+        const atracks = ST.camStream ? ST.camStream.getAudioTracks() : [];
+        input = new MediaStream([...(vtrack ? [vtrack] : []), ...atracks]);
+      } else {
+        input = ST.camStream;
+      }
       ST.chunks = [];
-      let mime = ['video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
-      ST.recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+      const mime = stPickMime();
+      ST.recorder = new MediaRecorder(input, mime ? { mimeType: mime } : undefined);
       ST.recorder.ondataavailable = (e) => { if (e.data.size) ST.chunks.push(e.data); };
       ST.recorder.onstop = () => {
         ST.blob = new Blob(ST.chunks, { type: ST.recorder.mimeType || 'video/webm' });
         clearInterval(ST.timer);
+        if (ST.rafDraw) { clearInterval(ST.rafDraw); ST.rafDraw = null; }
         $('#recov').classList.remove('on');
+        ST.sessionOpen = false; ST.recording = false;
         stRecScrollStop();
         $('#resvideo').src = URL.createObjectURL(ST.blob);
         $('#resultov').classList.add('on');
       };
       ST.recorder.start(1000);
+      ST.recording = true;
       ST.t0 = Math.floor(Date.now() / 1000);
+      $('#rcrec').style.display = 'none';
+      $('#rcstop').style.display = '';
       $('#recdot').style.display = '';
       ST.timer = setInterval(() => { $('#rectime').textContent = stFmtT(Math.floor(Date.now() / 1000) - ST.t0); }, 500);
-      // cuenta atrás y arranque del scroll
-      const cu = $('#cuenta');
-      cu.style.display = 'flex';
-      for (const n of ['3', '2', '1']) {
-        cu.textContent = n;
-        await new Promise((r) => setTimeout(r, 800));
-      }
-      cu.style.display = 'none';
-      if ($('#recov').classList.contains('on')) stRecScrollStart();
+      stRecScrollStart();
     }
+    function stStopRec() { if (ST.recorder && ST.recorder.state !== 'inactive') ST.recorder.stop(); }
     function stRecCleanup() {
       stRecScrollStop();
       clearInterval(ST.timer);
+      if (ST.rafDraw) { clearInterval(ST.rafDraw); ST.rafDraw = null; }
       if (ST.recorder && ST.recorder.state !== 'inactive') { ST.recorder.onstop = null; ST.recorder.stop(); }
+      if (ST.screenStream) { ST.screenStream.getTracks().forEach((t) => t.stop()); ST.screenStream = null; }
+      ST.sessionOpen = false; ST.recording = false; ST.blob = null;
       $('#recov').classList.remove('on');
+      $('#resultov').classList.remove('on');
       $('#recdot').style.display = 'none';
       $('#rectime').textContent = '00:00';
       $('#cuenta').style.display = 'none';
+      $('#rcrec').style.display = '';
+      $('#rcstop').style.display = 'none';
     }
     function renderStudio() {
       if (!S.plan.today) { $('#view').innerHTML = '<div class="vacio">Cargando…</div>'; return; }
@@ -1018,8 +1121,9 @@ export function appPage() {
         '<div><div class="k">Micrófono</div><select id="stmicid"></select></div></div>' +
         '<label class="tgl"><input type="checkbox" id="stmirror" ' + (ST.mirror ? 'checked' : '') + '> Espejo (como te ves en el móvil)</label>' +
         '<div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap;">' +
-        '<button class="btnp" id="stopen">● Grabar con teleprompter</button>' +
-        '<button class="btnp sec" id="stscreen">Grabar pantalla</button></div></div>' +
+        '<button class="btnp" id="stopen">Abrir estudio de grabación</button>' +
+        '<button class="btnp sec" id="stscreen">Grabar pantalla</button></div>' +
+        '<p class="pmax" style="margin-top:10px;">Al abrir el estudio no se graba nada: posiciona el texto y pulsa GRABAR cuando estés listo.</p></div>' +
         '<div class="scard" style="margin-top:16px;"><div class="k">Guión palabra por palabra</div><div id="sguion"></div></div>' +
         '</div></div>';
       $('#view').innerHTML = html;
@@ -1036,27 +1140,25 @@ export function appPage() {
       $('#stmirror').onchange = (e) => { ST.mirror = e.target.checked; $('#stcam').classList.toggle('espejo', ST.mirror); };
       $('#stopen').onclick = async () => {
         if (!ST.camStream) { toast('Abre la cámara primero'); return; }
-        stRecord(ST.camStream);
+        stOpenSession(ST.camStream, 'camara');
       };
       $('#stscreen').onclick = async () => {
         try {
           const scr = await navigator.mediaDevices.getDisplayMedia({ video: true });
-          let stream = scr;
-          try {
-            const mic = await navigator.mediaDevices.getUserMedia({ audio: ST.micId ? { deviceId: { exact: ST.micId } } : true });
-            stream = new MediaStream([...scr.getVideoTracks(), ...mic.getAudioTracks()]);
-          } catch (_) {}
-          stRecord(stream);
+          ST.screenStream = scr;
+          stOpenSession(scr, 'pantalla');
+          scr.getVideoTracks()[0].addEventListener('ended', () => { if (ST.sessionOpen && !ST.recording) stRecCleanup(); });
         } catch (e) { toast('No se compartió la pantalla'); }
       };
       // controles del overlay
+      $('#rcrec').onclick = () => stStartRec();
       $('#rcplay').onclick = () => {
         if (ST.playing) { stRecScrollStop(); $('#rcplay').textContent = '▶ Scroll'; }
         else { stRecScrollStart(); $('#rcplay').textContent = '⏸ Pausa'; }
       };
       $('#rcslower').onclick = () => { ST.speed = Math.max(10, ST.speed - 10); $('#rcspeed').textContent = ST.speed + ' px/s'; };
       $('#rcfaster').onclick = () => { ST.speed = Math.min(200, ST.speed + 10); $('#rcspeed').textContent = ST.speed + ' px/s'; };
-      $('#rcstop').onclick = () => { if (ST.recorder && ST.recorder.state !== 'inactive') ST.recorder.stop(); };
+      $('#rcstop').onclick = () => stStopRec();
       $('#rcexit').onclick = () => stRecCleanup();
       $('#resdesc').onclick = () => { ST.blob = null; $('#resultov').classList.remove('on'); };
       $('#resguardar').onclick = async () => {
@@ -1077,6 +1179,7 @@ export function appPage() {
       stStopCam();
       cancelAnimationFrame(ST.raf);
     }
+
 
     // ---------- shell ----------
     function render() {

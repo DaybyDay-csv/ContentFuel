@@ -116,11 +116,12 @@ export function adminPage() {
     const STAGE = ${JSON.stringify(STAGE_LABELS)};
     const STATUS = ${JSON.stringify(STATUS_LABELS)};
     const TIERS = { plan: 'PLAN', produccion: 'PRODUCCIÓN', full: 'FULL' };
+    const LEAD_EST = { recibida: 'RECIBIDA', atendida: 'ATENDIDA', call_venta: 'CALL DE VENTA', confirmado: 'CONFIRMADO', cliente: 'CLIENTE ✓' };
     const FORMATOS = { reel: 'REEL', story: 'STORY', short: 'SHORT', tiktok: 'TIKTOK', linkedin: 'LINKEDIN', carrusel: 'CARRUSEL' };
     const FICHA = ${JSON.stringify(FICHA)};
     const fmtK = (n) => n >= 1000 ? (n/1000).toFixed(1).replace('.', ',') + 'k' : String(n ?? 0);
     const mb = (b) => b ? (b / 1048576).toFixed(1) + ' MB' : '—';
-    const S = { view: 'panel', cid: null, D: null, clients: [], drops: [], dirty: {}, newRows: [], nid: 0 };
+    const S = { view: 'panel', cid: null, D: null, clients: [], drops: [], dirty: {}, newRows: [], nid: 0, lid: null, lead: null, verConvertidas: false };
 
     async function api(path, opts) {
       if (typeof path !== 'string' || path.charAt(0) !== '/' || path.indexOf('//') !== -1) throw new Error('Ruta no permitida');
@@ -143,7 +144,20 @@ export function adminPage() {
       $('#view').innerHTML =
         '<h1>Operación diaria</h1><div class="sub">clientes · fichas · planes · estados · métricas · drops</div>' +
         '<section><h2>Buzón de feedback</h2><div id="tbuzon"></div></section>' +
-        '<section><h2>Solicitudes de llamada (landing)</h2><div id="tleads"></div></section>' +
+        '<section><h2>Solicitudes de llamada (formulario + manual)</h2>' +
+          '<div style="margin-bottom:14px;"><button class="btn sec mini" id="l_new">+ Nueva solicitud (manual)</button>' +
+          '<span class="hint" style="margin-left:12px;">Para cuando Ana te pase un contacto directamente.</span></div>' +
+          '<div id="l_form" style="display:none;margin:6px 0 18px;padding:16px;border:1px dashed var(--linea);border-radius:10px;">' +
+            '<div class="row c4 mb">' +
+              '<div><label>Nombre</label><input id="ln_nombre" placeholder="Nombre y apellido"></div>' +
+              '<div><label>Email</label><input id="ln_email" type="email" placeholder="email@..."></div>' +
+              '<div><label>Teléfono / WhatsApp</label><input id="ln_tel" placeholder="+34 ..."></div>' +
+              '<div><label>Instagram</label><input id="ln_ig" placeholder="@cuenta"></div></div>' +
+            '<div class="mb"><label>Marca / nicho</label><input id="ln_marca" placeholder="Qué marca y en qué nicho"></div>' +
+            '<div class="mb"><label>Mensaje / contexto (lo que contó Ana)</label><textarea id="ln_msg" style="min-height:70px;"></textarea></div>' +
+            '<button class="btn" id="ln_create">Crear solicitud</button>' +
+            '<div class="fb" id="ln_fb"></div></div>' +
+          '<div id="tleads"></div></section>' +
         '<section><h2>1 · Clientes y fichas</h2><div id="tclientes" class="mb"></div>' +
           '<div class="row c4">' +
             '<div><label>Nombre</label><input id="c_name" placeholder="Laura Martín"></div>' +
@@ -192,19 +206,38 @@ export function adminPage() {
       document.querySelectorAll('[data-visto]').forEach((b) => b.onclick = async () => {
         try { await api('/api/admin/requests/' + b.dataset.visto, {method:'PATCH', headers:{'content-type':'application/json'}, body: JSON.stringify({status: 'hecho'})}); cargarPanel(); } catch (e) {}
       });
-      const leads = (S.inbox && S.inbox.leads) || [];
-      $('#tleads').innerHTML = leads.length
-        ? '<table><tr><th>Fecha</th><th>Nombre</th><th>Contacto</th><th>Marca / nicho</th><th>Mensaje</th><th></th></tr>' + leads.map((l) =>
+      const todas = (S.inbox && S.inbox.leads) || [];
+      const abiertas = todas.filter((l) => l.status !== 'cliente'); // las convertidas viven en «1 · Clientes y fichas»
+      const nConv = todas.length - abiertas.length;
+      const leads = S.verConvertidas ? todas : abiertas;
+      const chipLead = { recibida: 'var(--gris)', atendida: 'var(--tinta)', call_venta: '#B07D2B', confirmado: '#2E6B4F', cliente: '#2E6B4F' };
+      $('#tleads').innerHTML =
+        (nConv ? '<p style="font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:12px;color:var(--gris);margin-bottom:12px;"><button class="linkbtn" id="verconv">' + (S.verConvertidas ? 'Ocultar convertidas' : 'Ver también convertidas (' + nConv + ')') + '</button> — los confirmados se gestionan en «1 · Clientes y fichas».</p>' : '') +
+        (leads.length
+        ? '<table><tr><th>Fecha</th><th>Nombre</th><th>Estado</th><th>Contacto</th><th>Marca / nicho</th><th>Mensaje</th><th></th></tr>' + leads.map((l) =>
             '<tr><td class="rend">' + esc(String(l.created_at).slice(5, 10)) + '</td>' +
-            '<td><b>' + esc(l.nombre) + '</b>' + (l.status === 'atendida' ? ' <span style="color:#2E6B4F;">✓</span>' : '') + '</td>' +
+            '<td><button class="linkbtn" data-lid="' + l.id + '"><b>' + esc(l.nombre) + '</b></button></td>' +
+            '<td><span class="tipochip" style="border-color:' + (chipLead[l.status] || 'var(--gris)') + ';color:' + (chipLead[l.status] || 'var(--gris)') + ';">' + esc((LEAD_EST[l.status] || l.status).toUpperCase()) + '</span></td>' +
             '<td>' + esc(l.email) + (l.telefono ? '<br><span class="rend">' + esc(l.telefono) + '</span>' : '') + '</td>' +
             '<td>' + esc(l.marca) + (l.instagram ? '<br><span class="rend">' + esc(l.instagram) + '</span>' : '') + '</td>' +
             '<td>' + esc((l.mensaje || '—').slice(0, 80)) + '</td>' +
-            '<td>' + (l.status !== 'atendida' ? '<button class="btn sec mini" data-lead="' + l.id + '">Atendida ✓</button>' : '') + '</td></tr>').join('') + '</table>'
-        : '<p style="color:var(--gris);">Sin solicitudes de llamada aún. Cada una llega también a contact@daybydayconsulting.com (si el envío por email está activado).</p>';
-      document.querySelectorAll('[data-lead]').forEach((b) => b.onclick = async () => {
-        try { await api('/api/admin/lead/' + b.dataset.lead, {method:'PATCH', headers:{'content-type':'application/json'}, body: JSON.stringify({status: 'atendida'})}); cargarPanel(); } catch (e) {}
-      });
+            '<td>' + (l.status === 'confirmado' ? '<button class="btn mini" data-conv="' + l.id + '">Crear cliente →</button>' : (l.status === 'cliente' ? '<button class="btn sec mini" data-conv="' + l.id + '">Abrir ficha →</button>' : '')) + '</td></tr>').join('') + '</table>'
+        : '<p style="color:var(--gris);">Sin solicitudes de llamada aún. Cada una llega también a contact@daybydayconsulting.com (si el envío por email está activado).</p>');
+      document.querySelectorAll('[data-lid]').forEach((b) => b.onclick = () => abrirLead(Number(b.dataset.lid)));
+      document.querySelectorAll('[data-conv]').forEach((b) => b.onclick = () => convertirLead(Number(b.dataset.conv)));
+      const vc = $('#verconv');
+      if (vc) vc.onclick = () => { S.verConvertidas = !S.verConvertidas; renderPanel(); };
+      $('#l_new').onclick = () => { const f = $('#l_form'); f.style.display = f.style.display === 'none' ? 'block' : 'none'; };
+      $('#ln_create').onclick = async () => {
+        try {
+          const r = await api('/api/admin/leads', { method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              nombre: $('#ln_nombre').value, email: $('#ln_email').value, telefono: $('#ln_tel').value,
+              instagram: $('#ln_ig').value, marca: $('#ln_marca').value, mensaje: $('#ln_msg').value }) });
+          ['ln_nombre', 'ln_email', 'ln_tel', 'ln_ig', 'ln_marca', 'ln_msg'].forEach((id) => { $('#' + id).value = ''; });
+          await cargarPanel();
+        } catch (e) { fb('#ln_fb', e.message, false); }
+      };
       $('#c_add').onclick = async () => {
         try {
           const r = await api('/api/admin/clients', {method:'POST', headers:{'content-type':'application/json'},
@@ -231,18 +264,100 @@ export function adminPage() {
       };
     }
 
+    // ================= VISTA FICHA SOLICITUD (LEAD) =================
+    async function abrirLead(id) {
+      S.view = 'lead'; S.lid = id; S.lead = null;
+      location.hash = 'lead/' + id;
+      const d = await api('/api/admin/lead/' + id);
+      S.lead = d.lead;
+      renderLead();
+    }
+    async function convertirLead(id) {
+      try {
+        const r = await api('/api/admin/lead/' + id + '/convert', { method: 'POST' });
+        if (S.inbox && S.inbox.leads) {
+          const row = S.inbox.leads.find((x) => x.id === id);
+          if (row) row.status = 'cliente';
+        }
+        if (r.existed) { fb('#l_fb', 'Ya existía un cliente con ese email — lead marcado como cliente.', true); await abrirLead(id); }
+        else { await abrirFicha(r.client_id, 'Cliente creado desde la solicitud. Código de acceso para el cliente: ' + r.code); }
+      } catch (e) { fb('#l_fb', e.message, false); }
+    }
+    function renderLead() {
+      const l = S.lead;
+      const chipCol = { recibida: 'var(--gris)', atendida: 'var(--tinta)', call_venta: '#B07D2B', confirmado: '#2E6B4F', cliente: '#2E6B4F' };
+      const estados = [['recibida', 'Recibida'], ['atendida', 'Atendida'], ['call_venta', 'Call de venta'], ['confirmado', 'Confirmado']];
+      const dato = (k, v) => '<div><label>' + k + '</label><div style="padding:10px 0;font-size:15px;">' + esc(v || '—') + '</div></div>';
+      $('#view').innerHTML =
+        '<button class="volver" id="btnvolver">← Volver al panel</button>' +
+        '<div class="cabeceracliente"><div class="n">' + esc(l.nombre) + '</div>' +
+        '<div class="m">solicitud de llamada #' + l.id + ' · recibida el ' + esc(String(l.created_at).slice(0, 10)) + '</div></div>' +
+        '<section><h2>Estado del proceso comercial</h2>' +
+          '<p style="font-size:14.5px;">Flujo: <b>Recibida</b> (entra del formulario) → la atiendes → <b>Atendida</b> → se hace la llamada → <b>Call de venta</b> → cierra → <b>Confirmado</b> → creas el cliente y arranca el onboarding. Puedes moverlo hacia delante y hacia atrás cuando quieras.</p>' +
+          '<div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:16px;">' +
+            '<select class="mini" id="lestado" style="width:auto;min-width:170px;">' +
+              estados.map(([k, v]) => '<option value="' + k + '"' + (l.status === k ? ' selected' : '') + '>' + v + '</option>').join('') + '</select>' +
+            '<span class="tipochip" style="border-color:' + (chipCol[l.status] || 'var(--gris)') + ';color:' + (chipCol[l.status] || 'var(--gris)') + ';">' + esc(LEAD_EST[l.status] || l.status) + '</span>' +
+            (l.status === 'confirmado' ? '<button class="btn" id="convertir">Crear cliente e iniciar onboarding →</button>' : '') +
+            (l.status === 'cliente' ? '<button class="btn sec" id="irficha">Abrir ficha del cliente →</button>' : '') +
+          '</div><div class="fb" id="l_fb"></div>' +
+          (l.status === 'cliente' && l.client_id ? '<p class="hint">Esta solicitud ya es cliente. El onboarding vive en su ficha: llamada, dossier de Ana, investigación y plan.</p>' : '') +
+        '</section>' +
+        '<section><h2>Lo que pidió en el formulario</h2><div class="fichagrid">' +
+          dato('Email', l.email) + dato('Teléfono', l.telefono) +
+          dato('Marca / nicho', l.marca) + dato('Instagram', l.instagram) +
+          '<div style="grid-column:1/-1;"><label>Mensaje</label><div style="padding:10px 0;font-size:15px;white-space:pre-wrap;">' + esc(l.mensaje || '—') + '</div></div>' +
+        '</div></section>' +
+        '<section><h2>Notas del proceso comercial</h2>' +
+          '<textarea id="lnotas" rows="6">' + esc(l.notas || '') + '</textarea>' +
+          '<p style="margin-top:12px;"><button class="btn" id="lnsave">Guardar notas</button>' +
+          '<span class="hint" style="margin-left:14px;">Todo lo que quieras recordar antes de la llamada: reintentos, objeciones, lo que pidió.</span></p>' +
+          '<div class="fb" id="ln_fb"></div>' +
+          '<p style="margin-top:20px;border-top:1px solid var(--linea);padding-top:14px;"><button class="btn sec mini" id="l_del" style="color:var(--rojo);border-color:var(--rojo);">Borrar solicitud</button>' +
+          '<span class="hint" style="margin-left:12px;">Borra solo la solicitud y sus notas. Si ya se convirtió en cliente, el cliente no se toca.</span></p></section>';
+      $('#btnvolver').onclick = volverPanel;
+      $('#lestado').onchange = async () => {
+        try {
+          const d = await api('/api/admin/lead/' + l.id, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ status: $('#lestado').value }) });
+          S.lead = d.lead;
+          if (S.inbox && S.inbox.leads) {
+            const row = S.inbox.leads.find((x) => x.id === l.id);
+            if (row) row.status = d.lead.status;
+          }
+          renderLead();
+        } catch (e) { fb('#l_fb', e.message, false); }
+      };
+      if ($('#convertir')) $('#convertir').onclick = () => convertirLead(l.id);
+      if ($('#irficha')) $('#irficha').onclick = () => abrirFicha(l.client_id);
+      $('#lnsave').onclick = async () => {
+        try {
+          await api('/api/admin/lead/' + l.id, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ notas: $('#lnotas').value }) });
+          fb('#ln_fb', 'Notas guardadas', true);
+        } catch (e) { fb('#ln_fb', e.message, false); }
+      };
+      $('#l_del').onclick = async () => {
+        if (!confirm('¿Borrar la solicitud de ' + l.nombre + '? Se borran también sus notas. No se puede deshacer.')) return;
+        try {
+          await api('/api/admin/lead/' + l.id, { method: 'DELETE' });
+          volverPanel();
+        } catch (e) { fb('#ln_fb', e.message, false); }
+      };
+    }
+
     // ================= VISTA FICHA CLIENTE =================
-    async function abrirFicha(id) {
+    async function abrirFicha(id, msgAlEntrar) {
       S.view = 'cliente'; S.cid = id; S.dirty = {}; S.newRows = [];
       location.hash = 'cliente/' + id;
       const d = await api('/api/admin/client/' + id);
       S.D = d;
       renderCliente();
+      if (msgAlEntrar) fb('#f_fb', msgAlEntrar, true);
     }
-    function volverPanel() {
-      S.view = 'panel'; S.cid = null; S.D = null;
+    async function volverPanel() {
+      S.view = 'panel'; S.cid = null; S.D = null; S.lid = null; S.lead = null;
       location.hash = '';
-      renderPanel();
+      // recargar el buzón: los estados de los leads cambian en la ficha y la lista debe reflejarlo
+      try { await cargarPanel(); } catch (e) { renderPanel(); }
     }
     function formFicha() {
       const tierSel = '<div><label>Tier del cliente</label><select id="f_tier">' +
@@ -303,6 +418,18 @@ export function adminPage() {
         '<div class="cabeceracliente"><div class="n">' + esc(c.name) + '</div>' +
         '<div class="m">' + esc(c.email) + ' · ' + esc(c.slug) + '</div></div>' +
         '<section><h2>Ficha de onboarding</h2>' + formFicha() + '</section>' +
+        '<section><h2>Onboarding · llamada, dossier de Ana e investigación</h2>' +
+          '<div class="fichagrid" style="grid-template-columns:1fr;">' +
+          '<div><label>Call transcript (llamada de cualificación / venta)</label><textarea id="onb_call" rows="10">' + esc((S.D.onboarding || {}).call_transcript || '') + '</textarea></div>' +
+          '<div><label>Info que pasa Ana de antemano (dossier)</label><textarea id="onb_ana" rows="8">' + esc((S.D.onboarding || {}).ana_brief || '') + '</textarea></div>' +
+          '<div><label>Investigación (nicho, referentes, ganchos que funcionan)</label><textarea id="onb_inv" rows="8">' + esc((S.D.onboarding || {}).investigacion || '') + '</textarea></div>' +
+          '<div><label>Notas de redacción y plan de contenido</label><textarea id="onb_notas" rows="6">' + esc((S.D.onboarding || {}).notas || '') + '</textarea></div>' +
+          '</div>' +
+          '<p style="margin-top:12px;"><button class="btn" id="onb_save">Guardar onboarding</button>' +
+          (S.D.onboarding
+            ? '<span class="hint" style="margin-left:14px;">Último guardado: ' + esc(String(S.D.onboarding.updated_at)) + '</span>'
+            : '<span class="hint" style="margin-left:14px;">Aquí vive todo lo que entra antes de redactar el primer plan: transcript de la llamada, dossier de Ana, investigación del nicho.</span>') +
+          '</p><div class="fb" id="onb_fb"></div></section>' +
         '<section><h2>Estilo predefinido (pre-onboarding)</h2>' +
           '<div id="stylebox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
         '<section><h2>Rendimiento</h2><div class="totales">' +
@@ -330,8 +457,17 @@ export function adminPage() {
                 '<button class="btn mini" data-av="' + a.id + '">Enviado ✓</button></td></tr>';
               }).join('') + '</table>'
             : '<p style="color:var(--gris);">Sin avisos pendientes.</p>') + '</section>' +
-        '<section><h2>Conexión Instagram (publicar como cliente)</h2><div id="socialbox"><p style="color:var(--gris);">Cargando…</p></div></section>';
+        '<section><h2>Conexión Instagram (publicar como cliente)</h2><div id="socialbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
+        '<p style="margin-top:16px;"><button class="btn sec mini" id="c_del" style="color:var(--rojo);border-color:var(--rojo);">Borrar cliente</button>' +
+        '<span class="hint" style="margin-left:12px;">Borra TODO: ficha, plan, vídeos subidos, conexiones y accesos. Con confirmación.</span></p>';
       $('#btnvolver').onclick = volverPanel;
+      $('#c_del').onclick = async () => {
+        if (!confirm('¿Borrar a ' + c.name + ' COMPLETO? Se borran su ficha, plan, vídeos subidos, conexiones y accesos. No se puede deshacer.')) return;
+        try {
+          await api('/api/admin/client/' + S.cid, { method: 'DELETE' });
+          volverPanel();
+        } catch (e) { alert('No se pudo borrar: ' + e.message); }
+      };
       const crecerTodo = () => document.querySelectorAll('textarea.f, .tabla-c textarea').forEach((t) => {
         t.style.height = 'auto'; t.style.height = (t.scrollHeight + 2) + 'px';
       });
@@ -347,6 +483,13 @@ export function adminPage() {
           await api('/api/admin/client/' + S.cid, {method:'PATCH', headers:{'content-type':'application/json'}, body: JSON.stringify(body)});
           fb('#f_fb', 'Ficha guardada', true);
         } catch (e) { fb('#f_fb', e.message, false); }
+      };
+      $('#onb_save').onclick = async () => {
+        try {
+          const r = await api('/api/admin/onboarding/' + S.cid, {method:'PATCH', headers:{'content-type':'application/json'},
+            body: JSON.stringify({call_transcript: $('#onb_call').value, ana_brief: $('#onb_ana').value, investigacion: $('#onb_inv').value, notas: $('#onb_notas').value})});
+          fb('#onb_fb', 'Onboarding guardado (' + r.updated_at + ' UTC)', true);
+        } catch (e) { fb('#onb_fb', e.message, false); }
       };
       cargarSocial();
       document.querySelectorAll('[data-st]').forEach((sel) => sel.onchange = async () => {
@@ -492,8 +635,10 @@ export function adminPage() {
     // ================= ROUTER =================
     function route() {
       const m = (location.hash || '').match(/#cliente\\/(\\d+)/);
-      if (m) { if (S.cid !== Number(m[1]) || !S.D) abrirFicha(Number(m[1])); }
-      else if (S.view !== 'panel') { S.view = 'panel'; S.cid = null; S.D = null; renderPanel(); }
+      const mL = (location.hash || '').match(/#lead\\/(\\d+)/);
+      if (mL) { if (S.lid !== Number(mL[1]) || !S.lead) abrirLead(Number(mL[1])); }
+      else if (m) { if (S.cid !== Number(m[1]) || !S.D) abrirFicha(Number(m[1])); }
+      else if (S.view !== 'panel') { S.view = 'panel'; S.cid = null; S.D = null; S.lid = null; S.lead = null; renderPanel(); }
     }
     window.addEventListener('hashchange', route);
     $('#salir').onclick = async (e) => { e.preventDefault(); await api('/api/logout', {method:'POST'}); location.href = '/admin'; };

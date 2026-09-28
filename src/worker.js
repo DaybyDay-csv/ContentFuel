@@ -13,7 +13,7 @@ const JSONH = { "content-type": "application/json; charset=utf-8" };
 const COOKIE = "psid";
 const MAX_UPLOAD = 250 * 1024 * 1024; // 250 MB
 
-const j = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: JSONH });
+const j = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { ...JSONH, "cache-control": "no-store" } });
 const err = (msg, status = 400) => j({ error: msg }, status);
 const escHtml = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
@@ -407,7 +407,7 @@ async function handle(req, env, ctx) {
       }
     }
     const s = await requireRole(db, req, "admin");
-    return new Response(s ? adminPage() : adminLoginPage(), { headers: { "content-type": "text/html; charset=utf-8" } });
+    return new Response(s ? adminPage() : adminLoginPage(), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
   }
   if (method === "GET" && pathname === "/api/health") return j({ ok: true, time: new Date().toISOString(), r2: !!env.DROPS });
 
@@ -445,7 +445,7 @@ async function handle(req, env, ctx) {
     const recientes = await db.prepare("SELECT COUNT(*) AS n FROM leads WHERE ip_hash = ? AND created_at > datetime('now', '-1 hour')").bind(ipHash).first();
     if ((recientes?.n || 0) >= 5) return err("Demasiadas solicitudes desde esta conexión — prueba más tarde", 429);
     const r = await db.prepare(
-      `INSERT INTO leads (nombre, email, telefono, marca, instagram, mensaje, ip_hash) VALUES (?,?,?,?,?,?,?)`
+      `INSERT INTO leads (nombre, email, telefono, marca, instagram, mensaje, ip_hash, status) VALUES (?,?,?,?,?,?,?, 'recibida')`
     ).bind(nombre, email, telefono, marca, instagram, mensaje, ipHash).run();
     const sent = await sendLeadEmail(env, { nombre, email, telefono, marca, instagram, mensaje, created_at: new Date().toISOString().slice(0, 16).replace("T", " ") });
     if (sent && r.meta?.last_row_id) await db.prepare("UPDATE leads SET email_sent = 1 WHERE id = ?").bind(r.meta.last_row_id).run();
@@ -991,6 +991,19 @@ async function handle(req, env, ctx) {
       const { results: leads } = await db.prepare("SELECT * FROM leads ORDER BY id DESC LIMIT 20").all();
       return j({ reports: results || [], votos: votos || [], leads: leads || [] });
     }
+    // alta manual de solicitud (Ana pasa un contacto por teléfono/WhatsApp)
+    if (method === "POST" && pathname === "/api/admin/leads") {
+      const b = await req.json().catch(() => ({}));
+      const v = (x) => String(x ?? "").trim();
+      const nombre = v(b.nombre), email = v(b.email), marca = v(b.marca);
+      if (nombre.length < 2 || nombre.length > 80 || marca.length < 2 || marca.length > 120) return err("Nombre y marca son obligatorios");
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 120) return err("Email no válido");
+      const r = await db.prepare(
+        "INSERT INTO leads (nombre, email, telefono, marca, instagram, mensaje, notas, ip_hash, status) VALUES (?,?,?,?,?,?,?, 'manual', 'recibida')"
+      ).bind(nombre, email, v(b.telefono).slice(0, 40), marca, v(b.instagram).slice(0, 60), v(b.mensaje).slice(0, 1000), v(b.notas).slice(0, 20000)).run();
+      return j({ ok: true, id: r.meta?.last_row_id });
+    }
+
     const mLead = pathname.match(/^\/api\/admin\/lead\/(\d+)$/);
     if (mLead && method === "GET") {
       const l = await db.prepare("SELECT * FROM leads WHERE id = ?").bind(Number(mLead[1])).first();
@@ -1006,6 +1019,10 @@ async function handle(req, env, ctx) {
       if ("notas" in b) await db.prepare("UPDATE leads SET notas = ? WHERE id = ?").bind(String(b.notas ?? "").slice(0, 100000), Number(mLead[1])).run();
       const l = await db.prepare("SELECT * FROM leads WHERE id = ?").bind(Number(mLead[1])).first();
       return j({ ok: true, lead: l });
+    }
+    if (mLead && method === "DELETE") {
+      await db.prepare("DELETE FROM leads WHERE id = ?").bind(Number(mLead[1])).run();
+      return j({ ok: true });
     }
     // confirmado → cliente: crea el cliente, arranca el onboarding y marca el lead
     const mConv = pathname.match(/^\/api\/admin\/lead\/(\d+)\/convert$/);
@@ -1065,6 +1082,43 @@ async function handle(req, env, ctx) {
     }
 
     const mC = pathname.match(/^\/api\/admin\/client\/(\d+)$/);
+    if (mC && method === "DELETE") {
+      const id = Number(mC[1]);
+      const c = await db.prepare("SELECT id, slug FROM clients WHERE id = ?").bind(id).first();
+      if (!c) return err("Cliente no encontrado", 404);
+      const { results: pids } = await db.prepare("SELECT id FROM pieces WHERE client_id = ?").bind(id).all();
+      const ids = (pids || []).map((p) => p.id);
+      for (let i = 0; i < ids.length; i += 90) {
+        const ph = ids.slice(i, i + 90).map(() => "?").join(",");
+        const chunk = ids.slice(i, i + 90);
+        await db.prepare(`DELETE FROM feedback WHERE piece_id IN (${ph})`).bind(...chunk).run();
+        await db.prepare(`DELETE FROM metrics WHERE piece_id IN (${ph})`).bind(...chunk).run();
+        await db.prepare(`DELETE FROM piece_notes WHERE piece_id IN (${ph})`).bind(...chunk).run();
+        await db.prepare(`DELETE FROM social_posts WHERE piece_id IN (${ph})`).bind(...chunk).run();
+      }
+      // vídeos del cliente en R2 (tomas + pre-onboarding), bajo el prefijo slug/
+      try {
+        if (env.DROPS) {
+          let cur;
+          do {
+            cur = await env.DROPS.list({ prefix: c.slug + "/" });
+            if (cur.objects.length) await env.DROPS.delete(cur.objects.map((o) => o.key));
+          } while (cur.truncated);
+        }
+      } catch (_) {}
+      await db.prepare("DELETE FROM assets WHERE client_id = ?").bind(id).run();
+      await db.prepare("DELETE FROM pieces WHERE client_id = ?").bind(id).run();
+      await db.prepare("DELETE FROM sessions WHERE subject = ?").bind("client:" + id).run();
+      await db.prepare("DELETE FROM social_accounts WHERE client_id = ?").bind(id).run();
+      await db.prepare("DELETE FROM cal_accounts WHERE client_id = ?").bind(id).run();
+      await db.prepare("DELETE FROM avisos WHERE client_id = ?").bind(id).run();
+      await db.prepare("DELETE FROM requests WHERE client_id = ?").bind(id).run();
+      await db.prepare("DELETE FROM onboarding WHERE client_id = ?").bind(id).run();
+      // si venía de una solicitud, la solicitud vuelve a «confirmado» para poder reconvertir
+      await db.prepare("UPDATE leads SET status = 'confirmado', client_id = NULL WHERE client_id = ?").bind(id).run();
+      await db.prepare("DELETE FROM clients WHERE id = ?").bind(id).run();
+      return j({ ok: true });
+    }
     if (mC && method === "GET") {
       const c = await db.prepare("SELECT * FROM clients WHERE id = ?").bind(Number(mC[1])).first();
       if (!c) return err("Cliente no encontrado", 404);

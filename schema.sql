@@ -151,7 +151,21 @@ CREATE TABLE IF NOT EXISTS leads (
   mensaje TEXT DEFAULT '',
   ip_hash TEXT DEFAULT '',
   email_sent INTEGER NOT NULL DEFAULT 0,
-  status TEXT NOT NULL DEFAULT 'nueva',  -- nueva | atendida
+  notas TEXT DEFAULT '',
+  client_id INTEGER,                      -- relleno al convertir en cliente
+  status TEXT NOT NULL DEFAULT 'recibida',  -- recibida | atendida | call_venta | confirmado | cliente
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_leads_created ON leads(created_at);
+
+CREATE TABLE IF NOT EXISTS onboarding (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  client_id INTEGER NOT NULL UNIQUE,
+  lead_id INTEGER,
+  call_transcript TEXT DEFAULT '',  -- transcript de la call de cualificación/venta
+  ana_brief TEXT DEFAULT '',        -- dossier que pasa Ana de antemano
+  investigacion TEXT DEFAULT '',    -- nicho, referentes, ganchos que funcionan
+  notas TEXT DEFAULT '',            -- redacción y plan de contenido
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);

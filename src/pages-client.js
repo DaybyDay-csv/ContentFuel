@@ -1084,12 +1084,20 @@ export function appPage() {
       stRecScrollStart();
     }
     function stStopRec() { if (ST.recorder && ST.recorder.state !== 'inactive') ST.recorder.stop(); }
+    function stCloseResult() {
+      const v = $('#resvideo');
+      if (v) { v.pause(); if (v.src) { URL.revokeObjectURL(v.src); v.removeAttribute('src'); v.load(); } }
+      $('#resultov').classList.remove('on');
+      ST.blob = null;
+    }
     function stRecCleanup() {
       stRecScrollStop();
       clearInterval(ST.timer);
       if (ST.rafDraw) { clearInterval(ST.rafDraw); ST.rafDraw = null; }
       if (ST.recorder && ST.recorder.state !== 'inactive') { ST.recorder.onstop = null; ST.recorder.stop(); }
       if (ST.screenStream) { ST.screenStream.getTracks().forEach((t) => t.stop()); ST.screenStream = null; }
+      const rv = $('#resvideo'); if (rv) { rv.pause(); if (rv.src) { URL.revokeObjectURL(rv.src); rv.removeAttribute('src'); rv.load(); } }
+      $('#resultov').classList.remove('on');
       ST.sessionOpen = false; ST.recording = false; ST.blob = null;
       $('#recov').classList.remove('on');
       $('#resultov').classList.remove('on');
@@ -1165,7 +1173,7 @@ export function appPage() {
       $('#rcfaster').onclick = () => { ST.speed = Math.min(200, ST.speed + 10); $('#rcspeed').textContent = ST.speed + ' px/s'; };
       $('#rcstop').onclick = () => stStopRec();
       $('#rcexit').onclick = () => stRecCleanup();
-      $('#resdesc').onclick = () => { ST.blob = null; $('#resultov').classList.remove('on'); };
+      $('#resdesc').onclick = () => { stCloseResult(); };
       $('#resguardar').onclick = async () => {
         if (!ST.blob) return;
         const ext = (ST.blob.type || '').indexOf('mp4') >= 0 ? 'mp4' : 'webm';
@@ -1173,8 +1181,7 @@ export function appPage() {
         try {
           await uploadOne(file, ST.pieceId);
           toast('Toma guardada en la pieza');
-          ST.blob = null;
-          $('#resultov').classList.remove('on');
+          stCloseResult();
           stRecCleanup();
           recargar();
         } catch (e) { toast(typeof e === 'string' ? e : 'No se pudo guardar'); }
@@ -1207,7 +1214,7 @@ export function appPage() {
     $('#tierchip').onclick = () => abrirTab('funcionalidades');
     $('#salir').onclick = $('#salirm').onclick = async (e) => { e.preventDefault(); await fetch('/api/logout', {method:'POST'}); location.href = '/login'; };
     $('#overlay').onclick = (e) => { if (e.target === $('#overlay')) $('#overlay').classList.remove('on'); };
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('#overlay').classList.remove('on'); $('#dragov').classList.remove('on'); } });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('#overlay').classList.remove('on'); $('#dragov').classList.remove('on'); const rv = $('#resvideo'); if (rv && rv.src) { rv.pause(); URL.revokeObjectURL(rv.src); rv.removeAttribute('src'); rv.load(); } $('#resultov').classList.remove('on'); ST.blob = null; } });
 
     // ---------- drag&drop global estilo WeTransfer ----------
     let dragDepth = 0;

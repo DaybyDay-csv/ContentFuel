@@ -58,6 +58,17 @@ CREATE TABLE IF NOT EXISTS metrics (
 );
 CREATE INDEX IF NOT EXISTS idx_metrics_piece ON metrics(piece_id);
 
+CREATE TABLE IF NOT EXISTS cal_accounts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  client_id INTEGER NOT NULL,
+  provider TEXT NOT NULL,         -- google | outlook
+  email TEXT DEFAULT '',
+  refresh_enc TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'activa',
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(client_id, provider)
+);
+
 CREATE TABLE IF NOT EXISTS sessions (
   token TEXT PRIMARY KEY,
   subject TEXT NOT NULL,        -- client:<id> | admin

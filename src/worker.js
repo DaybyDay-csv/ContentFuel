@@ -55,17 +55,59 @@ async function clientFromSession(db, req) {
   const s = await requireRole(db, req, "client");
   if (!s) return null;
   const id = Number(s.subject.split(":")[1]);
-  return db.prepare("SELECT id, name, slug, email, strategy, status, tier FROM clients WHERE id = ? AND status = 'active'").bind(id).first();
+  return db.prepare("SELECT id, name, slug, email, strategy, status, tier, style_status, style_proposal FROM clients WHERE id = ? AND status = 'active'").bind(id).first();
 }
 
 const pieceShape = (p) => p && ({
   id: p.id, day: p.day, title: p.title, stage: p.stage, why: p.why,
   bullets: JSON.parse(p.bullets || "[]"), script: p.script, format: p.format, status: p.status,
-  caption: p.caption || "",
+  caption: p.caption || "", video_ref: p.video_ref || "", staging: p.staging || "",
 });
+
+// asigna el siguiente CF-XXXX del contador del cliente
+async function nextVideoRef(db, clientId) {
+  const r = await db.prepare("UPDATE clients SET video_counter = video_counter + 1 WHERE id = ? RETURNING video_counter").bind(clientId).first();
+  const n = r ? r.video_counter : 1;
+  return "CF-" + String(n).padStart(4, "0");
+}
+
+// ---------- motor de quincenas: fase 7/7/1 ----------
+// quincena 1 = días 1-15 del mes; quincena 2 = días 16-31
+// días 1-7 de la quincena actual: GRABACIÓN (para la quincena siguiente)
+// días 8-14: EDICIÓN · día 15: CALENDARIZACIÓN
+function quincenaInfo(today) {
+  const [y, m, d] = today.split("-").map(Number);
+  const esQ1 = d <= 15;
+  const diaQuincena = esQ1 ? d : d - 15;
+  let fase, faseLabel;
+  if (diaQuincena <= 7) { fase = "grabacion"; faseLabel = "Ventana de grabación abierta (día " + diaQuincena + " de 7)"; }
+  else if (diaQuincena <= 14) { fase = "edicion"; faseLabel = "Semana de edición (día " + (diaQuincena - 7) + " de 7)"; }
+  else { fase = "calendarizacion"; faseLabel = "Calendarización — tu contenido se programa"; }
+  const quincenaActual = esQ1 ? 1 : 2;
+  return {
+    fase, faseLabel, diaQuincena, quincenaActual,
+    // la quincena para la que se está grabando (siempre la siguiente a la actual)
+    quincenaGrabacion: esQ1 ? 2 : 1,
+    mesGrabacion: esQ1 ? m : (m === 12 ? 1 : m + 1),
+    anioGrabacion: esQ1 ? y : (m === 12 ? y + 1 : y),
+    inicioGrabacion: null, // se calcula abajo
+    finGrabacion: null,
+  };
+}
 
 async function aviso(db, clientId, pieceId, texto) {
   await db.prepare("INSERT INTO avisos (client_id, piece_id, texto) VALUES (?,?,?)").bind(clientId, pieceId, texto).run();
+}
+
+const htmlAviso = (msg, ok) => `<meta charset='utf-8'><body style='font-family:Helvetica,Arial,sans-serif;background:#FAF8F3;color:#14131A;padding:40px;max-width:560px;margin:0 auto;'><h2>${ok ? "✓ Listo" : "Ups"}</h2><p>${msg}</p><p><a href='/app#funcionalidades'>Volver a ContentFlow</a></p></body>`;
+
+async function upsertCal(db, env, clientId, provider, email, refreshToken) {
+  await db.prepare(
+    `INSERT INTO cal_accounts (client_id, provider, email, refresh_enc, status)
+     VALUES (?,?,?,?, 'activa')
+     ON CONFLICT(client_id, provider) DO UPDATE SET email = excluded.email,
+       refresh_enc = excluded.refresh_enc, status = 'activa', updated_at = datetime('now')`
+  ).bind(clientId, provider, email, await encryptToken(env, refreshToken)).run();
 }
 
 // ---------- crypto de tokens sociales (AES-GCM con SOCIAL_KEY hex) ----------
@@ -86,6 +128,26 @@ async function decryptToken(env, stored) {
   const iv = new Uint8Array(ivH.match(/.{2}/g).map((b) => parseInt(b, 16)));
   const buf = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, new Uint8Array(dataH.match(/.{2}/g).map((b) => parseInt(b, 16))));
   return new TextDecoder().decode(buf);
+}
+
+// ---------- fetch saliente con allowlist de hosts (anti-SSRF) ----------
+// Todo fetch del worker a internet debe pasar por aquí: https + host de la lista.
+// Añadir un proveedor nuevo = añadir su host a OUTBOUND_HOSTS, nunca un fetch directo.
+const OUTBOUND_HOSTS = new Set([
+  "oauth2.googleapis.com",
+  "www.googleapis.com",
+  "login.microsoftonline.com",
+  "graph.microsoft.com",
+  "api.instagram.com",
+  "graph.instagram.com",
+  "graph.facebook.com",
+]);
+function sfFetch(url, init) {
+  const u = new URL(url);
+  if (u.protocol !== "https:" || !OUTBOUND_HOSTS.has(u.hostname)) {
+    throw new Error("Destino externo no permitido: " + u.hostname);
+  }
+  return fetch(u.toString(), init);
 }
 
 async function latestAssets(db, pieceIds) {
@@ -116,12 +178,63 @@ async function latestMetrics(db, pieceIds) {
 
 export default {
   async fetch(req, env) {
-    try { return await handle(req, env); }
+    const ctx = { waitUntil: (p) => p.catch(() => {}) };
+    try { return await handle(req, env, ctx); }
     catch (e) { return err("Error interno: " + (e?.message || e), 500); }
   },
 };
 
-async function handle(req, env) {
+const CT_POR_EXT = { ".mp4": "video/mp4", ".mov": "video/mp4", ".m4v": "video/mp4", ".webm": "video/webm" };
+
+// resync del calendario conectado: borra nuestros eventos futuros y recrea los del plan
+async function resyncCal(db, env, ctx, clientId) {
+  if (!ctx || !ctx.waitUntil) return;
+  ctx.waitUntil((async () => {
+    try {
+      const acc = await db.prepare("SELECT provider, refresh_enc, status FROM cal_accounts WHERE client_id = ? AND status = 'activa'").bind(clientId).first();
+      if (!acc || acc.status !== "activa") return;
+      const refresh = await decryptToken(env, acc.refresh_enc);
+      const today = madridToday();
+      const futuras = await db.prepare("SELECT day, title, why, bullets FROM pieces WHERE client_id = ? AND day >= ? ORDER BY day LIMIT 30").bind(clientId, today).all();
+      if (acc.provider === "google") {
+        const tok = await sfFetch("https://oauth2.googleapis.com/token", {
+          method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({ client_id: env.GCAL_CLIENT_ID, client_secret: env.GCAL_CLIENT_SECRET, refresh_token: refresh, grant_type: "refresh_token" }),
+        }).then((r) => r.json()).catch(() => null);
+        if (!tok || !tok.access_token) return;
+        const nowIso = new Date().toISOString();
+        const list = await sfFetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=${nowIso}&maxResults=100&privateExtendedProperty=cf=1&showDeleted=false`, { headers: { authorization: "Bearer " + tok.access_token } }).then((r) => r.json()).catch(() => null);
+        for (const ev of (list && list.items) || []) await sfFetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${ev.id}`, { method: "DELETE", headers: { authorization: "Bearer " + tok.access_token } }).catch(() => {});
+        for (const p of futuras.results || futuras) {
+          const bullets = JSON.parse(p.bullets || "[]").map((b) => "• " + b).join("\n");
+          await sfFetch("https://www.googleapis.com/calendar/v3/calendars/primary/events", {
+            method: "POST", headers: { authorization: "Bearer " + tok.access_token, "content-type": "application/json" },
+            body: JSON.stringify({ summary: "🎬 Grabar: " + p.title, description: [p.why, bullets].filter(Boolean).join("\n\n"), start: { dateTime: p.day + "T09:00:00", timeZone: "Europe/Madrid" }, end: { dateTime: p.day + "T09:20:00", timeZone: "Europe/Madrid" }, extendedProperties: { private: { cf: "1" } } }),
+          }).catch(() => {});
+        }
+      } else if (acc.provider === "outlook") {
+        const tok = await sfFetch("https://login.microsoftonline.com/common/oauth2/v2.0/token", {
+          method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({ client_id: env.MSCAL_CLIENT_ID, client_secret: env.MSCAL_CLIENT_SECRET, refresh_token: refresh, grant_type: "refresh_token" }),
+        }).then((r) => r.json()).catch(() => null);
+        if (!tok || !tok.access_token) return;
+        const H = { authorization: "Bearer " + tok.access_token, "content-type": "application/json" };
+        const nowIso = new Date().toISOString();
+        const list = await sfFetch(`https://graph.microsoft.com/v1.0/me/calendar/events?$filter=categories/any(a:a eq 'ContentFlow') and start/dateTime ge '${nowIso}'&$top=100`, { headers: H }).then((r) => r.json()).catch(() => null);
+        for (const ev of (list && list.value) || []) await sfFetch(`https://graph.microsoft.com/v1.0/me/events/${ev.id}`, { method: "DELETE", headers: H }).catch(() => {});
+        for (const p of futuras.results || futuras) {
+          const bullets = JSON.parse(p.bullets || "[]").map((b) => "• " + b).join("\n");
+          await sfFetch("https://graph.microsoft.com/v1.0/me/events", {
+            method: "POST", headers: H,
+            body: JSON.stringify({ subject: "🎬 Grabar: " + p.title, body: { contentType: "Text", content: [p.why, bullets].filter(Boolean).join("\n\n") }, start: { dateTime: p.day + "T09:00:00.000", timeZone: "Europe/Madrid" }, end: { dateTime: p.day + "T09:20:00.000", timeZone: "Europe/Madrid" }, categories: ["ContentFlow"] }),
+          }).catch(() => {});
+        }
+      }
+    } catch (_) {}
+  })());
+}
+
+async function handle(req, env, ctx) {
   const { pathname, hostname } = new URL(req.url);
   if (hostname === 'contenido.daybydayconsulting.com') {
     return new Response(null, { status: 301, headers: { location: 'https://contentflow.daybydayconsulting.com' + pathname + (u2(req.url).search || '') } });
@@ -156,17 +269,17 @@ async function handle(req, env) {
     if (!code || !clientId) return html("Faltan el código o el cliente en el callback (state).", false);
     if (!env.IG_APP_ID || !env.IG_APP_SECRET) return html("OAuth no configurado (faltan IG_APP_ID / IG_APP_SECRET).", false);
     const redirect = `${env.PUBLIC_BASE}/api/ig/callback`;
-    const tk = await fetch("https://api.instagram.com/oauth/access_token", {
+    const tk = await sfFetch("https://api.instagram.com/oauth/access_token", {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ client_id: env.IG_APP_ID, client_secret: env.IG_APP_SECRET, grant_type: "authorization_code", redirect_uri: redirect, code }),
     }).then((r) => r.json()).catch(() => null);
     if (!tk || !tk.access_token) return html("Error canjeando el código: " + escHtml(tk?.error_message || "sin respuesta de Meta"), false);
-    const ll = await fetch(`https://graph.instagram.com/access_token?grant_type=ig_exchange_token&client_secret=${encodeURIComponent(env.IG_APP_SECRET)}&access_token=${encodeURIComponent(tk.access_token)}`).then((r) => r.json()).catch(() => null);
+    const ll = await sfFetch(`https://graph.instagram.com/access_token?grant_type=ig_exchange_token&client_secret=${encodeURIComponent(env.IG_APP_SECRET)}&access_token=${encodeURIComponent(tk.access_token)}`).then((r) => r.json()).catch(() => null);
     const token = (ll && ll.access_token) || tk.access_token;
     const expIso = ll && ll.expires_in ? new Date(Date.now() + ll.expires_in * 1000).toISOString().slice(0, 10) : new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10);
     const uid = String(tk.user_id);
-    const prof = await fetch(`https://graph.instagram.com/v21.0/${uid}?fields=username&access_token=${encodeURIComponent(token)}`).then((r) => r.json()).catch(() => null);
+    const prof = await sfFetch(`https://graph.instagram.com/v21.0/${uid}?fields=username&access_token=${encodeURIComponent(token)}`).then((r) => r.json()).catch(() => null);
     await db.prepare(
       `INSERT INTO social_accounts (client_id, platform, ig_user_id, username, token_enc, token_exp, status)
        VALUES (?,?,?,?,?,?, 'activa')
@@ -212,7 +325,8 @@ async function handle(req, env) {
   if (method === "GET" && mMedia && env.DROPS) {
     const obj = await env.DROPS.get(decodeURIComponent(mMedia[1]));
     if (!obj) return err("No encontrado", 404);
-    return new Response(obj.body, { headers: { "content-type": obj.httpMetadata?.contentType || "application/octet-stream" } });
+    const ext = (mMedia[1].match(/\.([a-z0-9]+)$/i) || [])[1]?.toLowerCase();
+    return new Response(obj.body, { headers: { "content-type": CT_POR_EXT["." + ext] || obj.httpMetadata?.contentType || "application/octet-stream" } });
   }
 
   // ---------- páginas ----------
@@ -351,14 +465,40 @@ async function handle(req, env) {
     const file = form.get("file");
     const pieceId = Number(form.get("pieceId"));
     if (!file || typeof file === "string" || !pieceId) return err("Archivo y pieceId obligatorios");
-    const p = await db.prepare("SELECT id, day, client_id, title FROM pieces WHERE id = ?").bind(pieceId).first();
+    const p = await db.prepare("SELECT id, day, client_id, title, video_ref FROM pieces WHERE id = ?").bind(pieceId).first();
     if (!p) return err("Pieza no encontrada", 404);
     const slug = (await db.prepare("SELECT slug FROM clients WHERE id = ?").bind(p.client_id).first()).slug;
-    const key = `${slug}/${p.day}/${randHex(6)}-${file.name.replace(/[^\w.\-]/g, "_")}`;
-    await env.DROPS.put(key, file.stream(), { httpMetadata: { contentType: file.type || "application/octet-stream" } });
+    const prev = await db.prepare("SELECT COUNT(*) AS n FROM assets WHERE piece_id = ?").bind(pieceId).first();
+    const ext = (file.name.match(/\.([a-z0-9]+)$/i) || [, "mp4"])[1].toLowerCase();
+    const nombreToma = `${slug.toUpperCase()}_${p.video_ref || "CF-" + pieceId}_T${(prev ? prev.n : 0) + 1}.${ext}`;
+    const key = `${slug}/${p.video_ref || pieceId}/${nombreToma}`;
+    await env.DROPS.put(key, file.stream(), { httpMetadata: { contentType: "video/mp4" } });
     await db.prepare("INSERT INTO assets (piece_id, client_id, r2_key, filename, size) VALUES (?,?,?,?,?)")
-      .bind(pieceId, p.client_id, key, file.name, file.size).run();
-    return j({ ok: true, asset_key: key, filename: file.name, size: file.size });
+      .bind(pieceId, p.client_id, key, nombreToma, file.size).run();
+    return j({ ok: true, asset_key: key, filename: nombreToma, size: file.size });
+  }
+  if (method === "GET" && pathname === "/api/hooks/transcode-queue") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const { results } = await db.prepare(
+      `SELECT a.id AS take_id, a.piece_id, a.client_id, a.r2_key, a.filename, c.slug
+       FROM assets a JOIN clients c ON c.id = a.client_id
+       WHERE LOWER(a.filename) NOT LIKE '%.mp4'
+       ORDER BY a.id DESC LIMIT 20`
+    ).all();
+    return j({ takes: (results || []).map((r) => ({
+      take_id: r.take_id, piece_id: r.piece_id,
+      download_url: `${env.PUBLIC_BASE}/media/${r.r2_key}`,
+      is_webm: /\.webm$/i.test(r.filename),
+    })) });
+  }
+  if (method === "DELETE" && pathname.match(/^\/api\/hooks\/take\/\d+$/)) {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const tid = Number(pathname.split("/").pop());
+    const row = await db.prepare("SELECT id, r2_key FROM assets WHERE id = ?").bind(tid).first();
+    if (!row) return err("No encontrada", 404);
+    if (env.DROPS) await env.DROPS.delete(row.r2_key);
+    await db.prepare("DELETE FROM assets WHERE id = ?").bind(tid).run();
+    return j({ ok: true });
   }
   if (method === "GET" && pathname === "/api/hooks/avisos") {
     if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
@@ -397,8 +537,29 @@ async function handle(req, env) {
     if (method === "GET" && pathname === "/api/me") {
       return j({
         name: me.name, slug: me.slug, email: me.email, strategy: me.strategy, tier: me.tier || "plan",
+        style_status: me.style_status || "pending",
         contact: env.PABLO_CONTACT || "mailto:hola@daybydayconsulting.com",
       });
+    }
+
+    // ---------- pre-onboarding: vídeo de referencia para propuesta de estilo ----------
+    if (method === "POST" && pathname === "/api/style-upload") {
+      if (!env.DROPS) return err("R2 no disponible", 503);
+      const form = await req.formData();
+      const file = form.get("file");
+      if (!file || typeof file === "string") return err("Archivo obligatorio");
+      if (me.style_status === "confirmed") return err("Tu estilo ya está definido — no necesitas subir otro vídeo", 409);
+      const ext = (file.name.match(/\.([a-z0-9]+)$/i) || [, "mp4"])[1].toLowerCase();
+      const key = `${me.slug}/style-ref/${me.slug.toUpperCase()}_REFERENCE.${ext}`;
+      await env.DROPS.put(key, file.stream(), { httpMetadata: { contentType: "video/mp4" } });
+      await db.prepare("UPDATE clients SET style_ref_key = ?, style_status = 'received' WHERE id = ?").bind(key, me.id).run();
+      return j({ ok: true, status: "received" });
+    }
+    if (method === "GET" && pathname === "/api/style-ref") {
+      if (!me.style_ref_key || !env.DROPS) return err("Sin vídeo de referencia", 404);
+      const obj = await env.DROPS.get(me.style_ref_key);
+      if (!obj) return err("No encontrado", 404);
+      return new Response(obj.body, { headers: { "content-type": "video/mp4", "accept-ranges": "bytes" } });
     }
 
     if (method === "GET" && pathname === "/api/today") {
@@ -413,9 +574,18 @@ async function handle(req, env) {
     }
 
     if (method === "GET" && pathname === "/api/plan") {
+      const today = madridToday();
+      // transiciones lazy: grabado→editing cuando pasa su ventana, scheduled→published cuando pasa el día
+      await db.prepare("UPDATE pieces SET status = 'editing', updated_at = datetime('now') WHERE client_id = ? AND status = 'grabado' AND day < ?").bind(me.id, today).run();
+      await db.prepare("UPDATE pieces SET status = 'published', updated_at = datetime('now') WHERE client_id = ? AND status = 'scheduled' AND day < ?").bind(me.id, today).run();
       const { results } = await db.prepare("SELECT * FROM pieces WHERE client_id = ? ORDER BY day").bind(me.id).all();
       const assets = await latestAssets(db, results.map((p) => p.id));
-      return j({ today: madridToday(), pieces: results.map((p) => ({ ...pieceShape(p), asset: assets[p.id] || null })) });
+      const q = quincenaInfo(today);
+      // piezas de la ventana de grabación (quincena siguiente)
+      const [gy, gm] = [String(q.anioGrabacion), String(q.mesGrabacion).padStart(2, "0")];
+      q.piezasVentana = results.filter((p) => p.day.startsWith(gy + "-" + gm)).length;
+      q.piezasGrabadas = results.filter((p) => p.day.startsWith(gy + "-" + gm) && p.status !== "planned").length;
+      return j({ today, quincena: q, pieces: results.map((p) => ({ ...pieceShape(p), asset: assets[p.id] || null })) });
     }
 
     if (method === "GET" && pathname === "/api/assets") {
@@ -501,7 +671,7 @@ async function handle(req, env) {
 
     if (method === "POST" && pathname === "/api/requests") {
       const b = await req.json().catch(() => ({}));
-      if (!["gancho", "pieza", "sesion"].includes(b.tipo)) return err("tipo no válido");
+      if (!["gancho", "pieza", "sesion", "conexion"].includes(b.tipo)) return err("tipo no válido");
       await db.prepare("INSERT INTO requests (client_id, tipo, nota, para) VALUES (?,?,?,?)")
         .bind(me.id, b.tipo, String(b.nota || "").slice(0, 2000), String(b.para || "").slice(0, 10)).run();
       return j({ ok: true });
@@ -545,6 +715,93 @@ async function handle(req, env) {
       return j({ url: `${env.PUBLIC_BASE}/api/cal/${token}.ics` });
     }
 
+    if (method === "GET" && pathname === "/api/mycalendar") {
+      let c = await db.prepare("SELECT id, cal_token FROM clients WHERE id = ?").bind(me.id).first();
+      let token = c && c.cal_token;
+      if (!token) {
+        token = randHex(16);
+        await db.prepare("UPDATE clients SET cal_token = ? WHERE id = ?").bind(token, me.id).run();
+      }
+      return j({ url: `${env.PUBLIC_BASE}/api/cal/${token}.ics` });
+    }
+
+    if (method === "GET" && pathname === "/api/cal-connections") {
+      const { results } = await db.prepare("SELECT provider, email, status FROM cal_accounts WHERE client_id = ?").bind(me.id).all();
+      const out = {};
+      for (const r of results || []) out[r.provider] = { conectada: r.status === "activa", email: r.email };
+      return j({ conexiones: out });
+    }
+    if (method === "POST" && pathname === "/api/cal-disconnect") {
+      const b = await req.json().catch(() => ({}));
+      if (!["google", "outlook"].includes(b.provider)) return err("provider no válido");
+      await db.prepare("DELETE FROM cal_accounts WHERE client_id = ? AND provider = ?").bind(me.id, b.provider).run();
+      return j({ ok: true });
+    }
+
+    // ---------- OAuth calendarios (cliente; requieren secrets configurados) ----------
+    if (method === "GET" && pathname === "/api/gcal/connect") {
+      if (!env.GCAL_CLIENT_ID || !env.GCAL_CLIENT_SECRET) {
+        return new Response(htmlAviso("La conexión con Google Calendar estará disponible en breve — Pablo la activa contigo (la infraestructura ya está montada)."), { headers: { "content-type": "text/html; charset=utf-8" } });
+      }
+      const state = randHex(8) + "." + me.id;
+      const auth = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+      auth.searchParams.set("client_id", env.GCAL_CLIENT_ID);
+      auth.searchParams.set("redirect_uri", `${env.PUBLIC_BASE}/api/gcal/callback`);
+      auth.searchParams.set("response_type", "code");
+      auth.searchParams.set("scope", "https://www.googleapis.com/auth/calendar.events openid email");
+      auth.searchParams.set("access_type", "offline");
+      auth.searchParams.set("prompt", "consent");
+      auth.searchParams.set("state", state);
+      return new Response(null, { status: 302, headers: { location: auth.toString() } });
+    }
+    if (method === "GET" && pathname === "/api/gcal/callback") {
+      const u = new URL(req.url);
+      const code = u.searchParams.get("code");
+      const clientId = Number((u.searchParams.get("state") || ".0").split(".").pop());
+      if (!code || !clientId) return new Response(htmlAviso("Callback incompleto."), { headers: { "content-type": "text/html; charset=utf-8" }, status: 400 });
+      const tk = await sfFetch("https://oauth2.googleapis.com/token", {
+        method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ code, client_id: env.GCAL_CLIENT_ID, client_secret: env.GCAL_CLIENT_SECRET, redirect_uri: `${env.PUBLIC_BASE}/api/gcal/callback`, grant_type: "authorization_code" }),
+      }).then((r) => r.json()).catch(() => null);
+      if (!tk || !tk.refresh_token) return new Response(htmlAviso("No se pudo completar el permiso: " + escHtml(tk?.error || "error de Google") + ". Vuelve a intentarlo."), { headers: { "content-type": "text/html; charset=utf-8" }, status: 400 });
+      const email = tk.id_token ? JSON.parse(atob(tk.id_token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).email || "" : "";
+      await upsertCal(db, env, clientId, "google", email || "Google Calendar", tk.refresh_token);
+      resyncCal(db, env, { waitUntil: (p) => p.catch(() => {}) }, clientId);
+      return new Response(htmlAviso("✓ Google Calendar sincronizado con tu plan. Cada pieza aparecerá en tu calendario — cierra esta pestaña.", true), { headers: { "content-type": "text/html; charset=utf-8" } });
+    }
+    if (method === "GET" && pathname === "/api/mscal/connect") {
+      if (!env.MSCAL_CLIENT_ID || !env.MSCAL_CLIENT_SECRET) {
+        return new Response(htmlAviso("La conexión con Outlook estará disponible en breve — Pablo la activa contigo (la infraestructura ya está montada)."), { headers: { "content-type": "text/html; charset=utf-8" } });
+      }
+      const state = randHex(8) + "." + me.id;
+      const auth = new URL("https://login.microsoftonline.com/common/oauth2/v2.0/authorize");
+      auth.searchParams.set("client_id", env.MSCAL_CLIENT_ID);
+      auth.searchParams.set("redirect_uri", `${env.PUBLIC_BASE}/api/mscal/callback`);
+      auth.searchParams.set("response_type", "code");
+      auth.searchParams.set("scope", "offline_access Calendars.ReadWrite User.Read");
+      auth.searchParams.set("state", state);
+      return new Response(null, { status: 302, headers: { location: auth.toString() } });
+    }
+    if (method === "GET" && pathname === "/api/mscal/callback") {
+      const u = new URL(req.url);
+      const code = u.searchParams.get("code");
+      const clientId = Number((u.searchParams.get("state") || ".0").split(".").pop());
+      if (!code || !clientId) return new Response(htmlAviso("Callback incompleto."), { headers: { "content-type": "text/html; charset=utf-8" }, status: 400 });
+      const tk = await sfFetch("https://login.microsoftonline.com/common/oauth2/v2.0/token", {
+        method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ code, client_id: env.MSCAL_CLIENT_ID, client_secret: env.MSCAL_CLIENT_SECRET, redirect_uri: `${env.PUBLIC_BASE}/api/mscal/callback`, grant_type: "authorization_code" }),
+      }).then((r) => r.json()).catch(() => null);
+      if (!tk || !tk.refresh_token) return new Response(htmlAviso("No se pudo completar el permiso: " + escHtml(tk?.error_description || "error de Microsoft")), { headers: { "content-type": "text/html; charset=utf-8" }, status: 400 });
+      let email = "";
+      try {
+        const me2 = await sfFetch("https://graph.microsoft.com/v1.0/me", { headers: { authorization: "Bearer " + tk.access_token } }).then((r) => r.json());
+        email = me2.mail || me2.userPrincipalName || "";
+      } catch (_) {}
+      await upsertCal(db, env, clientId, "outlook", email || "Outlook Calendar", tk.refresh_token);
+      resyncCal(db, env, { waitUntil: (p) => p.catch(() => {}) }, clientId);
+      return new Response(htmlAviso("✓ Outlook sincronizado con tu plan. Cada pieza aparecerá en tu calendario — cierra esta pestaña.", true), { headers: { "content-type": "text/html; charset=utf-8" } });
+    }
+
     if (method === "GET" && pathname === "/api/myconnection") {
       const a = await db.prepare("SELECT username, token_exp, status FROM social_accounts WHERE client_id = ? AND platform = 'instagram'").bind(me.id).first();
       return j(a ? { conectada: a.status === "activa", username: a.username, caduca: a.token_exp } : { conectada: false });
@@ -571,20 +828,23 @@ async function handle(req, env) {
 
     if (method === "POST" && pathname === "/api/upload") {
       if (!env.DROPS) return err("El almacenamiento de vídeos (R2) todavía no está activado en la cuenta — avísanos y lo encendemos", 503);
-      if ((me.tier || "plan") === "plan") return err("El drop de vídeos está en el tier PRODUCCIÓN — habla con Pablo para subir de tier", 403);
       const form = await req.formData();
       const file = form.get("file");
       const pieceId = Number(form.get("pieceId"));
       if (!file || typeof file === "string" || !pieceId) return err("Archivo y pieza obligatorios");
-      const p = await db.prepare("SELECT id, day, title, status FROM pieces WHERE id = ? AND client_id = ?").bind(pieceId, me.id).first();
+      const p = await db.prepare("SELECT id, day, title, status, video_ref FROM pieces WHERE id = ? AND client_id = ?").bind(pieceId, me.id).first();
       if (!p) return err("Pieza no encontrada", 404);
-      const key = `${me.slug}/${p.day}/${(randHex(6))}-${file.name.replace(/[^\w.\-]/g, "_")}`;
-      await env.DROPS.put(key, file.stream(), { httpMetadata: { contentType: file.type || "application/octet-stream" } });
+      // convención NAS: CLIENTE_CF-0001_Tn.ext (toma = nº de assets previos de la pieza + 1)
+      const prev = await db.prepare("SELECT COUNT(*) AS n FROM assets WHERE piece_id = ?").bind(pieceId).first();
+      const ext = (file.name.match(/\.([a-z0-9]+)$/i) || [, "mp4"])[1].toLowerCase();
+      const nombreToma = `${me.slug.toUpperCase()}_${p.video_ref || "CF-" + pieceId}_T${(prev ? prev.n : 0) + 1}.${ext}`;
+      const key = `${me.slug}/${p.video_ref || pieceId}/${nombreToma}`;
+      await env.DROPS.put(key, file.stream(), { httpMetadata: { contentType: file.type || "video/mp4" } });
       await db.prepare("INSERT INTO assets (piece_id, client_id, r2_key, filename, size) VALUES (?,?,?,?,?)")
-        .bind(pieceId, me.id, key, file.name, file.size).run();
+        .bind(pieceId, me.id, key, nombreToma, file.size).run();
       await db.prepare("UPDATE pieces SET status = 'grabado', updated_at = datetime('now') WHERE id = ?").bind(pieceId).run();
       await aviso(db, me.id, pieceId, "Tu vídeo «" + p.title + "» llegó bien — ya está con el equipo de edición.");
-      return j({ ok: true, filename: file.name, size: file.size, status: "grabado" });
+      return j({ ok: true, filename: nombreToma, size: file.size, status: "grabado" });
     }
 
     if (method === "GET" && pathname === "/api/analysis") {
@@ -682,7 +942,7 @@ async function handle(req, env) {
     }
     if (mC && method === "PATCH") {
       const b = await req.json().catch(() => ({}));
-      const fields = ["name", "email", "strategy", "nicho", "voz", "diferenciador", "historia", "preferencias", "experiencia", "contacto", "notas", "status", "tier"];
+      const fields = ["name", "email", "strategy", "nicho", "voz", "diferenciador", "historia", "preferencias", "experiencia", "contacto", "notas", "status", "tier", "style_status", "style_proposal"];
       const sets = [], vals = [];
       for (const f of fields) if (f in b) { sets.push(`${f} = ?`); vals.push(String(b[f] ?? "")); }
       if (!sets.length) return err("Nada que actualizar");
@@ -699,15 +959,21 @@ async function handle(req, env) {
       let n = 0;
       for (const p of list) {
         if (!p.day || !p.title) return err(`Pieza sin day/title: ${JSON.stringify(p)}`);
-        await db.prepare(
-          `INSERT INTO pieces (client_id, day, title, stage, why, bullets, script, format)
-           VALUES (?,?,?,?,?,?,?,?)
-           ON CONFLICT(client_id, day) DO UPDATE SET title=excluded.title, stage=excluded.stage,
-             why=excluded.why, bullets=excluded.bullets, script=excluded.script, format=excluded.format,
-             updated_at=datetime('now')`
-        ).bind(clientId, p.day, p.title, p.stage || "educar", p.why || "", JSON.stringify(p.bullets || []), p.script || "", p.format || "reel").run();
+        const existe = await db.prepare("SELECT id FROM pieces WHERE client_id = ? AND day = ?").bind(clientId, p.day).first();
+        if (!existe) {
+          const vref = await nextVideoRef(db, clientId);
+          await db.prepare(
+            `INSERT INTO pieces (client_id, day, title, stage, why, bullets, script, format, staging, video_ref)
+             VALUES (?,?,?,?,?,?,?,?,?,?)`
+          ).bind(clientId, p.day, p.title, p.stage || "educar", p.why || "", JSON.stringify(p.bullets || []), p.script || "", p.format || "reel", p.staging || "", vref).run();
+        } else {
+          await db.prepare(
+            `UPDATE pieces SET title=?, stage=?, why=?, bullets=?, script=?, format=?, staging=?, updated_at=datetime('now') WHERE id=?`
+          ).bind(p.title, p.stage || "educar", p.why || "", JSON.stringify(p.bullets || []), p.script || "", p.format || "reel", p.staging || "", existe.id).run();
+        }
         n++;
       }
+      resyncCal(db, env, ctx, clientId);
       return j({ ok: true, inserted: n });
     }
 
@@ -721,7 +987,7 @@ async function handle(req, env) {
         if (!valid.includes(b.status)) return err("Estado no válido");
         sets.push("status = ?"); vals.push(b.status);
       }
-      for (const f of ["day", "title", "stage", "why", "script", "format", "caption"]) {
+      for (const f of ["day", "title", "stage", "why", "script", "format", "caption", "staging"]) {
         if (f in b) { sets.push(`${f} = ?`); vals.push(String(b[f] ?? "")); }
       }
       if (Array.isArray(b.bullets)) { sets.push("bullets = ?"); vals.push(JSON.stringify(b.bullets)); }
@@ -821,6 +1087,7 @@ async function handle(req, env) {
         ).bind(cid, dias[i], p.title, stageTop, why, "[]", "", fmtWin).run();
         n++;
       }
+      resyncCal(db, env, ctx, cid);
       return j({ ok: true, propuestas: n, mes: dias[0] ? dias[0].slice(0, 7) : "", ganadoras: titulosGanadores, etapa: stageTop, formato: fmtWin });
     }
 
@@ -840,6 +1107,15 @@ async function handle(req, env) {
     }
 
     // ---------- conexión Instagram (ruta manual: token largo pegado por Pablo) ----------
+    const mStyleAdm = pathname.match(/^\/api\/admin\/style-ref\/(\d+)$/);
+    if (mStyleAdm && method === "GET") {
+      const c = await db.prepare("SELECT style_ref_key FROM clients WHERE id = ?").bind(Number(mStyleAdm[1])).first();
+      if (!c || !c.style_ref_key || !env.DROPS) return err("Sin vídeo de referencia", 404);
+      const obj = await env.DROPS.get(c.style_ref_key);
+      if (!obj) return err("No encontrado", 404);
+      return new Response(obj.body, { headers: { "content-type": "video/mp4", "accept-ranges": "bytes" } });
+    }
+
     const mSoc = pathname.match(/^\/api\/admin\/social\/(\d+)$/);
     if (mSoc && method === "GET") {
       const a = await db.prepare("SELECT ig_user_id, username, token_exp, status, updated_at FROM social_accounts WHERE client_id = ? AND platform = 'instagram'").bind(Number(mSoc[1])).first();
@@ -849,7 +1125,7 @@ async function handle(req, env) {
       const b = await req.json().catch(() => ({}));
       if (!b.token || !b.ig_user_id) return err("token e ig_user_id obligatorios");
       // validar el token contra la Graph API antes de guardar
-      const v = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(b.ig_user_id)}?fields=username&access_token=${encodeURIComponent(b.token)}`).then((r) => r.json()).catch(() => null);
+      const v = await sfFetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(b.ig_user_id)}?fields=username&access_token=${encodeURIComponent(b.token)}`).then((r) => r.json()).catch(() => null);
       if (!v || v.error) return err("Token no válido para esa cuenta IG: " + (v?.error?.message || "sin respuesta de Meta"));
       const exp = new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10);
       await db.prepare(

@@ -123,6 +123,7 @@ export function adminPage() {
     const S = { view: 'panel', cid: null, D: null, clients: [], drops: [], dirty: {}, newRows: [], nid: 0 };
 
     async function api(path, opts) {
+      if (typeof path !== 'string' || path.charAt(0) !== '/' || path.indexOf('//') !== -1) throw new Error('Ruta no permitida');
       const r = await fetch(path, opts);
       if (r.status === 401) { location.href = '/admin'; throw new Error('auth'); }
       const d = await r.json().catch(() => ({}));
@@ -288,6 +289,8 @@ export function adminPage() {
         '<div class="cabeceracliente"><div class="n">' + esc(c.name) + '</div>' +
         '<div class="m">' + esc(c.email) + ' · ' + esc(c.slug) + '</div></div>' +
         '<section><h2>Ficha de onboarding</h2>' + formFicha() + '</section>' +
+        '<section><h2>Estilo predefinido (pre-onboarding)</h2>' +
+          '<div id="stylebox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
         '<section><h2>Rendimiento</h2><div class="totales">' +
           '<div class="t"><div class="n">' + fmtK(S.D.totales.vistas) + '</div><div class="k">vistas</div></div>' +
           '<div class="t"><div class="n">' + fmtK(S.D.totales.alcance) + '</div><div class="k">alcance</div></div>' +
@@ -358,6 +361,7 @@ export function adminPage() {
       const desc = $('#descartar'); if (desc) desc.onclick = () => abrirFicha(S.cid);
       const guardar = $('#guardar'); if (guardar) guardar.onclick = guardarPlan;
       cargarSocial();
+      cargarEstilo();
       document.querySelectorAll('[data-req]').forEach((sel) => sel.onchange = async () => {
         try {
           await api('/api/admin/requests/' + sel.dataset.req, {method:'PATCH', headers:{'content-type':'application/json'}, body: JSON.stringify({status: sel.value})});
@@ -399,6 +403,41 @@ export function adminPage() {
           fb('#f_fb', 'Instagram conectada (' + r.username + ') — caduca ' + r.caduca, true);
           cargarSocial();
         } catch (e) { fb('#f_fb', e.message, false); }
+      };
+    }
+    async function cargarEstilo() {
+      const box = $('#stylebox');
+      if (!box) return;
+      const st = S.D.client.style_status || 'pending';
+      if (!S.D.client.style_ref_key) {
+        box.innerHTML = '<p style="color:var(--gris);">El cliente todavía no ha subido su vídeo de referencia. Se le pide desde su portal antes de la onboarding.</p>';
+        return;
+      }
+      box.innerHTML =
+        (st === 'confirmed'
+          ? '<p style="color:#2E6B4F;font-size:14px;margin-bottom:10px;">✓ Estilo confirmado — se aplica a todos los guiones.</p>'
+          : '<p style="color:var(--rojo);font-size:14px;margin-bottom:10px;">⚠ Propuesta pendiente de confirmar en la llamada.</p>') +
+        '<video controls preload="metadata" src="/api/admin/style-ref/' + S.cid + '" style="width:100%;max-width:480px;border-radius:10px;background:var(--tinta);aspect-ratio:16/9;"></video>' +
+        '<label style="display:block;margin-top:16px;">Propuesta de estilo para este cliente</label>' +
+        '<textarea id="styleproposal" rows="3" style="width:100%;border:1px solid var(--linea);border-radius:8px;background:var(--crema);font-size:14px;">' + esc(S.D.client.style_proposal || '') + '</textarea>' +
+        '<div style="display:flex;gap:10px;margin-top:10px;flex-wrap:wrap;">' +
+        '<button class="btn" id="stylesave">Guardar propuesta</button>' +
+        '<button class="btn sec" id="styleconfirm">✓ Confirmar estilo</button></div>' +
+        '<p class="hint">Se confirma en la llamada de onboarding — a partir de ahí el guión sigue este estilo por defecto.</p>' +
+        '<div class="fb" id="style_fb"></div>';
+      $('#stylesave').onclick = async () => {
+        try {
+          await api('/api/admin/client/' + S.cid, {method:'PATCH', headers:{'content-type':'application/json'},
+            body: JSON.stringify({style_proposal: $('#styleproposal').value, style_status: 'proposed'})});
+          fb('#style_fb', 'Propuesta guardada', true);
+        } catch (e) { fb('#style_fb', e.message, false); }
+      };
+      $('#styleconfirm').onclick = async () => {
+        try {
+          await api('/api/admin/client/' + S.cid, {method:'PATCH', headers:{'content-type':'application/json'},
+            body: JSON.stringify({style_status: 'confirmed', style_proposal: $('#styleproposal').value})});
+          fb('#style_fb', 'Estilo confirmado ✓', true);
+        } catch (e) { fb('#style_fb', e.message, false); }
       };
     }
     function refrescarBtns() {
@@ -443,7 +482,7 @@ export function adminPage() {
       else if (S.view !== 'panel') { S.view = 'panel'; S.cid = null; S.D = null; renderPanel(); }
     }
     window.addEventListener('hashchange', route);
-    $('#salir').onclick = async (e) => { e.preventDefault(); await fetch('/api/logout', {method:'POST'}); location.href = '/admin'; };
+    $('#salir').onclick = async (e) => { e.preventDefault(); await api('/api/logout', {method:'POST'}); location.href = '/admin'; };
 
     cargarPanel().then(route).catch((e) => { $('#view').innerHTML = '<div class="fb bad" style="margin-top:20px;">Error cargando el panel: ' + esc(e.message) + '</div>'; });
   })();

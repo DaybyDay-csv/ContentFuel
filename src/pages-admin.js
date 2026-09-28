@@ -274,6 +274,7 @@ export function adminPage() {
           '<button class="btn" id="guardar" disabled>Guardar cambios</button>' +
           '<button class="btn sec" id="descartar" disabled>Descartar</button>' +
           '<button class="btn sec" id="nueva">+ Nueva pieza</button>' +
+          '<button class="btn" id="propose" style="background:var(--rojo);border-color:var(--rojo);">⚡ Proponer mes siguiente</button>' +
           '<span class="spacer">edita en la tabla · lo tocado queda en ámbar</span></div>' +
           '<div class="fb" id="t_fb"></div>' +
           '<div class="scrollx"><table class="tabla-c">' +
@@ -341,6 +342,15 @@ export function adminPage() {
         const tr = el.closest('tr'); if (tr) tr.classList.add('dirty');
         S.dirty[el.dataset.id] = true; refrescarBtns();
       }));
+      const prop = $('#propose');
+      if (prop) prop.onclick = async () => {
+        prop.disabled = true; prop.textContent = 'Generando…';
+        try {
+          const r = await api('/api/admin/propose/' + S.cid, {method:'POST'});
+          fb('#t_fb', '⚡ ' + r.propuestas + ' propuestas para ' + r.mes + ' (basadas en: ' + r.ganadoras.join(' / ') + ') — revísalas en la tabla', true);
+          const d = await api('/api/admin/client/' + S.cid); S.D = d; renderCliente();
+        } catch (e) { fb('#t_fb', e.message, false); prop.disabled = false; prop.textContent = '⚡ Proponer mes siguiente'; }
+      };
       const nueva = $('#nueva'); if (nueva) nueva.onclick = () => {
         S.newRows.push({ id: 'new-' + (++S.nid), day: siguienteDia(), title: '', stage: 'educar', why: '', bullets: [], script: '', format: 'reel', metrics: null });
         renderCliente();

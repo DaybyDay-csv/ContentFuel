@@ -177,6 +177,36 @@ async function handle(req, env) {
     return html(`Cuenta <b>@${(prof && prof.username) || uid}</b> conectada. Caduca el ${expIso} — el portal te avisará antes.`, true);
   }
 
+  // ---------- feed ICS público del calendario del plan ----------
+  const mCal = pathname.match(/^\/api\/cal\/([0-9a-f]{16,64})\.ics$/);
+  if (method === "GET" && mCal) {
+    const c = await db.prepare("SELECT id, name FROM clients WHERE cal_token = ?").bind(mCal[1]).first();
+    if (!c) return err("Calendario no encontrado", 404);
+    const today = madridToday();
+    const { results } = await db.prepare(
+      "SELECT day, title, stage, why, bullets, format FROM pieces WHERE client_id = ? AND day >= ? ORDER BY day LIMIT 60"
+    ).bind(c.id, today).all();
+    const dt = (day, h, min) => day.replace(/-/g, "") + "T" + String(h).padStart(2, "0") + String(min).padStart(2, "0") + "00";
+    const escIcs = (x) => String(x || "").replace(/([,;])/g, "\\$1").replace(/\n/g, "\\n");
+    const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//ContentFlow//Plan//ES", "CALSCALE:GREGORIAN", "X-WR-CALNAME:ContentFlow — Grabaciones"];
+    for (const p of results || []) {
+      const bullets = JSON.parse(p.bullets || "[]").map((b) => "• " + b).join("\n");
+      const desc = [p.why, bullets].filter(Boolean).join("\n\n");
+      lines.push(
+        "BEGIN:VEVENT",
+        "UID:cf-" + c.id + "-" + p.day + "@contentflow",
+        "DTSTAMP:" + dt(today, 12, 0),
+        "DTSTART;TZID=Europe/Madrid:" + dt(p.day, 9, 0),
+        "DTEND;TZID=Europe/Madrid:" + dt(p.day, 9, 20),
+        "SUMMARY:🎬 Grabar: " + escIcs(p.title),
+        "DESCRIPTION:" + escIcs(desc),
+        "END:VEVENT",
+      );
+    }
+    lines.push("END:VCALENDAR");
+    return new Response(lines.join("\r\n"), { headers: { "content-type": "text/calendar; charset=utf-8" } });
+  }
+
   // ---------- media público para el rastreador de Meta (claves aleatorias = inguessables) ----------
   const mMedia = pathname.match(/^\/media\/(.+)$/);
   if (method === "GET" && mMedia && env.DROPS) {
@@ -471,7 +501,7 @@ async function handle(req, env) {
 
     if (method === "POST" && pathname === "/api/requests") {
       const b = await req.json().catch(() => ({}));
-      if (!["gancho", "pieza"].includes(b.tipo)) return err("tipo no válido");
+      if (!["gancho", "pieza", "sesion"].includes(b.tipo)) return err("tipo no válido");
       await db.prepare("INSERT INTO requests (client_id, tipo, nota, para) VALUES (?,?,?,?)")
         .bind(me.id, b.tipo, String(b.nota || "").slice(0, 2000), String(b.para || "").slice(0, 10)).run();
       return j({ ok: true });
@@ -503,6 +533,16 @@ async function handle(req, env) {
       await db.prepare("INSERT INTO requests (client_id, tipo, nota) VALUES (?,?,?)").bind(me.id, "voto", fid).run();
       const n = await db.prepare("SELECT COUNT(*) AS n FROM requests WHERE tipo = 'voto' AND nota = ?").bind(fid).first();
       return j({ ok: true, votos: n ? n.n : 1 });
+    }
+
+    if (method === "GET" && pathname === "/api/mycalendar") {
+      let c = await db.prepare("SELECT id, cal_token FROM clients WHERE id = ?").bind(me.id).first();
+      let token = c && c.cal_token;
+      if (!token) {
+        token = randHex(16);
+        await db.prepare("UPDATE clients SET cal_token = ? WHERE id = ?").bind(token, me.id).run();
+      }
+      return j({ url: `${env.PUBLIC_BASE}/api/cal/${token}.ics` });
     }
 
     if (method === "GET" && pathname === "/api/myconnection") {
@@ -714,6 +754,74 @@ async function handle(req, env) {
       await db.prepare("UPDATE pieces SET status = 'published', updated_at = datetime('now') WHERE id = ? AND status IN ('planned','grabado','editing','scheduled')").bind(Number(b.piece_id)).run();
       if (p) await aviso(db, p.client_id, Number(b.piece_id), "¡Tu pieza «" + p.title + "» está publicada! El rendimiento se refleja en Análisis.");
       return j({ ok: true });
+    }
+
+    const mProp = pathname.match(/^\/api\/admin\/propose\/(\d+)$/);
+    if (mProp && method === "POST") {
+      const cid = Number(mProp[1]);
+      const cli = await db.prepare("SELECT id, name FROM clients WHERE id = ?").bind(cid).first();
+      if (!cli) return err("Cliente no encontrado", 404);
+      // 1) datos: piezas publicadas con métricas + votos ▲▼ + ganchos pedidos
+      const { results: piezas } = await db.prepare("SELECT * FROM pieces WHERE client_id = ?").bind(cid).all();
+      const ids = piezas.map((p) => p.id);
+      const metrics = await latestMetrics(db, ids);
+      const { results: fbs } = await db.prepare("SELECT piece_id, vote FROM feedback WHERE client_id = ?").bind(cid).all();
+      const votes = {};
+      for (const f of fbs) votes[f.piece_id] = f.vote;
+      const pub = piezas.filter((p) => metrics[p.id]).map((p) => ({ ...p, m: metrics[p.id], v: votes[p.id] }));
+      if (pub.length < 1) return err("Este cliente aún no tiene publicaciones con métricas — el motor necesita datos", 409);
+      // 2) ranking: views + bonus por ▲, penalización por ▼
+      const score = (p) => (p.m.views || 0) * (p.v === "mas" ? 1.5 : p.v === "menos" ? 0.4 : 1);
+      pub.sort((a, b) => score(b) - score(a));
+      const ganadores = pub.slice(0, 3);
+      const stageWin = {};
+      for (const p of ganadores) stageWin[p.stage] = (stageWin[p.stage] || 0) + 1;
+      const stageTop = Object.entries(stageWin).sort((a, b) => b[1] - a[1])[0][0];
+      const fmtWin = ganadores[0].format || "reel";
+      const { results: ganchos } = await db.prepare("SELECT nota FROM requests WHERE client_id = ? AND tipo = 'gancho' AND status = 'nuevo'").bind(cid).all();
+      const titulosGanadores = ganadores.map((p) => p.title);
+      // 3) plantillas de ángulos sobre los ganchos ganadores
+      const angulos = [
+        (g) => g,
+        (g) => "La segunda parte que me pediste: " + g,
+        (g) => g.replace(/^\d+\s*(errores?|cosas?|claves?)/i, (m) => m + " (versión avanzada)") || g,
+        (g) => "Nadie te cuenta esto: " + g.charAt(0).toLowerCase() + g.slice(1),
+        (g) => "Lo que aprendí probando: " + g.charAt(0).toLowerCase() + g.slice(1),
+      ];
+      const propuestas = [];
+      let gi = 0, ai = 0;
+      while (propuestas.length < 10) {
+        const base = titulosGanadores[gi % titulosGanadores.length];
+        const ganchoPedido = ganchos && ganchos[propuestas.length % 5] ? null : null;
+        const titulo = angulos[ai % angulos.length](base);
+        if (!propuestas.some((x) => x.title === titulo)) propuestas.push({ title: titulo, base });
+        ai++; if (ai % angulos.length === 0) gi++;
+      }
+      // 4) días: siguiente mes, lunes-viernes, sin chocar con piezas existentes
+      const existentes = new Set(piezas.map((p) => p.day));
+      const hoy = new Date(madridToday() + "T00:00:00Z");
+      let mes = new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth() + 1, 1));
+      const dias = [];
+      while (dias.length < propuestas.length) {
+        const dow = mes.getUTCDay();
+        const iso = mes.toISOString().slice(0, 10);
+        if (dow >= 1 && dow <= 5 && !existentes.has(iso)) dias.push(iso);
+        mes.setUTCDate(mes.getUTCDate() + 1);
+        if (mes.getUTCMonth() === (hoy.getUTCMonth() + 2) % 12) break;
+      }
+      // 5) insertar
+      let n = 0;
+      for (let i = 0; i < propuestas.length && i < dias.length; i++) {
+        const p = propuestas[i];
+        const baseG = ganadores.find((g) => g.title === p.base);
+        const why = "⚡ Propuesta del motor: reutiliza el patrón de «" + p.base + "»" + (baseG ? " (" + (baseG.m.views || 0) + " vistas)" : "") + ". Ajusta lo que quieras.";
+        await db.prepare(
+          "INSERT INTO pieces (client_id, day, title, stage, why, bullets, script, format) VALUES (?,?,?,?,?,?,?,?) " +
+          "ON CONFLICT(client_id, day) DO UPDATE SET title=excluded.title, stage=excluded.stage, why=excluded.why, updated_at=datetime('now')"
+        ).bind(cid, dias[i], p.title, stageTop, why, "[]", "", fmtWin).run();
+        n++;
+      }
+      return j({ ok: true, propuestas: n, mes: dias[0] ? dias[0].slice(0, 7) : "", ganadoras: titulosGanadores, etapa: stageTop, formato: fmtWin });
     }
 
     const mReq = pathname.match(/^\/api\/admin\/requests\/(\d+)$/);

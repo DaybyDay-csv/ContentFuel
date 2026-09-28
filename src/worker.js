@@ -265,8 +265,12 @@ async function handle(req, env, ctx) {
     const u = new URL(req.url);
     const code = u.searchParams.get("code");
     const clientId = Number((u.searchParams.get("state") || ".0").split(".").pop());
-    const html = (msg, ok) => new Response(`<meta charset='utf-8'><body style='font-family:Helvetica,Arial;background:#FAF8F3;color:#14131A;padding:40px;max-width:560px;margin:0 auto;'><h2>${ok ? "Instagram conectada" : "No se pudo conectar"}</h2><p>${msg}</p><p><a href='/admin'>Volver al panel</a></p></body>`, { status: ok ? 200 : 400, headers: { "content-type": "text/html; charset=utf-8" } });
+    // state pinning: solo el navegador con sesión válida que inició la conexión puede completarla
+    const s = await session(db, req);
+    const html = (msg, ok) => new Response(`<meta charset='utf-8'><body style='font-family:Helvetica,Arial;background:#FAF8F3;color:#14131A;padding:40px;max-width:560px;margin:0 auto;'><h2>${ok ? "Instagram conectada" : "No se pudo conectar"}</h2><p>${msg}</p><p><a href='${s && s.role === "admin" ? "/admin" : "/app#funcionalidades"}'>Volver al portal</a></p></body>`, { status: ok ? 200 : 400, headers: { "content-type": "text/html; charset=utf-8" } });
     if (!code || !clientId) return html("Faltan el código o el cliente en el callback (state).", false);
+    if (!s) return html("Tu sesión ha caducado — entra de nuevo en el portal y vuelve a pulsar «Conectar Instagram».", false);
+    if (s.role === "client" && Number(s.subject.split(":")[1]) !== clientId) return html("La sesión no coincide con la cuenta que se está conectando.", false);
     if (!env.IG_APP_ID || !env.IG_APP_SECRET) return html("OAuth no configurado (faltan IG_APP_ID / IG_APP_SECRET).", false);
     const redirect = `${env.PUBLIC_BASE}/api/ig/callback`;
     const tk = await sfFetch("https://api.instagram.com/oauth/access_token", {
@@ -805,6 +809,25 @@ async function handle(req, env, ctx) {
     if (method === "GET" && pathname === "/api/myconnection") {
       const a = await db.prepare("SELECT username, token_exp, status FROM social_accounts WHERE client_id = ? AND platform = 'instagram'").bind(me.id).first();
       return j(a ? { conectada: a.status === "activa", username: a.username, caduca: a.token_exp } : { conectada: false });
+    }
+
+    // ---------- OAuth Instagram (el cliente conecta la suya desde PRODUCTO) ----------
+    if (method === "GET" && pathname === "/api/myig/connect") {
+      if (!env.IG_APP_ID || !env.IG_APP_SECRET) {
+        return new Response(htmlAviso("La conexión con Instagram estará disponible en breve — Pablo la activa contigo (la infraestructura ya está montada)."), { headers: { "content-type": "text/html; charset=utf-8" } });
+      }
+      const state = randHex(8) + "." + me.id;
+      const auth = new URL("https://www.instagram.com/oauth/authorize");
+      auth.searchParams.set("client_id", env.IG_APP_ID);
+      auth.searchParams.set("redirect_uri", `${env.PUBLIC_BASE}/api/ig/callback`);
+      auth.searchParams.set("response_type", "code");
+      auth.searchParams.set("scope", "instagram_business_basic,instagram_business_content_publish,instagram_business_manage_insights");
+      auth.searchParams.set("state", state);
+      return new Response(null, { status: 302, headers: { location: auth.toString() } });
+    }
+    if (method === "POST" && pathname === "/api/myig/disconnect") {
+      await db.prepare("DELETE FROM social_accounts WHERE client_id = ? AND platform = 'instagram'").bind(me.id).run();
+      return j({ ok: true });
     }
 
     // ---------- notas de estudio del cliente ----------

@@ -829,7 +829,7 @@ export function appPage() {
         '<h1 class="saludo">Tu <em>producto</em> —</h1>' +
         '<p class="introf">Todo lo que incluye tu servicio, y por dónde crece. Esto es un producto vivo: lo que ves en el roadmap llegará, y tú decides qué pesa más con tus votos.</p>' +
         '<div class="lblmid">Conexiones</div><div class="fgrid">' +
-        tarjetaConexion('Instagram', con.conectada ? '<span class="connline ok">✓ Conectada como @' + esc(con.username || '') + ' · caduca el ' + esc(con.caduca || '?') + '</span>' : '', '<button class="go" data-conex="instagram">' + (con.conectada ? 'Renovar conexión' : 'Conectar Instagram') + '</button>') +
+        tarjetaConexion('Instagram', con.conectada ? '<span class="connline ok">✓ Conectada como @' + esc(con.username || '') + ' · caduca el ' + esc(con.caduca || '?') + '</span>' : '', '<button class="go" data-conex="instagram">' + (con.conectada ? 'Renovar conexión' : 'Conectar Instagram') + '</button>' + (con.conectada ? '<button class="go sec" data-conex="igdis">Desconectar</button>' : '')) +
         tarjetaConexion('TikTok', '', '<button class="go" data-conex="tiktok">Conectar TikTok</button>') +
         tarjetaConexion('LinkedIn', '', '<button class="go" data-conex="linkedin">Conectar LinkedIn</button>') +
         tarjetaConexion('Calendario', Object.keys(cal).length ? Object.entries(cal).map(([p, c2]) => '<span class="connline ok">✓ Sincronizado con ' + (p === 'google' ? 'Google' : 'Outlook') + ' (' + esc(c2.email || '') + ')</span>').join('') : '', Object.keys(cal).length ? '<button class="go sec" data-conex="gcal2">Gestionar</button>' : '<button class="go" data-conex="gcal">Conectar Google</button><button class="go" data-conex="mscal">Conectar Outlook</button><button class="go" data-conex="apple">Apple (webcal)</button>') +
@@ -859,7 +859,19 @@ export function appPage() {
       });
       document.querySelectorAll('[data-conex]').forEach((b) => b.onclick = async () => {
         const k = b.dataset.conex;
+        if (k === 'instagram') { location.href = '/api/myig/connect'; return; }
+        if (k === 'igdis') {
+          if (!confirm('¿Desconectamos tu Instagram? La publicación automática se pausa hasta que la vuelvas a conectar.')) return;
+          try {
+            await api('/api/myig/disconnect', {method:'POST'});
+            S.conn = { conectada: false };
+            toast('Instagram desconectada');
+            renderFuncionalidades();
+          } catch (e) { toast(e.message); }
+          return;
+        }
         if (k === 'gcal') { location.href = '/api/gcal/connect'; return; }
+        if (k === 'gcal2') { location.href = '/api/gcal/connect'; return; }
         if (k === 'mscal') { location.href = '/api/mscal/connect'; return; }
         if (k === 'apple') {
           try {

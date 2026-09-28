@@ -294,7 +294,7 @@ const APP_CSS = `
     .cal{gap:4px;grid-template-columns:repeat(7,minmax(0,1fr));}
     .cal .dow{font-size:8px;letter-spacing:.06em;}
     .cal .dia{min-height:58px;padding:5px;font-size:9.5px;}
-    .cal .pieza{font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+    .cal .pieza{font-size:10.5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
     .cal .pieza .dot{width:6px;height:6px;margin-right:3px;}
     .cal .pieza .st{display:none;}
     .podio video{max-height:210px;}

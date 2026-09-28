@@ -932,18 +932,23 @@ export function appPage() {
       } catch (_) {}
       stRenderPiece(); stRenderScript();
     }
+    let stCamToken = 0;
     async function stCam(on, deviceId) {
+      const myToken = ++stCamToken;
       try {
         if (ST.camStream) { ST.camStream.getTracks().forEach((t) => t.stop()); ST.camStream = null; }
-        if (!on) { $('#stcam').srcObject = null; return true; }
-        ST.camStream = await navigator.mediaDevices.getUserMedia({
+        if (!on) { const v = $('#stcam'); if (v) v.srcObject = null; return true; }
+        const stream = await navigator.mediaDevices.getUserMedia({
           video: deviceId ? { deviceId: { exact: deviceId } } : true,
           audio: ST.micId ? { deviceId: { exact: ST.micId } } : true,
         });
-        $('#stcam').srcObject = ST.camStream;
+        if (myToken !== stCamToken) { stream.getTracks().forEach((t) => t.stop()); return false; } // saliste mientras abría
+        ST.camStream = stream;
+        const v = $('#stcam'); if (v) v.srcObject = stream;
         return true;
       } catch (e) {
-        $('#stcamerr').textContent = 'No se pudo abrir la cámara/micrófono: revisa los permisos del navegador para este sitio.';
+        const el = $('#stcamerr');
+        if (el && myToken === stCamToken) el.textContent = 'No se pudo abrir la cámara/micrófono: revisa los permisos del navegador para este sitio.';
         return false;
       }
     }
@@ -1176,19 +1181,22 @@ export function appPage() {
       };
     }
     function stCleanup() {
+      if (ST.sessionOpen || ST.recording) return; // grabando: la cámara es necesaria
       stStopCam();
       cancelAnimationFrame(ST.raf);
+      clearTimeout(ST.saveT);
     }
 
 
     // ---------- shell ----------
     function render() {
-      if (S.tab === 'hoy') { stCleanup(); renderHoy(); }
+      stCleanup(); // la cámara SOLO vive mientras estás en ESTUDIO
+      if (S.tab === 'hoy') renderHoy();
       else if (S.tab === 'estudio') renderStudio();
-      else if (S.tab === 'videos') { stCleanup(); renderGaleria(); }
-      else if (S.tab === 'calendario') { stCleanup(); renderCal(); }
-      else if (S.tab === 'funcionalidades') { stCleanup(); renderFuncionalidades(); }
-      else { stCleanup(); renderAnalisis(); }
+      else if (S.tab === 'videos') renderGaleria();
+      else if (S.tab === 'calendario') renderCal();
+      else if (S.tab === 'funcionalidades') renderFuncionalidades();
+      else renderAnalisis();
     }
     function setTab(t) {
       document.querySelectorAll('[data-tab]').forEach((x) => x.classList.toggle('on', x.dataset.tab === t));
@@ -1235,6 +1243,11 @@ export function appPage() {
     window.addEventListener('hashchange', () => {
       const t = (location.hash || '').replace('#', '');
       if (['hoy','estudio','videos','calendario','analisis','funcionalidades'].includes(t) && t !== S.tab) setTab(t);
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (S.tab !== 'estudio' || ST.sessionOpen || ST.recording) return;
+      if (document.hidden) stStopCam();
+      else stCam(true, ST.camId).then(() => stEnumerate());
     });
 
     async function cargar() {

@@ -1315,7 +1315,7 @@ export function landingPage() {
     </header>
     <section class="hero">
       <h1>ContentFlow: tu equipo de contenido para tu <em>marca personal</em>.</h1>
-      <p class="sub">Nosotros analizamos tu nicho, escribimos tus guiones con tu voz, editamos tus vídeos y los publicamos en tus redes. Tú solo apareces y grabas — 10 minutos al día.</p>
+      <p class="sub">Nosotros analizamos tu nicho, escribimos tus guiones con tu voz, editamos tus vídeos y los publicamos en tus redes. Tú solo apareces y grabas — 20 minutos al día.</p>
       <div class="ctas">
         <a class="p" href="https://wa.me/34644387715" target="_blank" rel="noopener">Hablar con Pablo</a>
         <a class="s" href="#precios">Ver precios</a>
@@ -1331,30 +1331,11 @@ export function landingPage() {
         <div class="paso"><div class="n">04</div><div class="t">Publicamos y analizamos</div><div class="d">Calendarizamos en tus redes y medimos qué funciona. Cada mes, más de lo que funciona.</div></div>
       </div>
     </section>
-    <section class="lpsec">
-      <div class="k">Cómo funciona</div>
-      <h2>Un motor de contenido en 4 fases.</h2>
-      <div class="pasos">
-        <div class="paso"><div class="n">01</div><div class="t">Investigamos</div><div class="d">A ti y a tu nicho: qué funciona ahora mismo en tu mercado, antes de escribir nada.</div></div>
-        <div class="paso"><div class="n">02</div><div class="t">Guionizamos</div><div class="d">El plan del mes, día a día, con tu tono y tu historia. Bullets a tu manera o guión palabra por palabra.</div></div>
-        <div class="paso"><div class="n">03</div><div class="t">Editamos</div><div class="d">Grabas y sueltas el vídeo en tu portal privado. Te lo devolvemos editado.</div></div>
-        <div class="paso"><div class="n">04</div><div class="t">Publicamos y analizamos</div><div class="d">Calendarizamos en tus redes y medimos qué funciona. Cada mes, más de lo que funciona.</div></div>
-      </div>
-    </section>
-    <section class="lpsec">
-      <div class="k">Cómo funciona</div>
-      <h2>Un motor de contenido en 4 fases.</h2>
-      <div class="pasos">
-        <div class="paso"><div class="n">01</div><div class="t">Investigamos</div><div class="d">A ti y a tu nicho: qué funciona ahora mismo en tu mercado, antes de escribir nada.</div></div>
-        <div class="paso"><div class="n">02</div><div class="t">Guionizamos</div><div class="d">El plan del mes, día a día, con tu tono y tu historia. Bullets a tu manera o guión palabra por palabra.</div></div>
-        <div class="paso"><div class="n">03</div><div class="t">Editamos</div><div class="d">Grabas y sueltas el vídeo en tu portal privado. Te lo devolvemos editado.</div></div>
-        <div class="paso"><div class="n">04</div><div class="t">Publicamos y analizamos</div><div class="d">Calendarizamos en tus redes y medimos qué funciona. Cada mes, más de lo que funciona.</div></div>
-      </div>
-    </section>
+
     <section class="lpsec" id="precios">
       <div class="k">La oferta</div>
       <h2>Un solo servicio. <em>Lo tomas o lo dejas.</em></h2>
-      <p class="oferta-sub">Sin menús ni módulos. Esto es lo que funciona, completo: tú grabas 20 minutos al día y de los 20 vídeos al mes nos encargamos nosotros, de principio a fin.</p>
+      <p class="oferta-sub">Esto es lo que funciona, completo: tú grabas 20 minutos al día y de los 20 vídeos al mes nos encargamos nosotros, de principio a fin.</p>
       <div class="ofertagrid">
         <div class="ofcol">
           <div class="oitem"><b>Analizamos tu nicho</b> — tus 5 referentes, sus videos top y sus anuncios activos, cada mes.</div>
@@ -1378,16 +1359,7 @@ export function landingPage() {
       </div>
       <div class="garantia"><b>Garantía de 30 días:</b> si el motor no está rodando — plan entregado y primeros vídeos publicados — te devuelvo la parte proporcional del primer mes. El compromiso mínimo es de 3 meses porque el motor arranca en el mes 1 y mejora cada mes.</div>
     </section>
-    <section class="lpsec">
-      <div class="k">Cómo funciona</div>
-      <h2>Un motor de contenido en 4 fases.</h2>
-      <div class="pasos">
-        <div class="paso"><div class="n">01</div><div class="t">Investigamos</div><div class="d">A ti y a tu nicho: qué funciona ahora mismo en tu mercado, antes de escribir nada.</div></div>
-        <div class="paso"><div class="n">02</div><div class="t">Guionizamos</div><div class="d">El plan del mes, día a día, con tu tono y tu historia. Bullets a tu manera o guión palabra por palabra.</div></div>
-        <div class="paso"><div class="n">03</div><div class="t">Editamos</div><div class="d">Grabas y sueltas el vídeo en tu portal privado. Te lo devolvemos editado.</div></div>
-        <div class="paso"><div class="n">04</div><div class="t">Publicamos y analizamos</div><div class="d">Calendarizamos en tus redes y medimos qué funciona. Cada mes, más de lo que funciona.</div></div>
-      </div>
-    </section>
+
     <section class="lpsec">
       <div class="k">Preguntas</div>
       <h2>Lo que todo el mundo pregunta.</h2>
@@ -1398,11 +1370,11 @@ export function landingPage() {
         <details><summary>¿Cuánto tiempo necesito yo al día?</summary><p>Entre 10 y 20 minutos de grabación. Del resto nos encargamos nosotros.</p></details>
       </div>
     </section>
-    <footer class="lp">
+
+      <footer class="lp">
       <span>DaybyDay Consulting · ContentFlow</span>
       <a href="/login">Acceso clientes</a>
       <a href="https://wa.me/34644387715" target="_blank" rel="noopener">WhatsApp</a>
     </footer>
-  </div>
   </body></html>`;
 }

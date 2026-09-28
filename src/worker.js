@@ -477,6 +477,34 @@ async function handle(req, env) {
       return j({ ok: true });
     }
 
+    // ---------- feedback del producto (SOS + roadmap) ----------
+    if (method === "GET" && pathname === "/api/feature-votes") {
+      const { results } = await db.prepare("SELECT nota AS feature, COUNT(*) AS n FROM requests WHERE tipo = 'voto' GROUP BY nota").all();
+      const votos = {};
+      for (const r of results || []) votos[r.feature] = r.n;
+      return j({ votos });
+    }
+
+    if (method === "POST" && pathname === "/api/report") {
+      const b = await req.json().catch(() => ({}));
+      if (!["bug", "feature", "otro"].includes(b.tipo)) return err("tipo no válido");
+      if (!String(b.nota || "").trim()) return err("Cuéntame qué pasa");
+      const nota = `[${b.donde || "?"}] ${String(b.nota).slice(0, 1500)}${b.contexto ? "\n" + String(b.contexto).slice(0, 400) : ""}`;
+      await db.prepare("INSERT INTO requests (client_id, tipo, nota) VALUES (?,?,?)")
+        .bind(me.id, b.tipo, nota).run();
+      return j({ ok: true });
+    }
+    if (method === "POST" && pathname === "/api/feature-vote") {
+      const b = await req.json().catch(() => ({}));
+      const fid = String(b.featureId || "").slice(0, 40);
+      if (!fid) return err("featureId obligatorio");
+      const dup = await db.prepare("SELECT id FROM requests WHERE client_id = ? AND tipo = 'voto' AND nota = ?").bind(me.id, fid).first();
+      if (dup) return j({ ok: true, yaVotada: true });
+      await db.prepare("INSERT INTO requests (client_id, tipo, nota) VALUES (?,?,?)").bind(me.id, "voto", fid).run();
+      const n = await db.prepare("SELECT COUNT(*) AS n FROM requests WHERE tipo = 'voto' AND nota = ?").bind(fid).first();
+      return j({ ok: true, votos: n ? n.n : 1 });
+    }
+
     if (method === "GET" && pathname === "/api/myconnection") {
       const a = await db.prepare("SELECT username, token_exp, status FROM social_accounts WHERE client_id = ? AND platform = 'instagram'").bind(me.id).first();
       return j(a ? { conectada: a.status === "activa", username: a.username, caduca: a.token_exp } : { conectada: false });
@@ -562,6 +590,19 @@ async function handle(req, env) {
          ORDER BY a.id DESC LIMIT 25`
       ).all();
       return j({ clients: clients.results || clients, drops: drops.results || drops });
+    }
+
+    if (method === "GET" && pathname === "/api/admin/inbox") {
+      const { results } = await db.prepare(
+        `SELECT r.id, r.tipo, r.nota, r.status, r.created_at, c.name AS client_name
+         FROM requests r JOIN clients c ON c.id = r.client_id
+         WHERE r.tipo IN ('bug','feature','otro')
+         ORDER BY r.id DESC LIMIT 20`
+      ).all();
+      const { results: votos } = await db.prepare(
+        `SELECT nota AS feature, COUNT(*) AS n FROM requests WHERE tipo = 'voto' GROUP BY nota ORDER BY n DESC LIMIT 10`
+      ).all();
+      return j({ reports: results || [], votos: votos || [] });
     }
 
     if (method === "POST" && pathname === "/api/admin/clients") {

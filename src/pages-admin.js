@@ -33,6 +33,8 @@ const ADMIN_CSS = `
   .fb.ok{color:#2E6B4F;} .fb.bad{color:var(--rojo);}
   .hint{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10.5px;color:var(--gris-suave);margin-top:8px;letter-spacing:.04em;}
   .mb{margin-bottom:14px;}
+  .tipochip{display:inline-block;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:9px;font-weight:700;letter-spacing:.12em;border:1.5px solid;border-radius:4px;padding:3px 7px;}
+  .votoagg{display:inline-block;background:#fff;border:1px solid var(--linea);border-radius:999px;padding:5px 12px;margin:0 6px 6px 0;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11.5px;}
   .volver{display:inline-flex;align-items:center;gap:8px;background:none;border:none;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--gris);cursor:pointer;padding:0;}
   .volver:hover{color:var(--tinta);}
   .cabeceracliente{display:flex;align-items:baseline;gap:16px;flex-wrap:wrap;margin-top:14px;}
@@ -133,11 +135,13 @@ export function adminPage() {
     async function cargarPanel() {
       const d = await api('/api/admin/overview');
       S.clients = d.clients || []; S.drops = d.drops || [];
+      try { S.inbox = await api('/api/admin/inbox'); } catch (_) { S.inbox = { reports: [], votos: [] }; }
       renderPanel();
     }
     function renderPanel() {
       $('#view').innerHTML =
         '<h1>Operación diaria</h1><div class="sub">clientes · fichas · planes · estados · métricas · drops</div>' +
+        '<section><h2>Buzón de feedback</h2><div id="tbuzon"></div></section>' +
         '<section><h2>1 · Clientes y fichas</h2><div id="tclientes" class="mb"></div>' +
           '<div class="row c4">' +
             '<div><label>Nombre</label><input id="c_name" placeholder="Laura Martín"></div>' +
@@ -161,6 +165,31 @@ export function adminPage() {
       $('#tdrops').innerHTML = S.drops.length ? '<table><tr><th>Fecha</th><th>Cliente</th><th>Pieza</th><th>Fichero</th><th>Tamaño</th></tr>' +
         S.drops.map((a) => '<tr><td>' + esc(a.uploaded_at) + '</td><td>' + esc(a.client_name) + '</td><td>' + esc(a.day) + ' — ' + esc(a.title) + '</td><td class="mono">' + esc(a.filename) + '</td><td>' + mb(a.size) + '</td></tr>').join('') + '</table>'
         : '<p style="color:var(--gris);">Sin vídeos recibidos aún.</p>';
+      const TIPO_LBL = { bug: ['BUG', 'var(--rojo)'], feature: ['PROPUESTA', 'var(--tinta)'], otro: ['OTRO', 'var(--gris)'], gancho: ['GANCHO', 'var(--gris)'], pieza: ['PIEZA', 'var(--gris)'], voto: ['VOTO', 'var(--gris)'] };
+      const rep = (S.inbox && S.inbox.reports) || [];
+      const votosAgg = ((S.inbox && S.inbox.votos) || []).map((v) => {
+        const f = v.feature === 'app' ? 'App móvil' : v.feature;
+        return '<span class="votoagg">' + esc(f) + ' — <b>' + v.n + '</b></span>';
+      }).join(' ');
+      $('#tbuzon').innerHTML =
+        (votosAgg ? '<p style="font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:12px;color:var(--gris);margin-bottom:12px;">VOTOS AL ROADMAP: ' + votosAgg + '</p>' : '') +
+        (rep.length
+          ? '<table><tr><th></th><th>Cliente</th><th>Dónde</th><th>Qué</th><th>Fecha</th><th></th></tr>' + rep.map((r) => {
+              const [lbl, col] = TIPO_LBL[r.tipo] || ['?', 'var(--gris)'];
+              const bIdx = r.nota.indexOf(']');
+              const donde = r.nota.startsWith('[') && bIdx > 0 ? r.nota.slice(1, bIdx) : '';
+              let nota = r.nota.startsWith('[') && bIdx > 0 ? r.nota.slice(bIdx + 1).trim() : r.nota;
+              nota = nota.split(String.fromCharCode(10))[0];
+              return '<tr><td><span class="tipochip" style="border-color:' + col + ';color:' + col + ';">' + lbl + '</span></td>' +
+                '<td><b>' + esc(r.client_name) + '</b></td><td class="rend">' + esc(donde || '—') + '</td>' +
+                '<td>' + esc(nota.slice(0, 90)) + (r.status === 'hecho' ? ' <span style="color:#2E6B4F;">✓</span>' : '') + '</td>' +
+                '<td class="rend">' + esc(String(r.created_at).slice(5, 10)) + '</td>' +
+                '<td>' + (r.status === 'nuevo' ? '<button class="btn sec mini" data-visto="' + r.id + '">Visto ✓</button>' : '') + '</td></tr>';
+            }).join('') + '</table>'
+          : '<p style="color:var(--gris);">Sin feedback pendiente. Buen síntoma.</p>');
+      document.querySelectorAll('[data-visto]').forEach((b) => b.onclick = async () => {
+        try { await api('/api/admin/requests/' + b.dataset.visto, {method:'PATCH', headers:{'content-type':'application/json'}, body: JSON.stringify({status: 'hecho'})}); cargarPanel(); } catch (e) {}
+      });
       $('#c_add').onclick = async () => {
         try {
           const r = await api('/api/admin/clients', {method:'POST', headers:{'content-type':'application/json'},

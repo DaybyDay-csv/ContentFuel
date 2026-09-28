@@ -108,6 +108,25 @@ const APP_CSS = `
   .fcard .badge.pronto{background:transparent;color:var(--gris);border:1px dashed var(--gris-suave);}
   .fcard .desc{font-size:14.5px;line-height:1.5;color:var(--gris);flex:1;}
   .fcard .acc{display:flex;justify-content:flex-end;}
+  .fcard .badge.soon{background:transparent;color:var(--gris);border:1px dashed var(--gris-suave);}
+  .fcard .votos{color:var(--gris);font-size:13px;font-style:italic;}
+  .fcard button.go.voted{background:#EDF2EC;color:#2E6B4F;border:1.5px solid #C9D8CD;}
+  #sosbtn{position:fixed;right:26px;bottom:26px;z-index:18;width:52px;height:52px;border-radius:50%;border:1.5px solid var(--tinta);background:var(--tinta);color:var(--crema);font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:24px;font-weight:700;cursor:pointer;box-shadow:0 10px 26px rgba(20,19,26,.25);}
+  #sosbtn:hover{background:var(--rojo);border-color:var(--rojo);}
+  .sosov{position:fixed;inset:0;background:rgba(20,19,26,.55);display:none;align-items:center;justify-content:center;z-index:22;padding:20px;}
+  .sosov.on{display:flex;}
+  .sosbox{background:var(--crema);color:var(--tinta);max-width:480px;width:100%;border-radius:14px;padding:28px;border:1.5px solid var(--tinta);box-shadow:0 30px 80px rgba(20,19,26,.3);}
+  .sosbox .chip{display:inline-block;background:var(--tinta);color:var(--crema);font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;padding:5px 10px;border-radius:4px;}
+  .sostipos{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px;}
+  .sostipo{background:#fff;border:1.5px solid var(--linea);border-radius:999px;padding:10px 14px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.08em;color:var(--gris);cursor:pointer;}
+  .sostipo.on{background:var(--tinta);border-color:var(--tinta);color:var(--crema);}
+  .sosbox textarea{width:100%;margin-top:14px;border:1px solid var(--linea);border-radius:10px;padding:12px;font-family:inherit;font-size:15px;background:#fff;resize:vertical;}
+  .sosctx{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10.5px;color:var(--gris);margin-top:8px;letter-spacing:.04em;}
+  .sosbox .cta{margin-top:16px;display:flex;gap:8px;flex-wrap:wrap;}
+  .sosbox .cta button{background:var(--tinta);border:none;color:var(--crema);border-radius:8px;padding:12px 16px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;cursor:pointer;}
+  .sosbox .cta a{background:transparent;border:1.5px solid var(--rojo);color:var(--rojo);border-radius:8px;padding:12px 16px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;text-decoration:none;}
+  .sosbox .cta button:last-child{background:transparent;border:1px solid var(--linea);color:var(--gris);}
+  @media (max-width:899px){ #sosbtn{right:16px;bottom:76px;width:46px;height:46px;font-size:20px;} }
   .connline{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11.5px;letter-spacing:.04em;margin-top:10px;padding:8px 11px;border-radius:8px;background:var(--crema);}
   .connline.ok{color:#2E6B4F;border:1px solid #C9D8CD;}
   .connline.warn{color:var(--rojo);border:1px solid #E5CFC9;}
@@ -307,10 +326,10 @@ export function appPage() {
       <button data-tab="videos">MIS VÍDEOS</button>
       <button data-tab="calendario">CALENDARIO</button>
       <button data-tab="analisis">ANÁLISIS</button>
-      <button data-tab="funcionalidades">FUNCIONALIDADES</button>
+      <button data-tab="funcionalidades">PRODUCTO</button>
     </nav>
     <div class="bottom">
-      <button class="tierchip" id="tierchip"><span class="k">Tu tier</span><span class="v" id="tierv">—</span><span class="m">Ver qué más hay →</span></button>
+      <button class="tierchip" id="tierchip"><span class="k">Tu producto</span><span class="m" style="margin-top:7px;">Todo lo que incluye — y el roadmap →</span></button>
       <a class="pablo" id="contacto" href="#" target="_blank" rel="noopener">Hablar con Pablo</a>
       <a class="salir" href="#" id="salir">Salir</a>
     </div>
@@ -328,7 +347,7 @@ export function appPage() {
     <button data-tab="videos">VÍDEOS</button>
     <button data-tab="calendario">PLAN</button>
     <button data-tab="analisis">ANÁLISIS</button>
-    <button data-tab="funcionalidades">MÁS</button>
+    <button data-tab="funcionalidades">PRODUCTO</button>
   </nav>
   <div class="overlay" id="overlay"><div class="modal" id="modal"></div></div>
   <div id="dragov"><div class="dz">
@@ -365,6 +384,8 @@ export function appPage() {
       <button class="btnp sec" id="resdesc" style="flex:1;">Descartar</button>
     </div>
   </div></div>
+  <button id="sosbtn" title="¿Algo no va? Repórtalo aquí">?</button>
+  <div class="sosov" id="sosov"><div class="sosbox" id="sosmodal"></div></div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script>
   (function(){
@@ -612,156 +633,98 @@ export function appPage() {
       return 'subir';
     }
     function renderFuncionalidades() {
-      const mio = TIER_ORDER[S.me.tier] ?? 0;
-      const tcol = (k, nm, d) => '<div class="t3' + ((TIER_ORDER[S.me.tier] ?? -1) === TIER_ORDER[k] ? ' on' : '') + '"><div class="nm">' + nm + ((TIER_ORDER[S.me.tier] ?? -1) === TIER_ORDER[k] ? ' · tu tier' : '') + '</div><div class="pr">desde ' + PRICES[k] + ' €<small>/mes</small></div><div class="d">' + d + '</div></div>';
-      let html = '<h1 class="saludo">Todo lo que <em>tu plan</em> puede hacer —</h1>' +
-        '<p class="introf">Esto es todo lo que hay detrás de tu portal. Lo que ya usas, y lo que se enciende al crecer de tier. Si algo te tira, está a una conversación de distancia.</p>' +
-        '<div class="tiers3">' +
-        tcol('plan', 'PLAN', 'Estrategia, guiones y análisis.') +
-        tcol('produccion', 'PRODUCCIÓN', '+ edición y publicación en tus redes.') +
-        tcol('full', 'FULL', '+ optimization engine, competidores, email y paid.') +
-        '</div><p class="hint" style="margin-top:10px;">Mínimo 3 meses · ' + GARANTIA + '</p><div class="fgrid">';
-      for (const f of FEATURES) {
-        const st = estadoFeature(f);
-        const badge = st === 'abierto' ? '<span class="badge">En tu tier</span>'
-          : st === 'incluido' ? '<span class="badge">Ya en tu tier</span>'
-          : st === 'pronto' ? '<span class="badge pronto">Próximamente</span>'
-          : '<span class="badge lock">Tier ' + TIER_LABEL[f.tier] + (f.fase ? ' · ' + f.fase.toUpperCase() : '') + '</span>';
-        const btn = '<button class="go' + (st === 'abierto' ? '' : ' lock') + '" data-fid="' + f.id + '">' + f.accion + '</button>';
-        let connline = '';
-        if (f.id === 'publicacion' && (st === 'abierto' || st === 'incluido') && S.conn) {
-          if (S.conn.conectada && S.conn.username) {
-            const caducada = S.conn.caduca && S.conn.caduca < new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Madrid' });
-            connline = '<div class="connline' + (caducada ? ' warn' : ' ok') + '">' +
-              (caducada
-                ? '⚠ Tu conexión de Instagram caducó el ' + esc(S.conn.caduca) + ' — escribe a Pablo para renovarla'
-                : 'Instagram conectada como @' + esc(S.conn.username) + ' · caduca el ' + esc(S.conn.caduca || '?')) +
-              '</div>';
-          } else {
-            connline = '<div class="connline">Instagram todavía no conectada — Pablo la activa contigo en un WhatsApp.</div>';
-          }
-        }
-        html += '<div class="fcard' + (st === 'abierto' ? ' disponible' : '') + '"><div class="head"><div class="nombre">' + esc(f.nombre) + '</div>' + badge + '</div>' +
-          '<div class="desc">' + esc(f.desc) + connline + '</div><div class="acc">' + btn + '</div></div>';
-      }
-      html += '</div>';
-      $('#view').innerHTML = html;
-      document.querySelectorAll('[data-fid]').forEach((b) => b.onclick = () => abrirFeature(b.dataset.fid));
-    }
-    function abrirFeature(id) {
-      const f = FEATURES.find((x) => x.id === id);
-      const st = estadoFeature(f);
-      if (st === 'abierto') { if (f.vista) abrirTab(f.vista); return; }
-      let h3, p, ul = '', extra = '';
-      if (st === 'subir') {
-        const pitch = { produccion: 'Dejas de editar: sueltas el vídeo aquí y lo recibes publicado en tus redes.', full: 'Multiplicamos lo que te funciona y miramos tu nicho por ti, cada mes.' }[f.tier] || '';
-        h3 = 'Esto está en el tier ' + TIER_LABEL[f.tier];
-        p = pitch + ' Tu plan actual es ' + TIER_LABEL[S.me.tier] + '. El tier ' + TIER_LABEL[f.tier] + ' añade:';
-        ul = TIER_ANYADE[f.tier].map((x) => '<li>' + esc(x) + '</li>').join('');
-        extra = '<p style="margin-top:14px;"><b>Desde ' + PRICES[f.tier] + ' €/mes</b> · mínimo 3 meses.<br>' + GARANTIA + '</p>';
-      } else if (st === 'incluido') {
-        h3 = 'Ya lo tienes incluido';
-        p = 'Esta funcionalidad forma parte de tu tier ' + TIER_LABEL[S.me.tier] + ' y llega con la ' + f.fase.toLowerCase() + '. Te avisamos en cuanto se encienda.';
-      } else {
-        h3 = 'Próximamente';
-        p = 'Está en el horno. Si quieres que te avisemos personalmente cuando salga, dínoslo por WhatsApp y te apunto.';
-      }
-      $('#modal').innerHTML = '<span class="chip ghost">' + esc(f.nombre) + '</span><h3>' + esc(h3) + '</h3><p>' + p + '</p>' +
-        (ul ? '<ul>' + ul + '</ul>' : '') + extra +
-        '<div class="cta"><a href="' + esc(S.me.contact) + '" target="_blank" rel="noopener">Hablar con Pablo</a><button id="mclose">Cerrar</button></div>';
-      $('#overlay').classList.add('on');
-      $('#mclose').onclick = () => $('#overlay').classList.remove('on');
-    }
-
-    // ---------- GALERÍA MIS VÍDEOS ----------
-    function renderGaleria() {
-      const piezas = (S.assets || []).filter((p) => p.takes && p.takes.length);
-      const planList = (S.plan.pieces || []).slice().sort((a, b) => a.day.localeCompare(b.day));
-      if (S.preselect) setUploadPiece(S.preselect);
-      const defaultId = getUploadPiece();
-      let html = '<h1 class="saludo">Mis <em>vídeos</em> —</h1>';
-      // uploader general: adelantar o subir para cualquier pieza
-      html += '<div class="card" style="margin-top:24px;' + (S.preselect ? 'border-width:2.5px;border-color:var(--tinta);' : '') + '">' +
-        '<div class="bloque" style="margin-top:0;"><div class="k">Soltar un vídeo</div><div class="v" style="font-size:15px;color:var(--gris);">Adelanta contenido o sube el de hoy: elige a qué pieza pertenece y suéltalo. Si arrastras en cualquier otra parte, se usa esta misma pieza.</div></div>' +
-        (planList.length
-          ? '<select id="uplpiece" style="width:100%;padding:12px;border:1px solid var(--linea);border-radius:8px;background:var(--crema);font-size:14.5px;">' +
-            planList.map((p) => '<option value="' + p.id + '"' + (String(p.id) === String(defaultId) ? ' selected' : '') + '>' + esc(fmtFecha(p.day)) + ' — ' + esc(p.title) + ' · ' + (STATUS[p.status] || esc(p.status)) + '</option>').join('') + '</select>'
-          : '<p style="font-size:14.5px;color:var(--gris);margin-top:10px;">Cuando tengas un plan cargado, aquí eliges a qué pieza pertenece cada vídeo.</p>') +
-        (S.me.tier === 'plan' ? '<p class="hint" style="margin-top:10px;">El drop forma parte del tier PRODUCCIÓN — al soltar te contamos cómo subir.</p>' : '') +
-        '<div class="drop" id="upldrop" style="margin-top:14px;"><div class="d1">Arrastra aquí el vídeo o haz clic para elegirlo</div><div class="d2">Se asocia a la pieza seleccionada arriba</div><div class="progreso"><i></i></div></div>' +
-        '<input type="file" id="uplinp" accept="video/*,.mp4,.mov" multiple style="display:none"></div>';
-      if (!piezas.length) {
-        html += '<div class="vacio" style="margin-top:28px;">Todavía no has soltado ningún vídeo.<br><span style="font-size:14px;">Cuando grabes la pieza del día, suéltala en HOY y aparecerá aquí con su estado.</span></div>';
-      } else {
-        html += '<p class="introf" style="margin-top:10px;">Todo lo que has soltado, con sus tomas. Reprodúcelas aquí, descárgalas, reemplázalas o elimínalas.</p><div class="galeria">';
-        for (const p of piezas) {
-          const fbBtns = p.status === 'published'
-            ? '<div class="fbx"><button class="fbb' + (p.vote === 'mas' ? ' on' : '') + '" data-fbp="' + p.id + '" data-v="mas">▲ Más como esta</button>' +
-              '<button class="fbb' + (p.vote === 'menos' ? ' on' : '') + '" data-fbp="' + p.id + '" data-v="menos">▼ Menos así</button></div>' : '';
-          html += '<div class="vcard">' +
-            '<div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap;">' +
-            '<div class="mono" style="font-size:10px;letter-spacing:.14em;color:var(--gris);text-transform:uppercase;">' + esc(fmtFecha(p.day)) + ' · ' + (FMT[p.format] || esc(p.format || '')) + '</div>' +
-            '<span class="chip ghost">' + (STATUS[p.status] || esc(p.status)) + '</span></div>' +
-            '<div style="font-size:18px;font-weight:500;line-height:1.3;" data-det="' + p.id + '" title="Ver detalle" class="titlink">' + esc(p.title) + '</div>' +
-            p.takes.map((t, i) => {
-              const nombre = p.takes.length > 1 ? 'Toma ' + (i + 1) + ' · ' : '';
-              return '<div class="take">' +
-                '<video controls preload="metadata" src="/api/take/' + t.id + '"></video>' +
-                '<div class="meta">' + nombre + esc(t.filename) + ' · ' + (Math.round((t.size || 0) / 104857.6) / 10) + ' MB · ' + esc(String(t.uploaded_at || '').slice(0, 10)) + '</div>' +
-                '<div class="vacc"><a class="go" href="/api/take/' + t.id + '?dl=1">Descargar</a>' +
-                '<button class="go ghost" data-rept="' + t.id + '" data-piece="' + p.id + '">Reemplazar</button>' +
-                '<button class="go danger" data-delt="' + t.id + '">Eliminar</button></div></div>';
-            }).join('') +
-            '<div class="vacc"><button class="go ghost" data-add="' + p.id + '">+ Añadir toma</button></div>' + fbBtns + '</div>';
-        }
-        html += '</div>';
-      }
-      html += '<div class="card" style="margin-top:34px;">' +
-        '<div class="bloque" style="margin-top:0;"><div class="k">Necesito una pieza</div><div class="v" style="font-size:15px;color:var(--gris);">¿Tienes un evento, un lanzamiento, una noticia? Pídemela y la encajo en tu plan.</div></div>' +
-        '<textarea id="reqnota" rows="2" placeholder="Cuéntame qué necesitas: p. ej. una pieza anunciando mi webinar del jueves" style="width:100%;border:1px solid var(--linea);border-radius:8px;padding:11px;font-family:inherit;font-size:15px;background:var(--crema);"></textarea>' +
-        '<div style="display:flex;gap:12px;margin-top:12px;align-items:center;flex-wrap:wrap;">' +
-        '<input type="date" id="reqpara" style="padding:10px;border:1px solid var(--linea);border-radius:8px;background:var(--crema);font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:12px;">' +
-        '<button id="reqsend" style="border:none;border-radius:8px;background:var(--tinta);color:var(--crema);padding:12px 18px;font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;">Pedir pieza</button>' +
-        '<span id="reqfb" style="font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:11.5px;color:#2E6B4F;"></span></div></div>';
-      $('#view').innerHTML = html;
-      bindDrop($('#upldrop'), $('#uplinp'), () => getUploadPiece());
-      $('#uplpiece').onchange = () => setUploadPiece($('#uplpiece').value);
-      if (S.preselect) {
-        const pre = (S.plan.pieces || []).find((x) => String(x.id) === String(S.preselect));
-        if (pre) toast('Subiendo para: ' + pre.title);
-        S.preselect = null;
-      }
-      document.querySelectorAll('[data-det]').forEach((el) => el.onclick = () => abrirDetallePieza(Number(el.dataset.det)));
-      wireAcciones();
-      document.querySelectorAll('[data-delt]').forEach((b) => b.onclick = async () => {
-        if (b.dataset.armed !== '1') {
-          b.dataset.armed = '1'; b.classList.add('armed'); b.textContent = '¿Seguro?';
-          setTimeout(() => { b.dataset.armed = ''; b.classList.remove('armed'); b.textContent = 'Eliminar'; }, 3000);
-          return;
-        }
-        try { await api('/api/take/' + b.dataset.delt, { method: 'DELETE' }); toast('Toma eliminada'); recargar(); }
-        catch (e) { toast(e.message); }
-      });
-      document.querySelectorAll('[data-rept]').forEach((b) => b.onclick = () => elegirArchivo(false, (files) => subirLote(files, Number(b.dataset.piece), null).then((ok) => { if (ok) return api('/api/take/' + b.dataset.rept, { method: 'DELETE' }); })));
-      document.querySelectorAll('[data-add]').forEach((b) => b.onclick = () => elegirArchivo(true, (files) => subirLote(files, Number(b.dataset.add), null)));
-      const send = $('#reqsend');
-      if (send) send.onclick = async () => {
-        if (!$('#reqnota').value.trim()) { $('#reqfb').style.color = 'var(--rojo)'; $('#reqfb').textContent = 'Cuéntame qué necesitas'; return; }
+      const votos = S.votos || {};
+      const votadas = JSON.parse(localStorage.getItem('cf-votos') || '[]');
+      const construidas = FEATURES.filter((f) => !f.fase);
+      const roadmap = FEATURES.filter((f) => f.fase);
+      const card = (f, esRoadmap) => {
+        const n = votos[f.id] || 0;
+        const yaVoto = votadas.includes(f.id);
+        return '<div class="fcard' + (esRoadmap ? '' : ' disponible') + '"><div class="head"><div class="nombre">' + esc(f.nombre) + '</div>' +
+          (esRoadmap ? '<span class="badge soon">' + esc(f.fase.toUpperCase()) + '</span>' : '<span class="badge">En tu servicio</span>') + '</div>' +
+          '<div class="desc">' + esc(f.desc) + (esRoadmap && n > 1 ? ' <span class="votos">· a ' + n + ' clientes les interesa</span>' : '') + '</div>' +
+          '<div class="acc">' +
+          (esRoadmap
+            ? '<button class="go' + (yaVoto ? ' voted' : '') + '" data-vote="' + f.id + '"' + (yaVoto ? ' disabled' : '') + '>' + (yaVoto ? '✓ Te interesa' : 'Me interesa') + '</button>' +
+              '<button class="go lock" data-fcom="' + f.id + '">Comentar</button>'
+            : '<button class="go" data-open="' + (f.vista || 'hoy') + '">Abrir</button>') +
+          '</div></div>';
+      };
+      $('#view').innerHTML =
+        '<h1 class="saludo">Tu <em>producto</em> —</h1>' +
+        '<p class="introf">Todo lo que incluye tu servicio, y por dónde crece. Esto es un producto vivo: lo que ves en el roadmap llegará, y tú decides qué pesa más con tus votos.</p>' +
+        '<div class="lblmid">Ahora mismo</div><div class="fgrid">' + construidas.map((f) => card(f, false)).join('') + '</div>' +
+        '<div class="lblmid">En el roadmap</div><div class="fgrid">' + roadmap.map((f) => card(f, true)).join('') + '</div>' +
+        '<div class="card" style="margin-top:34px;">' +
+        '<div class="bloque" style="margin-top:0;"><div class="k">Pide una funcionalidad</div><div class="v" style="font-size:15px;color:var(--gris);">¿Qué te haría la vida más fácil? Si encaja con el servicio, al roadmap.</div></div>' +
+        '<textarea id="feareq" rows="2" placeholder="Cuéntame qué necesitas…" style="width:100%;border:1px solid var(--linea);border-radius:8px;padding:11px;font-family:inherit;font-size:15px;background:var(--crema);"></textarea>' +
+        '<div style="display:flex;gap:12px;margin-top:12px;align-items:center;">' +
+        '<button id="feareqsend" style="border:none;border-radius:8px;background:var(--tinta);color:var(--crema);padding:12px 18px;font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;">Enviar propuesta</button>' +
+        '<span id="feareqfb" style="font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:11.5px;color:#2E6B4F;"></span></div></div>';
+      document.querySelectorAll('[data-open]').forEach((b) => b.onclick = () => abrirTab(b.dataset.open));
+      document.querySelectorAll('[data-vote]').forEach((b) => b.onclick = async () => {
         try {
-          await api('/api/requests', {method:'POST', headers:{'content-type':'application/json'},
-            body: JSON.stringify({tipo: 'pieza', nota: $('#reqnota').value, para: $('#reqpara').value})});
-          $('#reqfb').style.color = '#2E6B4F';
-          $('#reqfb').textContent = 'Petición enviada — Pablo la revisa hoy.';
-          $('#reqnota').value = ''; $('#reqpara').value = '';
-        } catch (e) { $('#reqfb').style.color = 'var(--rojo)'; $('#reqfb').textContent = e.message; }
+          const r = await api('/api/feature-vote', {method:'POST', headers:{'content-type':'application/json'},
+            body: JSON.stringify({featureId: b.dataset.vote})});
+          localStorage.setItem('cf-votos', JSON.stringify([...votadas, b.dataset.vote]));
+          toast(r.yaVotada ? 'Ya habías votado esto' : '¡Voto registrado!');
+          S.votos = { ...votos, [b.dataset.vote]: r.votos || (votos[b.dataset.vote] || 0) + 1 };
+          renderFuncionalidades();
+        } catch (e) { toast(e.message); }
+      });
+      document.querySelectorAll('[data-fcom]').forEach((b) => b.onclick = () => {
+        const f = FEATURES.find((x) => x.id === b.dataset.fcom);
+        abrirSOS('feature', 'Sobre «' + f.nombre + '» del roadmap: ');
+      });
+      const fs = $('#feareqsend');
+      if (fs) fs.onclick = async () => {
+        if (!$('#feareq').value.trim()) { $('#feareqfb').style.color = 'var(--rojo)'; $('#feareqfb').textContent = 'Cuéntame qué necesitas'; return; }
+        try {
+          await api('/api/report', {method:'POST', headers:{'content-type':'application/json'},
+            body: JSON.stringify({tipo: 'feature', nota: $('#feareq').value, donde: 'roadmap'})});
+          $('#feareqfb').style.color = '#2E6B4F';
+          $('#feareqfb').textContent = 'Propuesta enviada — Pablo la revisa esta semana.';
+          $('#feareq').value = '';
+        } catch (e) { $('#feareqfb').style.color = 'var(--rojo)'; $('#feareqfb').textContent = e.message; }
       };
     }
-    function elegirArchivo(multiple, done) {
-      const inp = document.createElement('input');
-      inp.type = 'file'; inp.accept = 'video/*,.mp4,.mov'; if (multiple) inp.multiple = true;
-      inp.onchange = () => { if (inp.files.length) done(inp.files); };
-      inp.click();
+    function abrirSOS(tipoPre, prefijo) {
+      const pieza = S.today || S.next || (S.plan.pieces || [])[0] || null;
+      const ctx = 'Pestaña: ' + S.tab + (pieza ? ' · Pieza: ' + pieza.title : '') + ' · ' + navigator.userAgent.slice(0, 120);
+      const nombresTab = { hoy: 'HOY', estudio: 'ESTUDIO', videos: 'MIS VÍDEOS', calendario: 'CALENDARIO', analisis: 'ANÁLISIS', funcionalidades: 'PRODUCTO' };
+      $('#sosmodal').innerHTML =
+        '<span class="chip">¿Qué pasa?</span>' +
+        '<div class="sostipos">' +
+        '<button class="sostipo' + (tipoPre === 'bug' ? ' on' : '') + '" data-st="bug">Esto no funciona</button>' +
+        '<button class="sostipo' + (tipoPre === 'feature' ? ' on' : '') + '" data-st="feature">Quiero proponer algo</button>' +
+        '<button class="sostipo' + (tipoPre === 'otro' ? ' on' : '') + '" data-st="otro">Otra cosa</button></div>' +
+        '<textarea id="sosnota" rows="3" placeholder="Cuéntamelo — dónde estabas y qué pasó">' + (prefijo ? esc(prefijo) : '') + '</textarea>' +
+        '<p class="sosctx">Se adjunta automáticamente: ' + nombresTab[S.tab] + (pieza ? ' · ' + esc(pieza.title) : '') + '</p>' +
+        '<div class="cta"><button id="sossend">Enviar a Pablo</button>' +
+        '<a href="' + esc(S.me.contact) + '" target="_blank" rel="noopener">Es urgente → WhatsApp</a>' +
+        '<button id="sosclose">Cerrar</button></div>' +
+        '<p id="sosfb" style="font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:12px;color:#2E6B4F;min-height:16px;margin-top:10px;"></p>';
+      $('#sosov').classList.add('on');
+      let tipo = tipoPre || 'bug';
+      document.querySelectorAll('.sostipo').forEach((b) => b.onclick = () => {
+        tipo = b.dataset.st;
+        document.querySelectorAll('.sostipo').forEach((x) => x.classList.toggle('on', x === b));
+      });
+      $('#sosclose').onclick = () => $('#sosov').classList.remove('on');
+      $('#sosov').onclick = (e) => { if (e.target === $('#sosov')) $('#sosov').classList.remove('on'); };
+      $('#sossend').onclick = async () => {
+        if (!$('#sosnota').value.trim()) { $('#sosfb').style.color = 'var(--rojo)'; $('#sosfb').textContent = 'Escríbeme aunque sea una línea'; return; }
+        try {
+          await api('/api/report', {method:'POST', headers:{'content-type':'application/json'},
+            body: JSON.stringify({tipo, nota: $('#sosnota').value, donde: nombresTab[S.tab] || S.tab, contexto: ctx})});
+          $('#sosfb').style.color = '#2E6B4F';
+          $('#sosfb').textContent = 'Anotado — Pablo lo ve ahora mismo. Gracias.';
+          $('#sosnota').value = '';
+          setTimeout(() => $('#sosov').classList.remove('on'), 1600);
+        } catch (e) { $('#sosfb').style.color = 'var(--rojo)'; $('#sosfb').textContent = e.message; }
+      };
     }
+
 
     function abrirDetallePieza(id) {
       const p = (S.plan.pieces || []).find((x) => x.id === Number(id));
@@ -1214,7 +1177,8 @@ export function appPage() {
     $('#tierchip').onclick = () => abrirTab('funcionalidades');
     $('#salir').onclick = $('#salirm').onclick = async (e) => { e.preventDefault(); await fetch('/api/logout', {method:'POST'}); location.href = '/login'; };
     $('#overlay').onclick = (e) => { if (e.target === $('#overlay')) $('#overlay').classList.remove('on'); };
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('#overlay').classList.remove('on'); $('#dragov').classList.remove('on'); const rv = $('#resvideo'); if (rv && rv.src) { rv.pause(); URL.revokeObjectURL(rv.src); rv.removeAttribute('src'); rv.load(); } $('#resultov').classList.remove('on'); ST.blob = null; } });
+    $('#sosbtn').onclick = () => abrirSOS();
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('#sosov').classList.remove('on'); $('#overlay').classList.remove('on'); $('#dragov').classList.remove('on'); const rv = $('#resvideo'); if (rv && rv.src) { rv.pause(); URL.revokeObjectURL(rv.src); rv.removeAttribute('src'); rv.load(); } $('#resultov').classList.remove('on'); ST.blob = null; } });
 
     // ---------- drag&drop global estilo WeTransfer ----------
     let dragDepth = 0;
@@ -1260,7 +1224,6 @@ export function appPage() {
     async function cargar() {
       try {
         S.me = await api('/api/me');
-        $('#tierv').textContent = TIER_LABEL[S.me.tier] || 'PLAN';
         $('#contacto').href = S.me.contact;
         const t = new Date().toLocaleDateString('es-ES', { timeZone: 'Europe/Madrid' });
         S.mes = [Number(t.split('/')[2]), Number(t.split('/')[1])];
@@ -1274,8 +1237,8 @@ export function appPage() {
     }
     cargar();
     async function recargar() {
-      const [t, p, a, g, c] = await Promise.all([api('/api/today'), api('/api/plan'), api('/api/analysis'), api('/api/assets'), api('/api/myconnection').catch(() => ({ conectada: false }))]);
-      S.today = t.piece; S.next = t.next; S.plan = p; S.analysis = a.pieces; S.assets = g.pieces; S.conn = c;
+      const [t, p, a, g, c, v] = await Promise.all([api('/api/today'), api('/api/plan'), api('/api/analysis'), api('/api/assets'), api('/api/myconnection').catch(() => ({ conectada: false })), api('/api/feature-votes').catch(() => ({}))]);
+      S.today = t.piece; S.next = t.next; S.plan = p; S.analysis = a.pieces; S.assets = g.pieces; S.conn = c; S.votos = v.votos || {};
       render();
     }
   })();

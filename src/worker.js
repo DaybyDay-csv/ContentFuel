@@ -6,6 +6,7 @@
 //                    /api/hooks/editing (fuerza «en edición» desde la cadena NAS/ClickUp, T6.8)
 //                    /api/hooks/referentes-propuesta (propuesta de referentes del agente, T3.1)
 //                    /api/hooks/ficha-propuesta (propuesta de ficha del agente, T2.1)
+//                    /api/hooks/approved (toma aprobada NAS → slot L-V + scheduled, T7.1-T7.3)
 
 import { head } from "./brand.js";
 import { loginPage, appPage, landingPage, privacyPage, termsPage } from "./pages-client.js";
@@ -704,6 +705,58 @@ async function handle(req, env, ctx) {
     await db.prepare("UPDATE clients SET ficha_propuesta = ?, ficha_estado = 'propuesta' WHERE id = ?")
       .bind(json.slice(0, 500000), clientId).run();
     return j({ ok: true, estado: "propuesta", columnas: claves.length });
+  }
+
+  // T7.1-T7.3 (fase G) — hook del watcher NAS: al arrastrar la versión a */3.*_APPROVED/*.mp4 el
+  // watcher hace POST { client_slug, cf_id, version, file }. El PORTAL es la fuente de verdad:
+  // valida cliente por slug y pieza por video_ref, y SOLO programa si la pieza tiene tomas
+  // (REGLA: se postea solo lo grabado — el drag de APPROVED es la prueba de que existe toma).
+  // T7.2: asigna el primer día L-V libre desde max(hoy, day actual de la pieza), ventana 30 días;
+  // un día está ocupado si OTRA pieza del mismo cliente con status != 'published' cae en él.
+  // T7.3: tras programar, resyncCal del cliente (patrón del guardado de plan).
+  if (method === "POST" && pathname === "/api/hooks/approved") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const b = await req.json().catch(() => ({}));
+    const slug = String(b.client_slug || "").trim().toLowerCase();
+    const cfId = String(b.cf_id || "").trim().toUpperCase().replace(/-/g, "_");
+    if (!slug || !cfId) return err("client_slug y cf_id obligatorios");
+    const c = await db.prepare("SELECT id FROM clients WHERE lower(slug) = ? AND status = 'active'").bind(slug).first();
+    if (!c) return err("Cliente no encontrado", 404);
+    // cf_id del watcher = CF_NNNN (piezas de fase F) — se acepta también el CF-NNNN antiguo,
+    // normalizando el guión (mismo patrón que /api/hooks/editing)
+    const p = await db.prepare(
+      `SELECT id, day, status, title FROM pieces WHERE client_id = ? AND (video_ref = ? OR REPLACE(video_ref, '-', '_') = ?)`
+    ).bind(c.id, cfId, cfId).first();
+    if (!p) return err("Pieza no encontrada para ese cf_id", 404);
+    const toma = await db.prepare("SELECT id FROM assets WHERE piece_id = ? LIMIT 1").bind(p.id).first();
+    if (!toma) return err("La pieza no tiene tomas grabadas — no se programa", 400);
+    if (p.status === "scheduled" || p.status === "published") {
+      // idempotente: el hook llega tarde, no reprograma ni deshace
+      return j({ ok: false, piece_id: p.id, status: p.status, changed: false, motivo: "la pieza ya está " + p.status });
+    }
+    const today = madridToday();
+    const base = p.day && p.day > today ? p.day : today;
+    const { results: otras } = await db.prepare(
+      `SELECT day, status FROM pieces WHERE client_id = ? AND id != ? AND day >= ? AND day <= date(?, '+30 days')`
+    ).bind(c.id, p.id, base, base).all();
+    const ocupadas = new Set((otras || []).filter((r) => r.status !== "published").map((r) => r.day));
+    // UNIQUE(client_id, day) obliga a saltar TAMBIÉN días con pieza published (en la práctica no
+    // existen: published implica day pasado, pero si ocurriera, el UPDATE no puede chocar)
+    const bloqueadas = new Set((otras || []).map((r) => r.day));
+    const d0 = new Date(base + "T00:00:00Z");
+    let slot = null;
+    for (let i = 0; i <= 30 && !slot; i++) {
+      const dd = new Date(d0.getTime() + i * 86400000);
+      const dow = dd.getUTCDay(); // 1=lunes … 5=viernes (patrón del reparto L-V de /api/admin/propose)
+      if (dow < 1 || dow > 5) continue;
+      const iso = dd.toISOString().slice(0, 10);
+      if (ocupadas.has(iso) || bloqueadas.has(iso)) continue;
+      slot = iso;
+    }
+    if (!slot) return err("Sin día L-V libre en los próximos 30 días", 409);
+    await db.prepare("UPDATE pieces SET day = ?, status = 'scheduled', updated_at = datetime('now') WHERE id = ?").bind(slot, p.id).run();
+    resyncCal(db, env, ctx, c.id); // T7.3: el calendario conectado refleja el nuevo día
+    return j({ ok: true, piece_id: p.id, title: p.title, cf_id: cfId, day: slot, status: "scheduled", prev_status: p.status });
   }
 
   // ---------- endpoints cliente ----------

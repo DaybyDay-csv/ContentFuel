@@ -99,6 +99,11 @@ const APP_CSS = `
   .cal .pieza .st{display:block;font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:8.5px;letter-spacing:.1em;color:var(--gris);margin-top:3px;text-transform:uppercase;}
   /* T6.8 (fase F): marca «EN EDICIÓN» en el día del plan — mismo estilo de estados, realzada */
   .cal .pieza .st.editando{color:var(--tinta);font-weight:700;}
+  /* T7.3 (fase G): el calendario distingue calendarizado (scheduled) de posteado (published)
+     por estilo, no solo por texto — programada realzada (en camino), publicada atenuada (hecha) */
+  .cal .pieza.programada .st{color:var(--tinta);font-weight:700;}
+  .cal .pieza.publicada{opacity:.5;}
+  .cal .pieza.publicada .st{font-weight:700;}
   /* T6.8 (fase F): desplegable por quincena en MIS VÍDEOS (aquí ambas Q son visibles) */
   .gq{margin-top:14px;border:1.5px solid var(--linea);border-radius:12px;background:#fff;overflow:hidden;}
   .gq summary{cursor:pointer;list-style:none;padding:14px 18px;display:flex;gap:10px;align-items:center;justify-content:space-between;font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--tinta);}
@@ -729,7 +734,7 @@ export function appPage() {
         // la mitad de quincena no activa (o cualquier mes ajeno a la Q en curso) se pinta vacía con el estilo «locked» de .dia.q2
         const quincena = (!esMesQ || !enQActiva(d)) ? ' q2' : '';
         cells += '<div class="dia' + quincena + (ds === hoy ? ' hoy' : '') + '"><span>' + d + '</span>' +
-          ps.map((p) => '<div class="pieza" data-det="' + p.id + '" title="Ver detalle"><span class="dot" style="background:' + (DOT[p.stage] || '#999') + '"></span>' + esc(corto(p.title)) +
+          ps.map((p) => '<div class="pieza' + (p.status === 'scheduled' ? ' programada' : p.status === 'published' ? ' publicada' : '') + '" data-det="' + p.id + '" title="Ver detalle"><span class="dot" style="background:' + (DOT[p.stage] || '#999') + '"></span>' + esc(corto(p.title)) +
             // T6.8: pieza forzada a «en edición» (hook /api/hooks/editing o lazy) marcada en el día
             '<span class="st' + (p.status === 'editing' ? ' editando' : '') + '">' + (STATUS[p.status] || p.status) + '</span></div>').join('') + '</div>';
       }

@@ -1272,8 +1272,10 @@ async function handle(req, env, ctx) {
       const cols = Object.keys(prop).filter((k) => FICHA_COLS.includes(k));
       if (!cols.length) return err("La propuesta no contiene columnas válidas");
       const cur = await db.prepare(`SELECT ${cols.join(", ")} FROM clients WHERE id = ?`).bind(id).first();
-      const aplicadas = cols.filter((k) => !cur[k] || String(cur[k]).trim() === "");
-      const conservadas = cols.filter((k) => cur[k] && String(cur[k]).trim() !== "");
+      // vacío alineado con el TRIM de SQL de abajo (solo espacio/tab/LF/CR — NO String.trim(), que quita Unicode: NBSP, \f, \v)
+      const sqlTrim = (v) => String(v ?? "").replace(/^[\t\n\r ]+|[\t\n\r ]+$/g, "");
+      const aplicadas = cols.filter((k) => !cur[k] || sqlTrim(cur[k]) === "");
+      const conservadas = cols.filter((k) => cur[k] && sqlTrim(cur[k]) !== "");
       const sets = cols.map((k) => `${k} = COALESCE(NULLIF(TRIM(${k}, ' ' || char(9) || char(10) || char(13)), ''), ?)`);
       await db.prepare(`UPDATE clients SET ${sets.join(", ")}, ficha_estado = 'confirmada', ficha_propuesta = '' WHERE id = ?`)
         .bind(...cols.map((k) => String(prop[k] ?? "").slice(0, 100000)), id).run();

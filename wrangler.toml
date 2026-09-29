@@ -28,4 +28,4 @@ send_email = [{ name = "SEND_EMAIL" }]
 [vars]
 PUBLIC_BASE = "https://contentflow.daybydayconsulting.com"
 PABLO_CONTACT = "https://wa.me/34644387715"
-# SECRET (SESSION_SECRET, ADMIN_CODE, N8N_KEY): se fijan con `wrangler secret put`
+# SECRET (ADMIN_CODE, N8N_KEY): se fijan con `wrangler secret put`

@@ -782,16 +782,6 @@ async function handle(req, env, ctx) {
       return j({ url: `${env.PUBLIC_BASE}/api/cal/${token}.ics` });
     }
 
-    if (method === "GET" && pathname === "/api/mycalendar") {
-      let c = await db.prepare("SELECT id, cal_token FROM clients WHERE id = ?").bind(me.id).first();
-      let token = c && c.cal_token;
-      if (!token) {
-        token = randHex(16);
-        await db.prepare("UPDATE clients SET cal_token = ? WHERE id = ?").bind(token, me.id).run();
-      }
-      return j({ url: `${env.PUBLIC_BASE}/api/cal/${token}.ics` });
-    }
-
     if (method === "GET" && pathname === "/api/cal-connections") {
       const { results } = await db.prepare("SELECT provider, email, status FROM cal_accounts WHERE client_id = ?").bind(me.id).all();
       const out = {};

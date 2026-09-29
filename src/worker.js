@@ -711,6 +711,12 @@ async function handle(req, env, ctx) {
       return j({ piece: null, next: pieceShape(nx) });
     }
 
+    // Gating de quincena (decisión 30-09): se aplica en el RENDER del calendario (pages-client.js renderCal),
+    // NO aquí. /api/plan sigue devolviendo el plan completo (ambas quincenas, con guion, staging y días)
+    // porque ESTUDIO (select de piezas + teleprompter), el uploader y el detalle de MIS VÍDEOS resuelven
+    // contra este payload y la ventana de grabación apunta a la quincena SIGUIENTE. Riesgo aceptado y
+    // documentado: un cliente con devtools puede ver la quincena aún oculta en el JSON; el gating
+    // visible es solo de UI.
     if (method === "GET" && pathname === "/api/plan") {
       const today = madridToday();
       // transiciones lazy: grabado→editing cuando pasa su ventana, scheduled→published cuando pasa el día

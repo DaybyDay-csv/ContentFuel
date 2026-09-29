@@ -90,6 +90,7 @@ const APP_CSS = `
   .quincenas{display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap;}
   .qbadge{font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:10px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;padding:6px 12px;border-radius:999px;border:1px solid var(--linea);background:#fff;color:var(--tinta);}
   .qbadge.q2{border-style:dashed;background:transparent;color:var(--gris);}
+  .qnext{font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:10.5px;letter-spacing:.04em;color:var(--gris);align-self:center;}
   .cal .dia.out{background:transparent;border-style:dashed;color:var(--gris-suave);}
   .cal .dia.hoy{border:1.5px solid var(--rojo);}
   .cal .pieza{margin-top:6px;font-size:12px;line-height:1.35;color:var(--tinta);border-top:2px solid var(--linea);padding-top:5px;cursor:pointer;border-radius:0 0 4px 4px;}
@@ -686,21 +687,41 @@ export function appPage() {
       let offset = (first.getUTCDay() + 6) % 7;
       const dias = new Date(Date.UTC(y, m, 0)).getUTCDate();
       const piezas = S.plan.pieces || [];
-      const porDia = {}; piezas.forEach((p) => { porDia[p.day] = porDia[p.day] || []; porDia[p.day].push(p); });
+      // Gating de quincena (decisión 30-09, vía render): el cliente solo VE la quincena en curso
+      // (Q1 = días 1-15, Q2 = 16-fin de mes; motor quincenaInfo del worker). La otra quincena sigue
+      // viajando en el JSON de /api/plan — riesgo aceptado, documentado en worker.js — porque ESTUDIO
+      // (select + teleprompter), el uploader y el detalle de MIS VÍDEOS resuelven contra el plan
+      // completo y la ventana de grabación apunta a la quincena SIGUIENTE (no debe romperse).
+      const [ty, tm, td] = S.plan.today.split('-').map(Number);
+      const qActiva = S.plan.quincena ? S.plan.quincena.quincenaActual : (td <= 15 ? 1 : 2);
+      const esMesQ = (ty === y && tm === m);
+      const enQActiva = (dd) => (qActiva === 1 ? dd <= 15 : dd > 15);
+      const mesQ = ty + '-' + String(tm).padStart(2, '0');
+      const porDia = {};
+      piezas.filter((p) => p.day.slice(0, 7) === mesQ && enQActiva(Number(p.day.slice(8, 10))))
+        .forEach((p) => { porDia[p.day] = porDia[p.day] || []; porDia[p.day].push(p); });
       const hoy = S.plan.today;
-      // quincenas: primeros 15 días del mes = programados; resto = en desarrollo
+      // badge único de quincena en curso + línea de la siguiente (preparada, se desbloquea el 16 o el día 1)
+      let badges;
+      if (esMesQ) {
+        const desbloqueo = qActiva === 1 ? 'el 16 de ' + MESES[tm - 1] : 'el 1 de ' + MESES[tm % 12];
+        badges = '<div class="quincenas"><span class="qbadge">Quincena ' + qActiva + ' · en curso</span><span class="qnext">La siguiente quincena ya está preparada — se desbloquea ' + desbloqueo + '.</span></div>';
+      } else {
+        badges = '<div class="quincenas"><span class="qnext">Solo se muestra la quincena en curso — tu plan activo está en ' + MESES[tm - 1] + ' ' + ty + '.</span></div>';
+      }
       let cells = ['L','M','X','J','V','S','D'].map((d) => '<div class="dow">' + d + '</div>').join('');
       for (let i = 0; i < offset; i++) cells += '<div class="dia out"></div>';
       for (let d = 1; d <= dias; d++) {
         const ds = y + '-' + String(m).padStart(2,'0') + '-' + String(d).padStart(2,'0');
         const ps = porDia[ds] || [];
         const corto = (t) => t.length > 44 ? t.slice(0, 44).replace(/\\s+\\S*$/, '') + '…' : t;
-        const quincena = d <= 15 ? ' q1' : ' q2';
+        // la mitad de quincena no activa (o cualquier mes ajeno a la Q en curso) se pinta vacía con el estilo «locked» de .dia.q2
+        const quincena = (!esMesQ || !enQActiva(d)) ? ' q2' : '';
         cells += '<div class="dia' + quincena + (ds === hoy ? ' hoy' : '') + '"><span>' + d + '</span>' +
           ps.map((p) => '<div class="pieza" data-det="' + p.id + '" title="Ver detalle"><span class="dot" style="background:' + (DOT[p.stage] || '#999') + '"></span>' + esc(corto(p.title)) +
             '<span class="st">' + (STATUS[p.status] || p.status) + '</span></div>').join('') + '</div>';
       }
-      $('#view').innerHTML = sincBanner + '<div class="quincenas"><span class="qbadge q1">Días 1–15 · programado</span><span class="qbadge q2">Días 16–30 · en desarrollo</span></div>' + '<div class="mesnav"><button id="pmes">←</button><div class="m">' + MESES[m-1] + ' ' + y + '</div><button id="nmes">→</button></div>' +
+      $('#view').innerHTML = sincBanner + badges + '<div class="mesnav"><button id="pmes">←</button><div class="m">' + MESES[m-1] + ' ' + y + '</div><button id="nmes">→</button></div>' +
         '<div class="cal">' + cells + '</div>' +
         '<div class="leyenda">' + Object.keys(STAGE).map((k) => '<span><span class="dot" style="background:' + DOT[k] + '"></span>' + STAGE[k] + '</span>').join('') + '</div>';
       $('#pmes').onclick = () => { const d = new Date(Date.UTC(y, m - 2, 1)); S.mes = [d.getUTCFullYear(), d.getUTCMonth() + 1]; renderCal(); };

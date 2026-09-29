@@ -1255,7 +1255,8 @@ async function handle(req, env, ctx) {
 
     // T2.1/T2.2 — circuito de ficha: la propuesta del agente (clients.ficha_propuesta) se aplica
     // o se descarta desde /admin. Aplicar respeta los valores existentes no vacíos:
-    // col = COALESCE(NULLIF(col,''), propuesta) solo rellena lo que está vacío.
+    // col = COALESCE(NULLIF(TRIM(col), ''), propuesta) solo rellena lo que está vacío
+    // (TRIM alinea el SQL con la detección JS de la línea siguiente: " " cuenta como vacío).
     const mFicha = pathname.match(/^\/api\/admin\/client\/(\d+)\/ficha\/(aplicar|descartar)$/);
     if (mFicha && method === "POST") {
       const id = Number(mFicha[1]);
@@ -1273,7 +1274,7 @@ async function handle(req, env, ctx) {
       const cur = await db.prepare(`SELECT ${cols.join(", ")} FROM clients WHERE id = ?`).bind(id).first();
       const aplicadas = cols.filter((k) => !cur[k] || String(cur[k]).trim() === "");
       const conservadas = cols.filter((k) => cur[k] && String(cur[k]).trim() !== "");
-      const sets = cols.map((k) => `${k} = COALESCE(NULLIF(${k}, ''), ?)`);
+      const sets = cols.map((k) => `${k} = COALESCE(NULLIF(TRIM(${k}, ' ' || char(9) || char(10) || char(13)), ''), ?)`);
       await db.prepare(`UPDATE clients SET ${sets.join(", ")}, ficha_estado = 'confirmada', ficha_propuesta = '' WHERE id = ?`)
         .bind(...cols.map((k) => String(prop[k] ?? "").slice(0, 100000)), id).run();
       return j({ ok: true, estado: "confirmada", aplicadas, conservadas });

@@ -2,7 +2,8 @@
 // Endpoints cliente: /api/login /api/logout /api/me /api/today /api/plan /api/assets /api/upload /api/analysis
 // Endpoints admin:   /api/admin/login /api/admin/overview /api/admin/clients /api/admin/pieces
 //                    /api/admin/pieces/:id /api/admin/metrics /api/admin/drops
-// Hook n8n:          /api/hooks/pending-drops (header X-API-KEY = env.N8N_KEY)
+// Hook n8n:          /api/hooks/pending-drops (header X-API-KEY = env.N8N_KEY; con brief T6.7)
+//                    /api/hooks/editing (fuerza «en edición» desde la cadena NAS/ClickUp, T6.8)
 //                    /api/hooks/referentes-propuesta (propuesta de referentes del agente, T3.1)
 //                    /api/hooks/ficha-propuesta (propuesta de ficha del agente, T2.1)
 
@@ -66,12 +67,23 @@ const pieceShape = (p) => p && ({
   caption: p.caption || "", video_ref: p.video_ref || "", staging: p.staging || "",
 });
 
-// asigna el siguiente CF-XXXX del contador del cliente
+// asigna el siguiente CF_NNNN del contador del cliente (T6.1, fase F: underscores; antes CF-XXXX)
 async function nextVideoRef(db, clientId) {
   const r = await db.prepare("UPDATE clients SET video_counter = video_counter + 1 WHERE id = ? RETURNING video_counter").bind(clientId).first();
   const n = r ? r.video_counter : 1;
-  return "CF-" + String(n).padStart(4, "0");
+  return "CF_" + String(n).padStart(4, "0");
 }
+
+// T6.1 (fase F, decisión 30-09) — convención de nombrado para NUEVAS tomas:
+//   raw:      SLUG_CF_NNNN_Tn.ext   (p. ej. LAURA_CF_0007_T2.mp4)
+//   aprobado: SLUG_CF_NNNN_Vn.ext   (versiones del flujo 2-REVIEW / 3-CLIENTE_APPROVED del NAS)
+//   carpetas R2 nuevas: <slug>/CF_NNNN/ (sin guión; NNNN = clients.video_counter del cliente)
+// Piezas anteriores a la fase F (video_ref CF-NNNN): sus keys R2 NO se migran — la lectura es por
+// r2_key de la tabla assets, intacta. Las tomas nuevas de esas piezas normalizan el guión a
+// underscore al subir (los keys previos quedan como están).
+// Mapping para el watcher NAS (fase G): 1-RAW_CONTENT/CF_<NNNN>/<SLUG>_CF_<NNNN>_Tn/<archivo>
+//   → pieza = pieces del cliente con REPLACE(video_ref,'-','_') = 'CF_' || NNNN.
+const canonRef = (ref, pieceId) => String(ref || "CF_" + pieceId).replace(/-/g, "_");
 
 // ---------- motor de quincenas: fase 7/7/1 ----------
 // quincena 1 = días 1-15 del mes; quincena 2 = días 16-31
@@ -567,8 +579,10 @@ async function handle(req, env, ctx) {
     const slug = (await db.prepare("SELECT slug FROM clients WHERE id = ?").bind(p.client_id).first()).slug;
     const prev = await db.prepare("SELECT COUNT(*) AS n FROM assets WHERE piece_id = ?").bind(pieceId).first();
     const ext = (file.name.match(/\.([a-z0-9]+)$/i) || [, "mp4"])[1].toLowerCase();
-    const nombreToma = `${slug.toUpperCase()}_${p.video_ref || "CF-" + pieceId}_T${(prev ? prev.n : 0) + 1}.${ext}`;
-    const key = `${slug}/${p.video_ref || pieceId}/${nombreToma}`;
+    // T6.1: nuevas tomas → SLUG_CF_NNNN_Tn.ext y carpeta <slug>/CF_NNNN/ (ver canonRef arriba)
+    const ref = canonRef(p.video_ref, pieceId);
+    const nombreToma = `${slug.toUpperCase()}_${ref}_T${(prev ? prev.n : 0) + 1}.${ext}`;
+    const key = `${slug}/${ref}/${nombreToma}`;
     await env.DROPS.put(key, file.stream(), { httpMetadata: { contentType: "video/mp4" } });
     await db.prepare("INSERT INTO assets (piece_id, client_id, r2_key, filename, size) VALUES (?,?,?,?,?)")
       .bind(pieceId, p.client_id, key, nombreToma, file.size).run();
@@ -614,13 +628,41 @@ async function handle(req, env, ctx) {
   }
   if (method === "GET" && pathname === "/api/hooks/pending-drops") {
     if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    // T6.7 (fase F): cada drop lleva además el style_proposal del cliente (texto tal cual está en la
+    // columna, el brief de la task ClickUp lo usa) y el title/stage de la pieza. Añade campos al shape
+    // anterior — no quita ni renombra nada (consumidores n8n/watcher compatibles).
     const { results } = await db.prepare(
       `SELECT a.id, a.piece_id, a.r2_key, a.filename, a.size, a.uploaded_at, c.name AS client_name, c.slug,
-              p.day, p.title, p.format
+              p.day, p.title, p.format, p.stage, p.status AS piece_status, c.style_proposal
        FROM assets a JOIN clients c ON c.id = a.client_id JOIN pieces p ON p.id = a.piece_id
        ORDER BY a.id DESC LIMIT 50`
     ).all();
     return j({ drops: results });
+  }
+
+  // T6.8 (fase F) — la cadena NAS/ClickUp (Miguel pasa la task a «in progress») fuerza «en edición»
+  // en caliente, sin esperar el lazy por fecha de /api/plan. Body: { client_id, video_ref }.
+  // video_ref se acepta en ambos formatos (CF_NNNN nuevo y CF-NNNN de piezas anteriores a la fase F).
+  // No rebaja piezas ya scheduled/published (el hook llega tarde, no deshace la publicación).
+  if (method === "POST" && pathname === "/api/hooks/editing") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const b = await req.json().catch(() => ({}));
+    const clientId = Number(b.client_id);
+    const videoRef = String(b.video_ref || "").trim().toUpperCase();
+    if (!clientId || !videoRef) return err("client_id y video_ref obligatorios");
+    const c = await db.prepare("SELECT id FROM clients WHERE id = ?").bind(clientId).first();
+    if (!c) return err("Cliente no encontrado", 404);
+    const p = await db.prepare(
+      `SELECT id, status FROM pieces WHERE client_id = ? AND (video_ref = ? OR REPLACE(video_ref, '-', '_') = ?)`
+    ).bind(clientId, videoRef, videoRef.replace(/-/g, "_")).first();
+    if (!p) return err("Pieza no encontrada para ese video_ref", 404);
+    if (p.status === "scheduled" || p.status === "published") {
+      return j({ ok: false, piece_id: p.id, status: p.status, changed: false, motivo: "la pieza ya pasó de edición" });
+    }
+    if (p.status !== "editing") {
+      await db.prepare("UPDATE pieces SET status = 'editing', updated_at = datetime('now') WHERE id = ?").bind(p.id).run();
+    }
+    return j({ ok: true, piece_id: p.id, status: "editing", changed: p.status !== "editing" });
   }
 
   // T3.1/T3.2 — hook del agente investigador: propone 3 referentes fiables + mapa de 5 del nicho
@@ -987,11 +1029,12 @@ async function handle(req, env, ctx) {
       if (!file || typeof file === "string" || !pieceId) return err("Archivo y pieza obligatorios");
       const p = await db.prepare("SELECT id, day, title, status, video_ref FROM pieces WHERE id = ? AND client_id = ?").bind(pieceId, me.id).first();
       if (!p) return err("Pieza no encontrada", 404);
-      // convención NAS: CLIENTE_CF-0001_Tn.ext (toma = nº de assets previos de la pieza + 1)
+      // convención NAS (T6.1): CLIENTE_CF_NNNN_Tn.ext (toma = nº de assets previos de la pieza + 1)
       const prev = await db.prepare("SELECT COUNT(*) AS n FROM assets WHERE piece_id = ?").bind(pieceId).first();
       const ext = (file.name.match(/\.([a-z0-9]+)$/i) || [, "mp4"])[1].toLowerCase();
-      const nombreToma = `${me.slug.toUpperCase()}_${p.video_ref || "CF-" + pieceId}_T${(prev ? prev.n : 0) + 1}.${ext}`;
-      const key = `${me.slug}/${p.video_ref || pieceId}/${nombreToma}`;
+      const ref = canonRef(p.video_ref, pieceId);
+      const nombreToma = `${me.slug.toUpperCase()}_${ref}_T${(prev ? prev.n : 0) + 1}.${ext}`;
+      const key = `${me.slug}/${ref}/${nombreToma}`;
       await env.DROPS.put(key, file.stream(), { httpMetadata: { contentType: file.type || "video/mp4" } });
       await db.prepare("INSERT INTO assets (piece_id, client_id, r2_key, filename, size) VALUES (?,?,?,?,?)")
         .bind(pieceId, me.id, key, nombreToma, file.size).run();

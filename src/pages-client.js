@@ -97,6 +97,17 @@ const APP_CSS = `
   .cal .pieza:hover{background:var(--crema);}
   .cal .pieza .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:1px;}
   .cal .pieza .st{display:block;font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:8.5px;letter-spacing:.1em;color:var(--gris);margin-top:3px;text-transform:uppercase;}
+  /* T6.8 (fase F): marca «EN EDICIÓN» en el día del plan — mismo estilo de estados, realzada */
+  .cal .pieza .st.editando{color:var(--tinta);font-weight:700;}
+  /* T6.8 (fase F): desplegable por quincena en MIS VÍDEOS (aquí ambas Q son visibles) */
+  .gq{margin-top:14px;border:1.5px solid var(--linea);border-radius:12px;background:#fff;overflow:hidden;}
+  .gq summary{cursor:pointer;list-style:none;padding:14px 18px;display:flex;gap:10px;align-items:center;justify-content:space-between;font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--tinta);}
+  .gq summary::-webkit-details-marker{display:none;}
+  .gq summary:hover{background:var(--crema);}
+  .gq[open] summary{border-bottom:1.5px solid var(--linea);}
+  .gq .cnt{font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:10px;font-weight:600;letter-spacing:.1em;color:var(--gris);text-transform:uppercase;}
+  .gq .cuerpo{padding:16px;}
+  .qlock{display:inline-flex;align-items:center;gap:5px;background:var(--tinta);color:var(--crema);border-radius:4px;padding:5px 10px;font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;white-space:nowrap;}
   .leyenda{display:flex;gap:18px;flex-wrap:wrap;margin-top:16px;font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--gris);}
   .leyenda .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:0;}
   .periodos{display:flex;gap:14px;flex-wrap:wrap;margin-bottom:26px;}
@@ -719,7 +730,8 @@ export function appPage() {
         const quincena = (!esMesQ || !enQActiva(d)) ? ' q2' : '';
         cells += '<div class="dia' + quincena + (ds === hoy ? ' hoy' : '') + '"><span>' + d + '</span>' +
           ps.map((p) => '<div class="pieza" data-det="' + p.id + '" title="Ver detalle"><span class="dot" style="background:' + (DOT[p.stage] || '#999') + '"></span>' + esc(corto(p.title)) +
-            '<span class="st">' + (STATUS[p.status] || p.status) + '</span></div>').join('') + '</div>';
+            // T6.8: pieza forzada a «en edición» (hook /api/hooks/editing o lazy) marcada en el día
+            '<span class="st' + (p.status === 'editing' ? ' editando' : '') + '">' + (STATUS[p.status] || p.status) + '</span></div>').join('') + '</div>';
       }
       $('#view').innerHTML = sincBanner + badges + '<div class="mesnav"><button id="pmes">←</button><div class="m">' + MESES[m-1] + ' ' + y + '</div><button id="nmes">→</button></div>' +
         '<div class="cal">' + cells + '</div>' +
@@ -1050,28 +1062,59 @@ export function appPage() {
       if (!piezas.length) {
         html += '<div class="vacio" style="margin-top:28px;">Todavía no has soltado ningún vídeo.<br><span style="font-size:14px;">Cuando grabes la pieza del día, suéltala aquí (o graba directo en ESTUDIO) y aparecerá con su estado.</span></div>';
       } else {
-        html += '<p class="introf" style="margin-top:10px;">Todo lo que has soltado, con sus tomas. Reprodúcelas aquí, descárgalas, reemplázalas o elimínalas.</p><div class="galeria">';
+        // T6.8 (fase F): MIS VÍDEOS agrupado por quincena (Q1 = días 1-15, Q2 = 16-fin de mes). Aquí
+        // AMBAS quincenas son visibles — el gating de la Fase E es del PLAN (calendario), no de las
+        // tomas ya subidas. Abierta por defecto: la quincena en curso; si no tiene tomas, la última.
+        // Pieza en edición (hook /api/hooks/editing o lazy) → candado «Bloqueado en edición» y las
+        // acciones de tomas (Reemplazar/Eliminar/Añadir) cerradas mientras el editor la tiene:
+        // reproducir y descargar siguen. Igual que el gating de quincena, el bloqueo es de UI.
+        const hoyG = S.plan.today || new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Madrid' });
+        const qh = hoyG.split('-').map(Number);
+        const qHoy = qh[2] <= 15 ? 1 : 2;
+        const claveHoy = qh[0] + '-' + String(qh[1]).padStart(2, '0') + '-Q' + qHoy;
+        const grupos = {};
+        const orden = [];
         for (const p of piezas) {
-          const fbBtns = p.status === 'published'
-            ? '<div class="fbx"><button class="fbb' + (p.vote === 'mas' ? ' on' : '') + '" data-fbp="' + p.id + '" data-v="mas">▲ Más como esta</button>' +
-              '<button class="fbb' + (p.vote === 'menos' ? ' on' : '') + '" data-fbp="' + p.id + '" data-v="menos">▼ Menos así</button></div>' : '';
-          html += '<div class="vcard">' +
-            '<div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap;">' +
-            '<div class="mono" style="font-size:10px;letter-spacing:.14em;color:var(--gris);text-transform:uppercase;">' + esc(fmtFecha(p.day)) + ' · ' + (FMT[p.format] || esc(p.format || '')) + '</div>' +
-            '<span class="chip ghost">' + (STATUS[p.status] || esc(p.status)) + '</span></div>' +
-            '<div style="font-size:18px;font-weight:500;line-height:1.3;" data-det="' + p.id + '" title="Ver detalle" class="titlink">' + esc(p.title) + '</div>' +
-            p.takes.map((t, i) => {
-              const nombre = p.takes.length > 1 ? 'Toma ' + (i + 1) + ' · ' : '';
-              return '<div class="take">' +
-                '<video controls preload="metadata" src="/api/take/' + t.id + '"></video>' +
-                '<div class="meta">' + nombre + esc(t.filename) + ' · ' + (Math.round((t.size || 0) / 104857.6) / 10) + ' MB · ' + esc(String(t.uploaded_at || '').slice(0, 10)) + '</div>' +
-                '<div class="vacc"><a class="go" href="/api/take/' + t.id + '?dl=1">Descargar</a>' +
-                '<button class="go ghost" data-rept="' + t.id + '" data-piece="' + p.id + '">Reemplazar</button>' +
-                '<button class="go danger" data-delt="' + t.id + '">Eliminar</button></div></div>';
-            }).join('') +
-            '<div class="vacc"><button class="go ghost" data-add="' + p.id + '">+ Añadir toma</button></div>' + fbBtns + '</div>';
+          const clave = p.day.slice(0, 7) + '-Q' + (Number(p.day.slice(8, 10)) <= 15 ? 1 : 2);
+          if (!grupos[clave]) { grupos[clave] = []; orden.push(clave); }
+          grupos[clave].push(p);
         }
-        html += '</div>';
+        orden.sort();
+        const idxHoy = orden.indexOf(claveHoy);
+        const abierta = (clave) => (idxHoy >= 0 ? clave === claveHoy : orden.indexOf(clave) === orden.length - 1);
+        html += '<p class="introf" style="margin-top:10px;">Todo lo que has soltado, con sus tomas, por quincena. Reprodúcelas aquí, descárgalas, reemplázalas o elimínalas.</p>';
+        for (const clave of orden) {
+          const mm = clave.split('-Q');
+          html += '<details class="gq"' + (abierta(clave) ? ' open' : '') + '>' +
+            '<summary><span>Quincena ' + mm[1] + ' · ' + MESES_C[Number(mm[0].slice(5, 7)) - 1] + ' ' + mm[0].slice(0, 4) + '</span>' +
+            '<span class="cnt">' + grupos[clave].length + ' vídeo' + (grupos[clave].length > 1 ? 's' : '') + '</span></summary>' +
+            '<div class="cuerpo"><div class="galeria">';
+          for (const p of grupos[clave]) {
+            const enEdicion = p.status === 'editing';
+            const fbBtns = p.status === 'published'
+              ? '<div class="fbx"><button class="fbb' + (p.vote === 'mas' ? ' on' : '') + '" data-fbp="' + p.id + '" data-v="mas">▲ Más como esta</button>' +
+                '<button class="fbb' + (p.vote === 'menos' ? ' on' : '') + '" data-fbp="' + p.id + '" data-v="menos">▼ Menos así</button></div>' : '';
+            html += '<div class="vcard">' +
+              '<div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap;">' +
+              '<div class="mono" style="font-size:10px;letter-spacing:.14em;color:var(--gris);text-transform:uppercase;">' + esc(fmtFecha(p.day)) + ' · ' + (FMT[p.format] || esc(p.format || '')) + '</div>' +
+              (enEdicion
+                ? '<span class="qlock">🔒 Bloqueado en edición</span>'
+                : '<span class="chip ghost">' + (STATUS[p.status] || esc(p.status)) + '</span>') + '</div>' +
+              '<div style="font-size:18px;font-weight:500;line-height:1.3;" data-det="' + p.id + '" title="Ver detalle" class="titlink">' + esc(p.title) + '</div>' +
+              p.takes.map((t, i) => {
+                const nombre = p.takes.length > 1 ? 'Toma ' + (i + 1) + ' · ' : '';
+                return '<div class="take">' +
+                  '<video controls preload="metadata" src="/api/take/' + t.id + '"></video>' +
+                  '<div class="meta">' + nombre + esc(t.filename) + ' · ' + (Math.round((t.size || 0) / 104857.6) / 10) + ' MB · ' + esc(String(t.uploaded_at || '').slice(0, 10)) + '</div>' +
+                  '<div class="vacc"><a class="go" href="/api/take/' + t.id + '?dl=1">Descargar</a>' +
+                  (enEdicion ? '' :
+                    '<button class="go ghost" data-rept="' + t.id + '" data-piece="' + p.id + '">Reemplazar</button>' +
+                    '<button class="go danger" data-delt="' + t.id + '">Eliminar</button>') + '</div></div>';
+              }).join('') +
+              (enEdicion ? '' : '<div class="vacc"><button class="go ghost" data-add="' + p.id + '">+ Añadir toma</button></div>') + fbBtns + '</div>';
+          }
+          html += '</div></div></details>';
+        }
       }
       html += '<div class="card" style="margin-top:34px;">' +
         '<div class="bloque" style="margin-top:0;"><div class="k">Necesito una pieza</div><div class="v" style="font-size:15px;color:var(--gris);">¿Tienes un evento, un lanzamiento, una noticia? Pídemela y la encajo en tu plan.</div></div>' +

@@ -3,7 +3,8 @@
 
 Genera el plan MENSUAL de piezas (2 quincenas, ~10 piezas L-V por quincena)
 con los campos EXACTOS de la tabla `pieces` (schema.sql:137-153) y el cuerpo
-que traga `POST /api/admin/pieces` (upsert por día, src/worker.js:1292-1316).
+que traga `POST /api/admin/pieces` (upsert por día, src/worker.js:1292-1316):
+{client_id, mes, pieces} — solo hay que rellenar `client_id` antes de postear.
 
 Dos modos:
   · DEFAULT (sin --llm): DEMO dry-run — plan ficticio marcado [DEMO], solo
@@ -369,9 +370,12 @@ def main(argv=None) -> int:
             print(f"  · {e}")
         return 1
 
-    # 3 · escribir salida {"mes": ..., "piezas": [...]} — SOLO tras validar
-    salida = {"mes": args.mes,
-              "piezas": [{k: p[k] for k in CAMPOS_PIEZA} for p in plan["pieces"]]}
+    # 3 · escribir salida {client_id: null, mes, pieces} — cuerpo de
+    # POST /api/admin/pieces; Pablo rellena client_id antes de postear
+    # (Number(null)=0 ⇒ el endpoint responde 400 si se sube sin rellenar)
+    salida = {"client_id": None,
+              "mes": args.mes,
+              "pieces": [{k: p[k] for k in CAMPOS_PIEZA} for p in plan["pieces"]]}
     try:
         Path(args.out).write_text(
             json.dumps(salida, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -380,10 +384,10 @@ def main(argv=None) -> int:
 
     por_q = {1: 0, 2: 0}
     por_stage = {s: 0 for s in STAGES}
-    for p in salida["piezas"]:
+    for p in salida["pieces"]:
         por_q[quincena_de(p["day"])] += 1
         por_stage[p["stage"]] += 1
-    print(f"\nOK: {args.out} — {len(salida['piezas'])} piezas · "
+    print(f"\nOK: {args.out} — {len(salida['pieces'])} piezas · "
           f"Q1={por_q[1]} Q2={por_q[2]} · " +
           " ".join(f"{s}={n}" for s, n in por_stage.items() if n))
     print("Siguiente paso (manual): Pablo revisa pieza a pieza y sube vía /admin "

@@ -330,6 +330,18 @@ export function adminPage() {
           dato('Marca / nicho', l.marca) + dato('Instagram', l.instagram) +
           '<div style="grid-column:1/-1;"><label>Mensaje</label><div style="padding:10px 0;font-size:15px;white-space:pre-wrap;">' + esc(l.mensaje || '—') + '</div></div>' +
         '</div></section>' +
+        (['call_venta', 'confirmado', 'cliente'].indexOf(l.status) !== -1
+          ? '<section><h2>Call de venta · captura</h2>' +
+            '<div class="mb"><label>Transcript de la call de venta (Meet)</label>' +
+            '<textarea id="lventrans" rows="10" placeholder="Pega aquí el transcript de Google Meet cuando la llamada esté hecha.">' + esc(l.venta_transcript || '') + '</textarea>' +
+            '<p style="margin-top:10px;"><button class="btn" id="lvt_save">Guardar transcript</button>' +
+            '<span class="hint" style="margin-left:14px;">Al crear el cliente, este transcript viaja a su onboarding (call transcript) automáticamente.</span></p><div class="fb" id="lvt_fb"></div></div>' +
+            '<div><label>Form de Ana (lo que rellena al captar)</label>' +
+            '<textarea id="lanaform" rows="7" placeholder="Objetivo, referentes, disponibilidad, objeciones…">' + esc(l.ana_form || '') + '</textarea>' +
+            '<p style="margin-top:10px;"><button class="btn" id="laf_save">Guardar form de Ana</button>' +
+            '<span class="hint" style="margin-left:14px;">También viaja al onboarding al convertir la solicitud en cliente.</span></p><div class="fb" id="laf_fb"></div></div>' +
+            '</section>'
+          : '') +
         '<section><h2>Notas del proceso comercial</h2>' +
           '<textarea id="lnotas" rows="6">' + esc(l.notas || '') + '</textarea>' +
           '<p style="margin-top:12px;"><button class="btn" id="lnsave">Guardar notas</button>' +
@@ -356,6 +368,18 @@ export function adminPage() {
           await api('/api/admin/lead/' + l.id, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ notas: $('#lnotas').value }) });
           fb('#ln_fb', 'Notas guardadas', true);
         } catch (e) { fb('#ln_fb', e.message, false); }
+      };
+      if ($('#lvt_save')) $('#lvt_save').onclick = async () => {
+        try {
+          await api('/api/admin/lead/' + l.id, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ venta_transcript: $('#lventrans').value }) });
+          fb('#lvt_fb', 'Transcript guardado', true);
+        } catch (e) { fb('#lvt_fb', e.message, false); }
+      };
+      if ($('#laf_save')) $('#laf_save').onclick = async () => {
+        try {
+          await api('/api/admin/lead/' + l.id, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ana_form: $('#lanaform').value }) });
+          fb('#laf_fb', 'Form de Ana guardado', true);
+        } catch (e) { fb('#laf_fb', e.message, false); }
       };
       $('#l_del').onclick = async () => {
         if (!confirm('¿Borrar la solicitud de ' + l.nombre + '? Se borran también sus notas. No se puede deshacer.')) return;
@@ -442,8 +466,9 @@ export function adminPage() {
         '<section><h2>Ficha de onboarding</h2>' + formFicha() + '</section>' +
         '<section><h2>Onboarding · llamada, dossier de Ana e investigación</h2>' +
           '<div class="fichagrid" style="grid-template-columns:1fr;">' +
-          '<div><label>Call transcript (llamada de cualificación / venta)</label><textarea id="onb_call" rows="10">' + esc((S.D.onboarding || {}).call_transcript || '') + '</textarea></div>' +
+          '<div><label>Call transcript — call de venta (Meet)</label><textarea id="onb_call" rows="10">' + esc((S.D.onboarding || {}).call_transcript || '') + '</textarea></div>' +
           '<div><label>Info que pasa Ana de antemano (dossier)</label><textarea id="onb_ana" rows="8">' + esc((S.D.onboarding || {}).ana_brief || '') + '</textarea></div>' +
+          '<div><label>Form de Ana (captación)</label><textarea id="onb_anaform" rows="6">' + esc((S.D.onboarding || {}).ana_form || '') + '</textarea></div>' +
           '<div><label>Investigación (nicho, referentes, ganchos que funcionan)</label><textarea id="onb_inv" rows="8">' + esc((S.D.onboarding || {}).investigacion || '') + '</textarea></div>' +
           '<div><label>Notas de redacción y plan de contenido</label><textarea id="onb_notas" rows="6">' + esc((S.D.onboarding || {}).notas || '') + '</textarea></div>' +
           '</div>' +
@@ -509,7 +534,7 @@ export function adminPage() {
       $('#onb_save').onclick = async () => {
         try {
           const r = await api('/api/admin/onboarding/' + S.cid, {method:'PATCH', headers:{'content-type':'application/json'},
-            body: JSON.stringify({call_transcript: $('#onb_call').value, ana_brief: $('#onb_ana').value, investigacion: $('#onb_inv').value, notas: $('#onb_notas').value})});
+            body: JSON.stringify({call_transcript: $('#onb_call').value, ana_brief: $('#onb_ana').value, ana_form: $('#onb_anaform').value, investigacion: $('#onb_inv').value, notas: $('#onb_notas').value})});
           fb('#onb_fb', 'Onboarding guardado (' + r.updated_at + ' UTC)', true);
         } catch (e) { fb('#onb_fb', e.message, false); }
       };

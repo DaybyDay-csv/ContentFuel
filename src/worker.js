@@ -1004,9 +1004,11 @@ async function handle(req, env, ctx) {
       const b = await req.json().catch(() => ({}));
       const ESTADOS = ["recibida", "atendida", "call_venta", "confirmado"];
       if ("status" in b && !ESTADOS.includes(b.status)) return err("status no válido (recibida, atendida, call_venta, confirmado)");
-      if (!("status" in b) && !("notas" in b)) return err("Nada que actualizar");
+      if (!("status" in b) && !("notas" in b) && !("venta_transcript" in b) && !("ana_form" in b)) return err("Nada que actualizar");
       if ("status" in b) await db.prepare("UPDATE leads SET status = ? WHERE id = ?").bind(b.status, Number(mLead[1])).run();
       if ("notas" in b) await db.prepare("UPDATE leads SET notas = ? WHERE id = ?").bind(String(b.notas ?? "").slice(0, 100000), Number(mLead[1])).run();
+      if ("venta_transcript" in b) await db.prepare("UPDATE leads SET venta_transcript = ? WHERE id = ?").bind(String(b.venta_transcript ?? "").slice(0, 400000), Number(mLead[1])).run();
+      if ("ana_form" in b) await db.prepare("UPDATE leads SET ana_form = ? WHERE id = ?").bind(String(b.ana_form ?? "").slice(0, 200000), Number(mLead[1])).run();
       const l = await db.prepare("SELECT * FROM leads WHERE id = ?").bind(Number(mLead[1])).first();
       return j({ ok: true, lead: l });
     }
@@ -1040,7 +1042,9 @@ async function handle(req, env, ctx) {
         } catch (_) { slug = base + "-" + (i + 2); }
       }
       if (!clientId) return err("No se pudo crear el cliente (conflicto de slug)", 500);
-      await db.prepare("INSERT INTO onboarding (client_id, lead_id) VALUES (?,?)").bind(clientId, lead.id).run();
+      // la fila nace vacía: el transcript de la call de venta y el form de Ana viajan al onboarding
+      await db.prepare("INSERT INTO onboarding (client_id, lead_id, call_transcript, ana_form) VALUES (?,?,?,?)")
+        .bind(clientId, lead.id, lead.venta_transcript || "", lead.ana_form || "").run();
       await db.prepare("UPDATE leads SET status = 'cliente', client_id = ? WHERE id = ?").bind(clientId, lead.id).run();
       return j({ ok: true, client_id: clientId, code });
     }
@@ -1049,15 +1053,17 @@ async function handle(req, env, ctx) {
       const b = await req.json().catch(() => ({}));
       const call = String(b.call_transcript ?? "").slice(0, 400000);
       const ana = String(b.ana_brief ?? "").slice(0, 200000);
+      const anaForm = String(b.ana_form ?? "").slice(0, 200000);
       const inv = String(b.investigacion ?? "").slice(0, 200000);
       const notas = String(b.notas ?? "").slice(0, 200000);
       await db.prepare(
-        `INSERT INTO onboarding (client_id, call_transcript, ana_brief, investigacion, notas, updated_at)
-         VALUES (?,?,?,?,?, datetime('now'))
+        `INSERT INTO onboarding (client_id, call_transcript, ana_brief, ana_form, investigacion, notas, updated_at)
+         VALUES (?,?,?,?,?,?, datetime('now'))
          ON CONFLICT(client_id) DO UPDATE SET call_transcript = excluded.call_transcript,
-           ana_brief = excluded.ana_brief, investigacion = excluded.investigacion,
+           ana_brief = excluded.ana_brief, ana_form = excluded.ana_form,
+           investigacion = excluded.investigacion,
            notas = excluded.notas, updated_at = datetime('now')`
-      ).bind(Number(mOnb[1]), call, ana, inv, notas).run();
+      ).bind(Number(mOnb[1]), call, ana, anaForm, inv, notas).run();
       return j({ ok: true, updated_at: new Date().toISOString().slice(0, 19).replace("T", " ") });
     }
 

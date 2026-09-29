@@ -27,10 +27,12 @@ const APP_CSS = `
   .wrap{max-width:900px;margin:0 auto;padding:44px 30px 80px;}
   .saludo{font-size:40px;font-weight:400;line-height:1.1;letter-spacing:-.01em;}
   .saludo em{font-style:italic;}
-  .estrategia{margin-top:12px;font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:12px;letter-spacing:.08em;color:var(--gris);text-transform:uppercase;}
+  .metafila{font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--gris);}
+  /* Rediseño HOY: HOY ya no emite .fasebanner ni .estrategia. El .fasebanner se conserva porque renderGaleria
+     (MIS VÍDEOS) sigue usándolas, normalizado a paleta (informe 4.2 «normalizar a paleta»): los tokens verdes/ámbar
+     de fase (#2E6B4F/#EDF2EC, #B07D2B/#F5EFDF) están eliminados — grabación y edición heredan el estilo base
+     tinta/#fff; la fase ya la dice el texto del banner. La variante oscura de calendarización ya era paleta. */
   .fasebanner{margin-top:20px;border:1.5px solid var(--tinta);border-radius:12px;padding:16px 20px;background:#fff;display:flex;gap:16px;align-items:center;}
-  .fasebanner.fase-grabacion{border-color:#2E6B4F;background:#EDF2EC;}
-  .fasebanner.fase-edicion{border-color:#B07D2B;background:#F5EFDF;}
   .fasebanner.fase-calendarizacion{border-color:var(--tinta);background:var(--elevado);color:var(--crema);}
   .fasebanner.fase-calendarizacion .fase-d{color:var(--gris-suave);}
   .fase-icon{font-size:28px;}
@@ -51,16 +53,24 @@ const APP_CSS = `
   details.guion summary{cursor:pointer;padding:14px 20px;font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:11.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--gris-suave);list-style:none;}
   details.guion summary::marker{display:none;}
   details.guion .script{padding:6px 22px 20px;font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:13.5px;line-height:1.7;white-space:pre-wrap;}
-  details.guion .copiar{margin:0 22px 20px;padding:8px 14px;font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;background:transparent;color:var(--crema);border:1px solid #4A4854;border-radius:6px;}
+  .copiar{min-height:44px;padding:13px 18px;font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;background:transparent;color:var(--tinta);border:1px solid var(--linea);border-radius:8px;cursor:pointer;}
+  .copiar.primario{background:var(--tinta);color:var(--crema);border-color:var(--tinta);}
+  .modal .copiar{margin-top:12px;}
+  .estadotit{display:block;margin-top:18px;font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:13px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;}
+  .acciones{display:flex;gap:12px;flex-wrap:wrap;}
   .drop{margin-top:28px;border:1.5px dashed var(--gris-suave);border-radius:12px;padding:38px 26px;text-align:center;color:var(--gris);transition:all .15s;cursor:pointer;}
   .drop.over{border-color:var(--tinta);color:var(--tinta);background:#fff;}
+  .drop.protagonista{border:1.5px solid var(--tinta);background:#fff;}
+  .drop.compacta{padding:14px 16px;}
+  .drop.compacta .d1{font-size:12px;}
   .drop .d1{font-size:19px;font-weight:500;}
   .drop .d2{font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;margin-top:8px;color:var(--gris);}
   .progreso{margin-top:16px;height:6px;background:var(--linea);border-radius:3px;overflow:hidden;display:none;}
   .progreso i{display:block;height:100%;width:0;background:var(--tinta);transition:width .2s;}
   .cadena{margin-top:24px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
   .cadena .estado{font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;padding:6px 12px;border-radius:999px;border:1px solid var(--linea);color:var(--gris);}
-  .cadena .estado.on{background:var(--tinta);border-color:var(--tinta);color:var(--crema);}
+  .cadena .estado.done{border-color:var(--linea);color:var(--gris);background:transparent;}
+  .cadena .estado.actual{background:var(--tinta);border-color:var(--tinta);color:var(--crema);}
   .cadena .flecha{color:var(--gris-suave);}
   .proxima{border:1px solid var(--linea);border-radius:10px;padding:18px 22px;margin-top:28px;background:#fff;cursor:pointer;transition:border-color .12s;width:100%;text-align:left;}
   .proxima:hover{border-color:var(--tinta);}
@@ -127,7 +137,7 @@ const APP_CSS = `
   .fcard .badge.soon{background:transparent;color:var(--gris);border:1px dashed var(--gris-suave);}
   .fcard .votos{color:var(--gris);font-size:13px;font-style:italic;}
   .fcard button.go.voted{background:#EDF2EC;color:#2E6B4F;border:1.5px solid #C9D8CD;}
-  #sosbtn{position:fixed;right:26px;bottom:26px;z-index:18;width:52px;height:52px;border-radius:50%;border:1.5px solid var(--tinta);background:var(--tinta);color:var(--crema);font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:24px;font-weight:700;cursor:pointer;box-shadow:0 10px 26px rgba(20,19,26,.25);}
+  #sosbtn{position:fixed;right:26px;bottom:26px;z-index:18;width:52px;height:52px;border-radius:50%;border:1.5px solid var(--tinta);background:var(--tinta);color:var(--crema);font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:24px;font-weight:700;cursor:pointer;box-shadow:0 0 0 3px var(--crema),0 10px 26px rgba(20,19,26,.25);}
   #sosbtn:hover{background:var(--rojo);border-color:var(--rojo);}
   .sosov{position:fixed;inset:0;background:rgba(20,19,26,.55);display:none;align-items:center;justify-content:center;z-index:22;padding:20px;}
   .sosov.on{display:flex;}
@@ -185,8 +195,9 @@ const APP_CSS = `
   .delta.up{background:#EDF2EC;color:#2E6B4F;border:1px solid #C9D8CD;}
   .delta.down{background:#F6EFEA;color:var(--rojo);border:1px solid #E5CFC9;}
   /* ---- modal tier ---- */
-  .overlay{position:fixed;inset:0;background:rgba(20,19,26,.55);display:none;align-items:center;justify-content:center;z-index:20;padding:20px;}
+  .overlay{position:fixed;inset:0;background:rgba(20,19,26,.55);display:none;align-items:center;justify-content:center;z-index:20;padding:20px;overflow-y:auto;-webkit-overflow-scrolling:touch;}
   .overlay.on{display:flex;}
+  @media (max-width:899px){ .overlay{align-items:flex-start;} .modal{margin:10px 0 40px;} }
   .modal{background:var(--crema);color:var(--tinta);max-width:460px;width:100%;border-radius:14px;padding:30px;border:1.5px solid var(--linea);box-shadow:0 20px 50px rgba(20,19,26,.22);}
   .modal .chip{display:inline-block;}
   .modal h3{font-size:26px;font-weight:500;margin-top:14px;line-height:1.2;}
@@ -243,11 +254,11 @@ const APP_CSS = `
   .recov .cam.espejo{transform:scaleX(-1);}
   #recov #scrvideo{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;}
   #recov .pip{position:absolute;right:24px;bottom:96px;width:22vw;max-width:340px;aspect-ratio:16/10;object-fit:cover;border-radius:14px;border:2px solid rgba(250,248,243,.45);z-index:3;background:#000;}
-  .recov .tplayer{position:absolute;left:50%;transform:translateX(-50%);top:52px;width:min(820px,92vw);height:76vh;background:rgba(20,19,26,.45);color:#FFFFFF;border:1.5px solid rgba(250,248,243,.2);border-radius:16px;backdrop-filter:blur(2px);}
+  .recov .tplayer{position:absolute;left:50%;transform:translateX(-50%);top:52px;width:min(820px,92vw);height:76vh;background:rgba(20,19,26,.25);color:#FFFFFF;border:1.5px solid rgba(250,248,243,.2);border-radius:16px;backdrop-filter:none;}
   .recov .tplayer .tpscroll{position:absolute;inset:0;overflow-y:auto;scrollbar-width:none;}
   .recov .tplayer .tpscroll::-webkit-scrollbar{display:none;}
   .recov .tplayer .tpinner{padding:55% 40px 40px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-weight:500;}
-  .recov .tplayer .tpline{font-size:calc(var(--tpfs,26px) * 1.3);line-height:1.6;margin-bottom:1.2em;text-shadow:0 1px 3px rgba(0,0,0,.6);}
+  .recov .tplayer .tpline{font-size:calc(var(--tpfs,26px) * 1.3);line-height:1.6;margin-bottom:1.2em;text-shadow:0 2px 6px rgba(0,0,0,.95),0 0 3px rgba(0,0,0,.9);font-weight:500;}
   .recov .tpbar{position:absolute;left:50%;transform:translateX(-50%);top:8px;width:min(820px,92vw);height:36px;background:rgba(20,19,26,.85);border-radius:10px;display:flex;align-items:center;gap:8px;padding:0 12px;color:var(--crema);font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;z-index:6;}
   .recov .tpbar button{background:rgba(250,248,243,.12);border:1px solid rgba(250,248,243,.3);color:var(--crema);border-radius:6px;padding:6px 10px;font-family:inherit;font-size:11px;font-weight:600;cursor:pointer;}
   .recov .tpbar button:hover{background:rgba(250,248,243,.25);}
@@ -277,10 +288,13 @@ const APP_CSS = `
     .mhead .brand span{font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;}
     .mhead a{font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:11px;color:var(--gris);text-decoration:none;border-bottom:1px solid var(--linea);}
     .bottombar{display:flex;position:fixed;bottom:0;left:0;right:0;background:var(--tinta);z-index:15;padding-bottom:env(safe-area-inset-bottom);}
-    .bottombar button{flex:1;min-width:0;background:none;border:none;color:var(--gris-suave);font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:8.5px;font-weight:600;letter-spacing:.06em;padding:13px 0 15px;text-transform:uppercase;}
+    .bottombar button{flex:1;min-width:0;background:none;border:none;color:var(--gris-suave);font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:9px;font-weight:600;letter-spacing:.06em;padding:19px 0 21px;text-transform:uppercase;}
     .bottombar button.on{color:var(--crema);border-top:2px solid var(--crema);}
     .fgrid{grid-template-columns:1fr;}
-    .podio{grid-template-columns:1fr;}
+    .podio{grid-template-columns:1fr 1fr;gap:10px;}
+    .podio .p{padding:12px 12px 10px;}
+    .podio .p.p1{grid-column:1/-1;}
+    .podio video{max-height:150px;}
     .galeria{grid-template-columns:1fr;}
     .studio-grid{grid-template-columns:1fr;}
     .saludo{font-size:30px;}
@@ -291,6 +305,7 @@ const APP_CSS = `
     .cadena{gap:6px;}
     .cadena .estado{padding:5px 9px;font-size:9px;letter-spacing:.08em;}
     .cadena .flecha{display:none;}
+    .cadenacompleta{display:none;}
     .cal{gap:4px;grid-template-columns:repeat(7,minmax(0,1fr));}
     .cal .dow{font-size:8px;letter-spacing:.06em;}
     .cal .dia{min-height:58px;padding:5px;font-size:9.5px;}
@@ -301,7 +316,7 @@ const APP_CSS = `
     .proxima{padding:16px;}
     /* evita el auto-zoom de iOS al enfocar campos */
     input,select,textarea{font-size:16px !important;}
-    .toast{bottom:calc(84px + env(safe-area-inset-bottom));max-width:92vw;text-align:center;}
+    .toast{bottom:calc(96px + env(safe-area-inset-bottom));max-width:92vw;text-align:center;}
     /* overlay de grabación: la barra de acciones envuelve en dos filas */
     .recov .recbar{flex-wrap:wrap;gap:8px;padding:12px 14px calc(12px + env(safe-area-inset-bottom));}
     .recov .recbar .sp{display:none;}
@@ -408,10 +423,10 @@ export function appPage() {
     <video class="cam" id="recvideo" autoplay playsinline muted></video>
     <video class="pip" id="recpip" autoplay playsinline muted style="display:none;"></video>
     <div class="tpbar">
-      <button id="rca-">A−</button>
-      <span id="rcav">26</span>
-      <button id="rca+">A+</button>
-      <button id="rcdark">Fondo claro</button>
+      <button id="rcadown">A−</button>
+      <span id="rcav">30</span>
+      <button id="rcaup">A+</button>
+      <button id="rcdark">Texto más legible</button>
       <span class="sp"></span>
       <span class="rectime" id="rectime2">00:00</span>
     </div>
@@ -480,54 +495,76 @@ export function appPage() {
 
     // ---------- HOY ----------
     function chipEstado(p) {
+      // Rediseño HOY: una lectura única (estadotit) + la cadena completa en tenue debajo (oculta en móvil).
+      // Numeración: regla única índice+1 (planned=PASO 1, grabado=2, editing=3, scheduled=4); published lleva fecha, no número.
       const pasos = ['planned','grabado','editing','scheduled','published'];
       const idx = pasos.indexOf(p.status);
+      const lectura = { planned:'TOCA GRABAR', grabado:'GRABADO', editing:'EN EDICIÓN', scheduled:'PROGRAMADO', published:'PUBLICADO' };
+      const cabeza = p.status === 'published'
+        ? 'PUBLICADO · ' + esc(fmtFecha(p.day))
+        : (lectura[p.status] || esc(p.status)) + ' · PASO ' + (idx + 1) + ' DE 5';
       const nombres = ['PLANIFICADO','GRABADO','EN EDICIÓN','PROGRAMADO','PUBLICADO'];
-      return '<div class="cadena">' + nombres.map((n,i) =>
-        '<span class="estado' + (idx >= i ? ' on' : '') + '">' + n + '</span>' +
+      const cadena = nombres.map((n,i) =>
+        '<span class="estado' + (i === idx ? ' actual' : (idx > i ? ' done' : '')) + '">' + n + '</span>' +
         (i < 4 ? '<span class="flecha">→</span>' : '')
-      ).join('') + '</div>';
+      ).join('');
+      return '<span class="estadotit">' + cabeza + '</span><div class="cadena cadenacompleta">' + cadena + '</div>';
     }
-    function tarjetaPieza(p, esHoy) {
+    function tarjetaPieza(p) {
+      // Rediseño HOY: la tarjeta es una hoja de ruta dirigida por p.status/p.asset (mismos datos, sin endpoints nuevos).
+      // Orden: meta de una línea → titular de estado → título → para quién → guion con acciones ENCIMA del texto →
+      // bullets → entrega condicional → resto del plan.
+      const publicado = p.status === 'published';
+      const esperandoVideo = (p.status === 'planned' && !p.asset);
+      const puedeGrabar = !!(p.script || (p.bullets && p.bullets.length));
+      // Fila de acciones: FUERA del guard de p.script — también hay salida a ESTUDIO en piezas con bullets y sin guion.
+      // Va ENCIMA del texto del guion (cabecera de la caja): copiable/alcanzable sin recorrer el guion en móvil.
+      const acciones = (p.script || puedeGrabar || publicado)
+        ? '<div class="acciones" style="margin-top:12px;">' +
+          (p.script ? '<button class="copiar" type="button">COPIAR GUIÓN</button>' : '') +
+          (puedeGrabar ? '<button class="copiar primario" type="button" id="irestudio">GRABAR EN ESTUDIO →</button>' : '') +
+          (publicado ? '<a href="#" data-ir="analisis" class="copiar" style="text-decoration:none;">VER RESULTADOS →</a>' : '') +
+          '</div>'
+        : '';
+      const entrega = esperandoVideo
+        ? '<div class="drop protagonista" id="dropzone"><div class="d1">Toca aquí para elegir el vídeo</div>' +
+          '<div class="d2">o arrástralo desde el ordenador</div>' +
+          '<div class="progreso"><i id="pbar"></i></div></div>' +
+          '<input type="file" id="fileinp" accept="video/*,.mp4,.mov" multiple style="display:none">'
+        : '<div class="drop compacta" id="dropzone"><div class="d1">+ Añadir otra toma</div>' +
+          '<div class="progreso"><i id="pbar"></i></div></div>' +
+          '<input type="file" id="fileinp" accept="video/*,.mp4,.mov" multiple style="display:none">';
       return '<div class="card">' +
-        '<div class="chips"><span class="chip">' + (esHoy ? 'HOY TE TOCA GRABAR' : 'PRÓXIMA PIEZA') + '</span>' +
-        '<span class="chip ghost">' + (STAGE[p.stage] || p.stage) + ' · ' + esc(fmtFecha(p.day)) + '</span>' +
-        '<span class="chip ghost">' + (FMT[p.format] || esc(p.format || '')) + '</span>' +
-        (p.video_ref ? '<span class="chip ghost">' + esc(p.video_ref) + '</span>' : '') + '</div>' +
+        '<div class="metafila">' + (STAGE[p.stage] || esc(p.stage)) + ' · ' + esc(fmtFecha(p.day)) + ' · ' + (FMT[p.format] || esc(p.format || '')) + '</div>' +
+        chipEstado(p) +
         '<div class="titulo">' + esc(p.title) + '</div>' +
-        (p.script ? '<div class="bloque"><div class="k">Guión palabra por palabra — ponte delante y graba</div>' +
-          '<div class="scriptopen" id="scripttxt">' + esc(p.script) + '</div>' +
-          '<button class="copiar" type="button" style="margin-top:12px;">Copiar guión</button></div>' : '') +
+        (p.why ? '<div class="bloque"><div class="k">Para quién lo grabas</div><div class="v" style="font-size:19px;">' + esc(p.why) + '</div></div>' : '') +
         (p.staging ? '<div class="bloque"><div class="k">Puesta en escena</div><div class="v">' + esc(p.staging) + '</div></div>' : '') +
-        (p.why ? '<div class="bloque"><div class="k">Para quién lo grabas</div><div class="v">' + esc(p.why) + '</div></div>' : '') +
+        (p.script
+          ? '<div class="bloque"><div class="k">GUIÓN</div>' + acciones +
+            '<div class="scriptopen" id="scripttxt">' + esc(p.script) + '</div></div>'
+          : (acciones ? '<div class="bloque">' + acciones + '</div>' : '')) +
         (p.bullets && p.bullets.length ? '<details style="margin-top:18px;"><summary style="cursor:pointer;font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--gris);">Si prefieres tus palabras (bullets)</summary>' +
           '<ul class="bullets" style="margin-top:12px;">' +
           p.bullets.map((b) => '<li>' + esc(b) + '</li>').join('') + '</ul></details>' : '') +
-        '<div class="drop" id="dropzone"><div class="d1">Arrastra aquí el vídeo cuando lo hayas grabado</div>' +
-        '<div class="d2">o haz clic para elegir el archivo</div>' +
-        '<div class="progreso"><i id="pbar"></i></div></div>' +
-        '<input type="file" id="fileinp" accept="video/*,.mp4,.mov" multiple style="display:none">' +
-        (p.asset ? '<div class="bloque"><div class="k">Ya subiste este vídeo</div><div class="v" style="font-size:13px;">' + esc(p.asset.filename) + ' — ' + esc(fmtFecha(String(p.asset.uploaded_at).slice(0, 10))) + '</div><div style="font-size:13px;color:var(--gris);margin-top:4px;">Si vuelves a soltar uno, se añade como toma nueva.</div></div>' : '') +
-        chipEstado(p) +
+        entrega +
+        (p.asset ? '<div class="bloque"><div class="k">Tus tomas</div><div class="v" style="font-size:13px;">' + esc(p.asset.filename) + ' — ' + esc(fmtFecha(String(p.asset.uploaded_at).slice(0, 10))) + ' · si sueltas otro vídeo, se añade como toma nueva</div></div>' : '') +
         '<div style="margin-top:18px;"><a href="#" data-ir="calendario" class="verplan">Ver el resto del plan →</a></div></div>';
     }
     function renderHoy() {
       const p = S.today, nx = S.next;
       const nombre = S.me.name.split(' ')[0];
       const q = S.plan.quincena;
-      let faseBanner = '';
+      let html = '<h1 class="saludo">Hola, <em>' + esc(nombre) + '</em> —</h1>';
+      // Cabecera de una línea: fase de la quincena en la metafila. diaQuincena es escala 1-15 (worker quincenaInfo):
+      // grabación = días 1-7, edición = días 8-14 (restamos 7), calendarización es 1 día y no lleva contador.
       if (q) {
-        const icono = q.fase === 'grabacion' ? '🎥' : q.fase === 'edicion' ? '✂️' : '📅';
-        faseBanner = '<div class="fasebanner fase-' + q.fase + '"><span class="fase-icon">' + icono + '</span><div><div class="fase-t">' + esc(q.faseLabel) + '</div>' +
-          (q.fase === 'grabacion'
-            ? '<div class="fase-d">Suelta aquí el contenido de la próxima quincena (' + q.piezasGrabadas + '/' + q.piezasVentana + ' grabadas)</div>'
-            : q.fase === 'edicion'
-              ? '<div class="fase-d">El equipo está editando tu contenido. Lo verás calendarizado en unos días.</div>'
-              : '<div class="fase-d">Tu contenido se está programando en tus redes.</div>') + '</div></div>';
+        const faseTxt = q.fase === 'grabacion' ? 'VENTANA DE GRABACIÓN · DÍA ' + q.diaQuincena + '/7'
+          : q.fase === 'edicion' ? 'SEMANA DE EDICIÓN · DÍA ' + (q.diaQuincena - 7) + '/7'
+          : 'CALENDARIZACIÓN';
+        html += '<div class="metafila" style="margin-top:10px;">' + esc(faseTxt) + '</div>';
       }
-      let html = '<h1 class="saludo">Hola, <em>' + esc(nombre) + '</em> —</h1>' + faseBanner;
-      if (S.me.strategy) html += '<div class="estrategia">' + esc(S.me.strategy) + '</div>';
-      if (p) html += tarjetaPieza(p, true);
+      if (p) html += tarjetaPieza(p);
       else if (S.plan.pieces && S.plan.pieces.length === 0 && S.me.style_status === 'pending') {
         html += '<div class="card" style="margin-top:28px;border-width:2px;">' +
           '<div class="chips"><span class="chip">ANTES DE LA LLAMADA</span></div>' +
@@ -543,7 +580,13 @@ export function appPage() {
           '<div class="v" style="font-size:16px;color:var(--gris);">Ya estamos preparando tu propuesta de estilo. La veremos juntos en la llamada de onboarding.</div></div></div>';
       }
       else if (S.plan.pieces && S.plan.pieces.length === 0) html += '<div class="vacio" style="margin-top:28px;">Tu plan llega tras la llamada de onboarding — lo cargamos nosotros y aquí te aparece día a día.<br><span style="font-size:14px;">¿Ya la tuviste? <a href="' + esc(S.me.contact) + '" target="_blank" rel="noopener" style="color:var(--tinta);">Escríbeme</a> y te lo monto hoy.</span></div>';
-      else html += '<div class="vacio" style="margin-top:28px;">Hoy no toca grabar. Disfruta el día — el plan sigue solo.<br><span style="font-size:14px;">¿Quieres adelantar contenido? <a href="#" id="irvideos" style="color:var(--tinta);">Súbelo en MIS VÍDEOS →</a></span></div>';
+      else {
+        // H12: el día vacío no deja al cliente a ciegas — le muestra en qué va su pieza (estado en curso).
+        const enCurso = (S.plan.pieces || []).find((x) => x.status === 'editing');
+        html += '<div class="vacio" style="margin-top:28px;">Hoy no toca grabar. Disfruta el día — el plan sigue solo.' +
+          (enCurso ? '<div class="metafila" style="margin-top:14px;">TU PIEZA: EN EDICIÓN · PASO 3 DE 5</div>' : '') +
+          '<br><span style="font-size:14px;">¿Quieres adelantar contenido? <a href="#" id="irvideos" style="color:var(--tinta);">Súbelo en MIS VÍDEOS →</a></span></div>';
+      }
       if (nx && !p) html += '<div class="proxima"><div class="k">Tu próxima pieza</div><div class="t">' + esc(fmtFecha(nx.day)) + ' · ' + esc(nx.title) + '</div>' +
         '<div style="display:flex;gap:20px;margin-top:12px;flex-wrap:wrap;">' +
         '<button class="ir" id="proxdet">Ver detalle y subir →</button>' +
@@ -576,8 +619,10 @@ export function appPage() {
       document.querySelectorAll('[data-ir]').forEach((a) => a.onclick = (e) => { e.preventDefault(); abrirTab(a.dataset.ir); });
       const proxD = $('#proxdet'); if (proxD) proxD.onclick = () => abrirDetallePieza(nx.id);
       const proxC = $('#proxcal'); if (proxC) proxC.onclick = () => abrirTab('calendario');
+      const ire = $('#irestudio');
+      if (ire) ire.onclick = () => { ST.pieceId = p.id; abrirTab('estudio'); }; // ST.pieceId ANTES de abrirTab: renderStudio solo aplica default si !ST.pieceId (sticky); stLoadPiece resetea notas/scriptOverride
       const copia = document.querySelector('.copiar');
-      if (copia) copia.onclick = () => { navigator.clipboard.writeText($('#scripttxt').textContent).then(() => toast('Guión copiado')); };
+      if (copia && $('#scripttxt')) copia.onclick = () => { navigator.clipboard.writeText($('#scripttxt').textContent).then(() => toast('Guión copiado')); }; // con guion, el primer .copiar del DOM es COPIAR GUIÓN
     }
 
     // ---------- drop y subida (multi-toma) ----------
@@ -618,8 +663,6 @@ export function appPage() {
     }
     function cablearDrop(p) {
       bindDrop($('#dropzone'), $('#fileinp'), () => (p || {}).id);
-      const copia = document.querySelector('.copiar');
-      if (copia) copia.onclick = () => { navigator.clipboard.writeText($('#scripttxt').textContent).then(() => toast('Guión copiado')); };
     }
 
     // ---------- CALENDARIO ----------
@@ -1073,13 +1116,13 @@ export function appPage() {
       const esWa = (S.me.contact || '').indexOf('https://wa.me') === 0;
       const msg = 'Oye Pablo, sobre mi pieza del ' + fmtFecha(p.day) + ' («' + p.title + '»)';
       const linkPablo = esWa ? S.me.contact + '?text=' + encodeURIComponent(msg) : (S.me.contact || '#');
-      let html = '<span class="chip ghost">' + (STAGE[p.stage] || esc(p.stage)) + ' · ' + esc(fmtFecha(p.day)) + ' · ' + (FMT[p.format] || esc(p.format || '')) + (p.video_ref ? ' · ' + esc(p.video_ref) : '') + '</span>' +
-        '<h3>' + esc(p.title) + '</h3>' +
-        (p.script ? '<div class="lbl">Guión palabra por palabra</div><div class="scriptopen" id="dscript" style="margin-top:6px;">' + esc(p.script) + '</div><button class="copiar" id="dcopiar">Copiar guión</button>' : '') +
-        (p.staging ? '<div class="lbl" style="margin-top:14px;">Puesta en escena</div><p style="margin-top:6px;">' + esc(p.staging) + '</p>' : '') +
-        (p.why ? '<div class="lbl" style="margin-top:14px;">Para quién lo grabas</div><p style="margin-top:6px;">' + esc(p.why) + '</p>' : '') +
-        (p.bullets && p.bullets.length ? '<div class="lbl" style="margin-top:14px;">Si prefieres tus palabras</div><ul>' + p.bullets.map((b) => '<li>' + esc(b) + '</li>').join('') + '</ul>' : '') +
+      let html = '<div class="metafila">' + (STAGE[p.stage] || esc(p.stage)) + ' · ' + esc(fmtFecha(p.day)) + ' · ' + (FMT[p.format] || esc(p.format || '')) + '</div>' +
         chipEstado(p) +
+        '<h3 style="margin-top:12px;">' + esc(p.title) + '</h3>' +
+        (p.why ? '<div class="lbl" style="margin-top:14px;">Para quién lo grabas</div><p style="margin-top:6px;font-size:17px;line-height:1.5;">' + esc(p.why) + '</p>' : '') +
+        (p.script ? '<div class="lbl" style="margin-top:14px;">Guión palabra por palabra</div><div style="margin-top:10px;"><button class="copiar" id="dcopiar" type="button">Copiar guión</button></div><div class="scriptopen" id="dscript" style="margin-top:10px;">' + esc(p.script) + '</div>' : '') +
+        (p.staging ? '<div class="lbl" style="margin-top:14px;">Puesta en escena</div><p style="margin-top:6px;">' + esc(p.staging) + '</p>' : '') +
+        (p.bullets && p.bullets.length ? '<div class="lbl" style="margin-top:14px;">Si prefieres tus palabras</div><ul>' + p.bullets.map((b) => '<li>' + esc(b) + '</li>').join('') + '</ul>' : '') +
         (met ? '<p style="margin-top:14px;font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:12px;color:var(--gris);">' + fmtK(met.views) + ' vistas · ' + fmtK(met.likes) + ' likes · ' + fmtK(met.reach) + ' alcance</p>' +
           '<div class="pacc"><button class="pbtn' + (vote === 'mas' ? ' on' : '') + '" data-fbp="' + p.id + '" data-v="mas">▲ Más así</button>' +
           '<button class="pbtn' + (vote === 'menos' ? ' on' : '') + '" data-fbp="' + p.id + '" data-v="menos">▼ Menos así</button></div>' : '');
@@ -1089,6 +1132,7 @@ export function appPage() {
         (p.status === 'planned' ? '<button id="msubir">Subir este vídeo</button>' : '') +
         '<button id="mclose">Cerrar</button></div>';
       $('#overlay').classList.add('on');
+      $('#overlay').scrollTop = 0;
       $('#mclose').onclick = () => $('#overlay').classList.remove('on');
       const dcp = $('#dcopiar');
       if (dcp) dcp.onclick = () => { navigator.clipboard.writeText($('#dscript').textContent).then(() => toast('Guión copiado')); };
@@ -1104,7 +1148,7 @@ export function appPage() {
     }
 
     // ---------- ESTUDIO ----------
-    const ST = { pieceId:null, source:'bullets', notes:[], scriptOverride:'', editingScript:false,
+    const ST = { pieceId:null, source:'bullets', notes:[], scriptOverride:'',
                  camStream:null, camId:'', micId:'', mirror:true, speed:40, fontSize:26, dark:true,
                  sessionOpen:false, recording:false, mode:'camara',
                  screenStream:null, raf:null, recorder:null, chunks:[], blob:null, t0:0, timer:null, saveT:null };
@@ -1199,32 +1243,31 @@ export function appPage() {
         '<button id="srcscr" class="' + (ST.source === 'guion' ? 'on' : '') + '">Guión palabra por palabra</button></div>' +
         (ST.source === 'guion'
           ? '<div class="guionedit" style="margin-top:14px;">' +
-            (ST.editingScript
-              ? '<textarea id="scedit">' + esc(ST.scriptOverride || (p.script || '')) + '</textarea>' +
-                '<div style="display:flex;gap:10px;margin-top:10px;align-items:center;">' +
-                '<span class="pmax">Editando tu copia — el guión original del plan no se toca.</span>' +
-                '<button class="btnp sec" id="screstore" style="padding:8px 12px;font-size:9.5px;">Restaurar original</button></div>'
-              : (p.script
-                  ? '<div style="white-space:pre-wrap;font-size:15px;line-height:1.6;">' + esc(ST.scriptOverride || p.script) + '</div>' +
-                    '<p style="margin-top:10px;"><button class="btnp sec" id="sceditbtn" style="padding:9px 14px;">Editar mi copia</button></p>'
-                  : '<p class="pmax" style="margin-top:10px;">Esta pieza no tiene guión palabra por palabra — usa los bullets o edita tu copia.</p>' +
-                    '<p style="margin-top:10px;"><button class="btnp sec" id="sceditbtn" style="padding:9px 14px;">Escribir mi guión</button></p>')) +
-            '</div>'
+            '<textarea id="scedit" placeholder="Escribe o pega aquí tu guión — se ve al instante en el teleprompter">' + esc(ST.scriptOverride || (p.script || '')) + '</textarea>' +
+            '<div style="display:flex;gap:10px;margin-top:10px;align-items:center;flex-wrap:wrap;">' +
+            '<span class="pmax">Editable — lo que escribas aparece al instante en el teleprompter. El original del plan no se toca.</span>' +
+            (ST.scriptOverride ? '<button class="btnp sec" id="screstore" style="padding:8px 12px;font-size:9.5px;">Restaurar original</button>' : '') +
+            '</div></div>'
           : '<p class="pmax" style="margin-top:12px;">En el teleprompter, cada bullet lleva tu nota debajo para desarrollarlo a tu manera.</p>')
       ) : '';
       const sb = $('#srcbul'); if (sb) sb.onclick = () => { ST.source = 'bullets'; stRenderPiece(); stRenderScript(); };
       const ss = $('#srcscr'); if (ss) ss.onclick = () => { ST.source = 'guion'; stRenderPiece(); stRenderScript(); };
-      const eb = $('#sceditbtn'); if (eb) eb.onclick = () => { ST.editingScript = true; stRenderScript(); };
-      const rs = $('#screstore'); if (rs) rs.onclick = () => { ST.scriptOverride = ''; stQueueSave(); stRenderScript(); stRenderPiece(); };
+      const rs = $('#screstore'); if (rs) rs.onclick = () => { ST.scriptOverride = ''; stQueueSave(); stRenderScript(); stSyncTp(); };
       const ed = $('#scedit');
       if (ed) ed.addEventListener('input', () => {
         ST.scriptOverride = ed.value;
-        clearTimeout(ST.saveT);
-        ST.saveT = setTimeout(() => {
-          api('/api/mynote/' + ST.pieceId, {method:'PUT', headers:{'content-type':'application/json'},
-            body: JSON.stringify({notes: ST.notes, script_override: ST.scriptOverride})}).catch(() => {});
-        }, 700);
+        stQueueSave();
+        stSyncTp();
       });
+    }
+    function stSyncTp() {
+      // re-render del teleprompter conservando la posición de lectura
+      const inner = $('#tpinner');
+      if (!inner) return;
+      const sc = $('#tpscroll');
+      const top = sc ? sc.scrollTop : 0;
+      inner.innerHTML = stTpInner(false);
+      if (sc) sc.scrollTop = top;
     }
     function stRenderTomas() {
       const box = $('#sttomas');
@@ -1257,7 +1300,7 @@ export function appPage() {
       });
     }
     async function stLoadPiece() {
-      ST.notes = []; ST.scriptOverride = ''; ST.editingScript = false;
+      ST.notes = []; ST.scriptOverride = '';
       try {
         const n = await api('/api/mynote/' + ST.pieceId);
         ST.notes = n.notes || []; ST.scriptOverride = n.script_override || '';
@@ -1348,21 +1391,23 @@ export function appPage() {
         $('#recvideo').style.display = 'none';
       }
       stRecTpFill();
-      $('#rca-').onclick = () => {
+      $('#rcadown').onclick = () => {
         ST.fontSizeOverlay = Math.max(22, ST.fontSizeOverlay - 4);
         $('#recov').style.setProperty('--tpfs', ST.fontSizeOverlay + 'px');
         $('#rcav').textContent = ST.fontSizeOverlay;
       };
-      $('#rca+').onclick = () => {
+      $('#rcaup').onclick = () => {
         ST.fontSizeOverlay = Math.min(64, ST.fontSizeOverlay + 4);
         $('#recov').style.setProperty('--tpfs', ST.fontSizeOverlay + 'px');
         $('#rcav').textContent = ST.fontSizeOverlay;
       };
+      // overlay transparente (se ve la cara) ↔ caja oscura (solo texto)
+      ST.overlayDark = false;
       $('#rcdark').onclick = () => {
+        ST.overlayDark = !ST.overlayDark;
         const tp = $('#recov .tplayer');
-        const oscuro = tp.style.background.includes('20, 19, 26');
-        tp.style.background = oscuro ? 'rgba(20,19,26,.92)' : 'rgba(20,19,26,.45)';
-        tp.style.backdropFilter = oscuro ? 'none' : 'blur(2px)';
+        tp.style.background = ST.overlayDark ? 'rgba(20,19,26,.92)' : 'rgba(20,19,26,.25)';
+        tp.style.backdropFilter = 'none';
       };
       $('#rcrec').style.display = '';
       $('#rcstop').style.display = 'none';
@@ -1540,7 +1585,7 @@ export function appPage() {
           await uploadOne(file, ST.pieceId);
           toast('Toma guardada en la pieza');
           stCloseResult();
-          if (acabar) { stRecCleanup(); abrirTab('videos'); return; }
+          if (acabar) { await recargar(); stRecCleanup(); abrirTab('videos'); return; }
           await recargar(); // te quedas en ESTUDIO: la toma aparece debajo
         } catch (e) { toast(typeof e === 'string' ? e : 'No se pudo guardar'); }
       };

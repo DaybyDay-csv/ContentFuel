@@ -336,7 +336,6 @@ const TIER_ANYADE = {
   produccion: ["Drop de vídeos + edición profesional", "Publicación automática en tus redes", "Sync con tu calendario (fase 2)"],
   full: ["Informe mensual narrado + sesión de feedback", "Optimization engine: multiplica lo que funciona", "Vigilancia de competidores de tu nicho", "Email flows y anuncios con tu material"],
 };
-const PRICES = { plan: 690, produccion: 1690, full: 2990 };
 const GARANTIA = "Garantía de 30 días: si el motor no está rodando —plan entregado y primeros vídeos publicados— te devuelvo la parte proporcional del primer mes.";
 const FMT = { reel: "REEL", story: "STORY", short: "SHORT", tiktok: "TIKTOK", linkedin: "LINKEDIN", carrusel: "CARRUSEL" };
 const FEATURES = [
@@ -470,7 +469,6 @@ export function appPage() {
     const TIER_ORDER = ${JSON.stringify(TIER_ORDER)};
     const TIER_LABEL = ${JSON.stringify(TIER_LABEL)};
     const TIER_ANYADE = ${JSON.stringify(TIER_ANYADE)};
-    const PRICES = ${JSON.stringify(PRICES)};
     const GARANTIA = ${JSON.stringify(GARANTIA)};
     const FMT = ${JSON.stringify(FMT)};
     const DOT = {educar:'#8B8894', entretener:'#B3362B', conectar:'#14131A', convertir:'#B07D2B'};
@@ -1953,8 +1951,8 @@ export function termsPage() {
       <p>Lo concreto de cada encargo (alcance, redes, volumen de piezas, precio y condiciones de pago) queda definido en la propuesta que aceptes. Esa propuesta es el contrato.</p>
 
       <h2>Precios y pagos</h2>
-      <p>El servicio se contrata por suscripción mensual de <b>999 €/mes</b> (IVA aparte) con un compromiso mínimo de <b>tres meses</b> — 2.997 € en total. El mínimo existe por estrategia, no por capricho: el mes 1 arrancamos el motor (análisis, plan y primeros vídeos), el mes 2 optimizamos con datos reales y el mes 3 escalamos lo que funciona. Antes de eso no hay resultados que juzgar.</p>
-      <p>Si te comprometes a más plazo, el precio baja: <b>seis meses → 899 €/mes (−10 %)</b> y <b>doce meses → 849 €/mes (−15 %)</b>. Las piezas adicionales (75 €) y los email flows (290 €/mes) se facturan según lo pactado en cada caso.</p>
+      <p>El servicio se contrata por suscripción de <b>2.997 €/trimestre</b> (IVA aparte) con un compromiso mínimo de <b>tres meses</b> — pago mensual dentro del trimestre. El mínimo existe por estrategia, no por capricho: el mes 1 arrancamos el motor (análisis, plan y primeros vídeos), el mes 2 optimizamos con datos reales y el mes 3 escalamos lo que funciona. Antes de eso no hay resultados que juzgar.</p>
+      <p>Si te comprometes a más plazo, el precio baja con pronto pago: <b>seis meses → −10 % (899 €/mes)</b> y <b>doce meses → −15 % (849 €/mes)</b>. Las piezas adicionales (75 €) y los email flows (290 €/mes) se facturan según lo pactado en cada caso.</p>
       <p>El retraso sostenido en un pago permite suspender los servicios en curso hasta regularizarlo, sin perjuicio de los importes devengados hasta esa fecha.</p>
 
       <h2>Lo que aporta cada parte</h2>
@@ -1977,7 +1975,7 @@ export function termsPage() {
       <p>El portal es una herramienta de trabajo del servicio: no hay compra directa desde esta web. El contenido de las páginas públicas es orientación profesional general, no asesoramiento jurídico, fiscal o de inversión para un caso concreto.</p>
 
       <h2>Finalización</h2>
-      <p>El servicio dura lo pactado en la propuesta: suscripción mensual con mínimo de tres meses (2.997 €), o permanencia de seis o doce meses con descuento según su plazo. En defecto de plazo pactado, cualquiera de las partes puede terminar con un aviso de 30 días, cerrando lo devengado hasta la fecha. Al terminar, se entrega al cliente su material y se cierran sus accesos y cuentas conectadas.</p>
+      <p>El servicio dura lo pactado en la propuesta: suscripción de 2.997 €/trimestre con mínimo de tres meses, o permanencia de seis o doce meses con descuento según su plazo. En defecto de plazo pactado, cualquiera de las partes puede terminar con un aviso de 30 días, cerrando lo devengado hasta la fecha. Al terminar, se entrega al cliente su material y se cierran sus accesos y cuentas conectadas.</p>
       <p>Si eres consumidor y no profesional, tus derechos legales de desistimiento no quedan afectados por estos términos.</p>
 
       <h2>Cambios en estos términos</h2>
@@ -2041,12 +2039,12 @@ export function landingPage() {
         </div>
       </div>
       <div class="ofertaprecio">
-        <div class="op">999 €<small>/mes</small></div>
-        <div class="od">Mínimo trimestral (2.997 €) · pago mensual<br>Pieza adicional 75 € · email flows 290 €/mes</div>
+        <div class="op">2.997 €<small>/trimestre</small></div>
+        <div class="od">Compromiso mínimo de 3 meses · pago mensual<br>Pieza adicional 75 € · email flows 290 €/mes</div>
         <div class="operma">
-          <div class="pt">Permanencia</div>
-          6 meses → <b>899 €/mes</b> (−10 %)<br>
-          12 meses → <b>849 €/mes</b> (−15 %)
+          <div class="pt">Pronto pago</div>
+          6 meses → <b>−10 %</b> (899 €/mes)<br>
+          12 meses → <b>−15 %</b> (849 €/mes)
         </div>
       </div>
       <div class="garantia"><b>Garantía de 30 días:</b> si el motor no está rodando — plan entregado y primeros vídeos publicados — te devuelvo la parte proporcional del primer mes. El compromiso mínimo es de 3 meses porque el motor arranca en el mes 1 y mejora cada mes.</div>

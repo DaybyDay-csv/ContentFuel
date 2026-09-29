@@ -3,6 +3,7 @@
 // Endpoints admin:   /api/admin/login /api/admin/overview /api/admin/clients /api/admin/pieces
 //                    /api/admin/pieces/:id /api/admin/metrics /api/admin/drops
 // Hook n8n:          /api/hooks/pending-drops (header X-API-KEY = env.N8N_KEY)
+//                    /api/hooks/referentes-propuesta (propuesta de referentes del agente, T3.1)
 
 import { head } from "./brand.js";
 import { loginPage, appPage, landingPage, privacyPage, termsPage } from "./pages-client.js";
@@ -203,6 +204,29 @@ async function latestMetrics(db, pieceIds) {
   const out = {};
   for (const m of results) out[m.piece_id] = { views: m.views, likes: m.likes, comments: m.comments, shares: m.shares, reach: m.reach, captured_at: m.captured_at };
   return out;
+}
+
+// T3.1/T3.2 — normaliza la propuesta de referentes: { fiables:[{handle,nombre,razon?}] (1-3), mapa:[{handle,nombre}] (0-5) }
+// El handle se normaliza con @ inicial. Devuelve { ok: data } o { error } (→ 400 en los endpoints).
+function normReferentes(b) {
+  const clean = (x, max) => String(x ?? "").trim().slice(0, max);
+  const handle = (x) => {
+    let h = String(x ?? "").trim();
+    if (!h) return null;
+    if (h[0] !== "@") h = "@" + h;
+    return h.length <= 61 ? h : null;
+  };
+  const persona = (x, conRazon) => {
+    if (!x || typeof x !== "object") return null;
+    const h = handle(x.handle), nombre = clean(x.nombre, 120);
+    if (!h || !nombre) return null;
+    return conRazon ? { handle: h, nombre, razon: clean(x.razon, 1000) } : { handle: h, nombre };
+  };
+  const fiables = Array.isArray(b.fiables) ? b.fiables.map((x) => persona(x, true)) : null;
+  if (!fiables || !fiables.length || fiables.length > 3 || fiables.some((x) => !x)) return { error: "fiables: entre 1 y 3 entradas, cada una con handle y nombre" };
+  const mapa = Array.isArray(b.mapa) ? b.mapa.map((x) => persona(x, false)) : [];
+  if (mapa.length > 5 || mapa.some((x) => !x)) return { error: "mapa: entre 0 y 5 entradas, cada una con handle y nombre" };
+  return { ok: { fiables, mapa } };
 }
 
 export default {
@@ -591,6 +615,23 @@ async function handle(req, env, ctx) {
        ORDER BY a.id DESC LIMIT 50`
     ).all();
     return j({ drops: results });
+  }
+
+  // T3.1/T3.2 — hook del agente investigador: propone 3 referentes fiables + mapa de 5 del nicho
+  // (decisión 30-09); Pablo valida en /admin. Estados: '' / 'propuesta' / 'aprobada'.
+  if (method === "POST" && pathname === "/api/hooks/referentes-propuesta") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const b = await req.json().catch(() => ({}));
+    const clientId = Number(b.client_id);
+    if (!clientId) return err("client_id obligatorio");
+    const c = await db.prepare("SELECT id FROM clients WHERE id = ?").bind(clientId).first();
+    if (!c) return err("Cliente no encontrado", 404);
+    const nr = normReferentes(b);
+    if (nr.error) return err(nr.error);
+    const json = JSON.stringify({ ...nr.ok, updated_at: new Date().toISOString().slice(0, 19).replace("T", " ") });
+    await db.prepare("UPDATE clients SET referentes_propuestos = ?, referentes_estado = 'propuesta' WHERE id = ?")
+      .bind(json.slice(0, 100000), clientId).run();
+    return j({ ok: true, estado: "propuesta", fiables: nr.ok.fiables.length, mapa: nr.ok.mapa.length });
   }
 
   // ---------- endpoints cliente ----------
@@ -1150,6 +1191,36 @@ async function handle(req, env, ctx) {
       vals.push(Number(mC[1]));
       await db.prepare(`UPDATE clients SET ${sets.join(", ")} WHERE id = ?`).bind(...vals).run();
       return j({ ok: true });
+    }
+
+    // T3.1/T3.2 — circuito de referentes: la propuesta del agente se aprueba (con edits opcionales)
+    // o se descarta desde /admin. aprobar acepta body vacío (aprueba lo propuesto) o
+    // { fiables, mapa } editados; descartar limpia la propuesta y vuelve al estado ''.
+    const mRef = pathname.match(/^\/api\/admin\/client\/(\d+)\/referentes\/(aprobar|descartar)$/);
+    if (mRef && method === "POST") {
+      const id = Number(mRef[1]);
+      const c = await db.prepare("SELECT id FROM clients WHERE id = ?").bind(id).first();
+      if (!c) return err("Cliente no encontrado", 404);
+      if (mRef[2] === "descartar") {
+        await db.prepare("UPDATE clients SET referentes_propuestos = '', referentes_estado = '' WHERE id = ?").bind(id).run();
+        return j({ ok: true, estado: "" });
+      }
+      const b = await req.json().catch(() => ({}));
+      let data;
+      if (b.fiables || b.mapa) {
+        const nr = normReferentes(b);
+        if (nr.error) return err(nr.error);
+        data = nr.ok;
+      } else {
+        const cur = await db.prepare("SELECT referentes_propuestos FROM clients WHERE id = ?").bind(id).first();
+        try { data = JSON.parse((cur && cur.referentes_propuestos) || ""); } catch (_) { data = null; }
+        if (!data || !Array.isArray(data.fiables) || !data.fiables.length) return err("No hay propuesta válida que aprobar");
+        data = { fiables: data.fiables, mapa: Array.isArray(data.mapa) ? data.mapa : [] };
+      }
+      const json = JSON.stringify({ ...data, updated_at: new Date().toISOString().slice(0, 19).replace("T", " ") });
+      await db.prepare("UPDATE clients SET referentes_propuestos = ?, referentes_estado = 'aprobada' WHERE id = ?")
+        .bind(json.slice(0, 100000), id).run();
+      return j({ ok: true, estado: "aprobada", referentes: data });
     }
 
     if (method === "POST" && pathname === "/api/admin/cal-resync") {

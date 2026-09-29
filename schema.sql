@@ -62,7 +62,10 @@ CREATE TABLE IF NOT EXISTS clients (
   video_counter INTEGER NOT NULL DEFAULT 0,
   style_status TEXT NOT NULL DEFAULT 'pending',   -- pending | received | confirmed
   style_proposal TEXT DEFAULT '',
-  style_ref_key TEXT DEFAULT ''                   -- R2 key de la referencia de estilo
+  style_ref_key TEXT DEFAULT '',                  -- R2 key de la referencia de estilo
+  -- añadidas por ALTER TABLE (2026-09-29, T3.1/T3.2 referentes):
+  referentes_propuestos TEXT DEFAULT '',          -- JSON {fiables:[{handle,nombre,razon}], mapa:[{handle,nombre}]}
+  referentes_estado TEXT DEFAULT ''               -- '' | 'propuesta' | 'aprobada'
 );
 
 CREATE TABLE IF NOT EXISTS feedback (

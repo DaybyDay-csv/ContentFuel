@@ -49,6 +49,15 @@ const ADMIN_CSS = `
   select.mini{width:auto;padding:6px 8px;font-size:12px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;}
   .accionesplan{display:flex;gap:10px;align-items:center;margin-bottom:12px;}
   .accionesplan .spacer{margin-left:auto;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10px;letter-spacing:.1em;color:var(--gris-suave);text-transform:uppercase;}
+  /* ---- referentes del nicho (T3.1/T3.2: propuesta del agente → validación humana) ---- */
+  .refbadge{display:inline-block;background:#F5EFDF;border:1px solid var(--tinta);border-radius:4px;padding:2px 6px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:9px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;margin-left:8px;white-space:nowrap;}
+  .refcard{display:grid;grid-template-columns:auto minmax(140px,1fr) minmax(140px,1fr) auto;gap:8px;align-items:center;margin-bottom:8px;}
+  .refcard input{padding:8px 10px;}
+  .refrazon{grid-column:1 / -1;}
+  .refdel{background:none;border:none;color:var(--rojo);font-size:15px;cursor:pointer;padding:4px 8px;line-height:1;}
+  .refitem{font-size:15px;margin-bottom:7px;}
+  .refitem .tipochip{margin-right:8px;}
+  .reflink{color:var(--tinta);text-decoration:none;border-bottom:1px solid var(--linea);}
   /* ---- tabla editable del plan ---- */
   .scrollx{overflow-x:auto;border:1px solid var(--linea);border-radius:10px;}
   .tabla-c{table-layout:fixed;width:100%;min-width:1180px;}
@@ -81,6 +90,8 @@ const ADMIN_CSS = `
     .btn.mini{padding:9px 12px;font-size:10.5px;}
     .accionesplan{flex-wrap:wrap;gap:8px;}
     .accionesplan .spacer{display:none;}
+    .refcard{grid-template-columns:1fr;}
+    .refdel{justify-self:end;}
     .totales{gap:18px;}
     .totales .t .n{font-size:24px;}
     th{white-space:normal;}
@@ -195,7 +206,7 @@ export function adminPage() {
           '<p class="hint">Para escribir y editar día a día usa la TABLA dentro de la ficha de cada cliente — es lo cómodo. Este JSON es solo para cargas masivas.</p></section>' +
         '<section><h2>3 · Drops recientes (a producción)</h2><div id="tdrops"></div></section>';
       $('#tclientes').innerHTML = S.clients.length ? '<table><tr><th>Cliente</th><th>Tier</th><th>Email</th><th>Estrategia</th><th>Piezas</th><th>A editar</th><th></th></tr>' +
-        S.clients.map((c) => '<tr><td><button class="linkbtn" data-cid="' + c.id + '">' + esc(c.name) + '</button></td><td class="rend">' + (TIERS[c.tier] || 'PLAN') + '</td><td>' + esc(c.email) + '</td><td>' + esc(c.strategy) + '</td><td>' + c.pieces_total + '</td><td>' + (c.waiting_edit ? '<b style="color:var(--rojo)">' + c.waiting_edit + '</b>' : '0') + '</td><td><button class="btn sec mini" data-cid="' + c.id + '">Abrir ficha</button></td></tr>').join('') + '</table>'
+        S.clients.map((c) => '<tr><td><button class="linkbtn" data-cid="' + c.id + '">' + esc(c.name) + '</button>' + (c.referentes_estado === 'propuesta' ? '<span class="refbadge">referentes por revisar</span>' : '') + '</td><td class="rend">' + (TIERS[c.tier] || 'PLAN') + '</td><td>' + esc(c.email) + '</td><td>' + esc(c.strategy) + '</td><td>' + c.pieces_total + '</td><td>' + (c.waiting_edit ? '<b style="color:var(--rojo)">' + c.waiting_edit + '</b>' : '0') + '</td><td><button class="btn sec mini" data-cid="' + c.id + '">Abrir ficha</button></td></tr>').join('') + '</table>'
         : '<p style="color:var(--gris);">Sin clientes aún.</p>';
       document.querySelectorAll('[data-cid]').forEach((b) => b.onclick = () => abrirFicha(Number(b.dataset.cid)));
       $('#p_client').innerHTML = S.clients.map((c) => '<option value="' + c.id + '">' + esc(c.name) + '</option>').join('');
@@ -393,6 +404,7 @@ export function adminPage() {
     // ================= VISTA FICHA CLIENTE =================
     async function abrirFicha(id, msgAlEntrar) {
       S.view = 'cliente'; S.cid = id; S.dirty = {}; S.newRows = [];
+      S.ref = { estado: '', data: null, edit: false };
       location.hash = 'cliente/' + id;
       const d = await api('/api/admin/client/' + id);
       S.D = d;
@@ -477,6 +489,7 @@ export function adminPage() {
             ? '<span class="hint" style="margin-left:14px;">Último guardado: ' + esc(String(S.D.onboarding.updated_at)) + '</span>'
             : '<span class="hint" style="margin-left:14px;">Aquí vive todo lo que entra antes de redactar el primer plan: transcript de la llamada, dossier de Ana, investigación del nicho.</span>') +
           '</p><div class="fb" id="onb_fb"></div></section>' +
+        '<section><h2>Referentes del nicho</h2><div id="refbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
         '<section><h2>Estilo predefinido (pre-onboarding)</h2>' +
           '<div id="stylebox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
         '<section><h2>Rendimiento</h2><div class="totales">' +
@@ -538,6 +551,7 @@ export function adminPage() {
           fb('#onb_fb', 'Onboarding guardado (' + r.updated_at + ' UTC)', true);
         } catch (e) { fb('#onb_fb', e.message, false); }
       };
+      renderReferentes();
       cargarSocial();
       document.querySelectorAll('[data-st]').forEach((sel) => sel.onchange = async () => {
         try {
@@ -578,6 +592,136 @@ export function adminPage() {
           b.closest('tr').style.opacity = '.35'; b.disabled = true;
         } catch (e) { fb('#f_fb', e.message, false); }
       });
+    }
+    // ================= REFERENTES DEL NICHO (T3.1/T3.2) =================
+    // El agente investigador propone 3 fiables + mapa de 5 (hook /api/hooks/referentes-propuesta);
+    // aquí Pablo los edita y aprueba o descarta. Estados en clients.referentes_estado: '' | 'propuesta' | 'aprobada'.
+    function parseReferentes(raw) {
+      try {
+        const d = JSON.parse(raw || '');
+        if (d && Array.isArray(d.fiables)) return { fiables: d.fiables, mapa: Array.isArray(d.mapa) ? d.mapa : [] };
+      } catch (e) {}
+      return null;
+    }
+    function sincronizarReferentes() {
+      const d = S.ref.data;
+      if (!d) return;
+      d.fiables.forEach((f, i) => {
+        const h = $('#ref_f_h_' + i), n = $('#ref_f_n_' + i), r = $('#ref_f_r_' + i);
+        if (h) f.handle = h.value.trim();
+        if (n) f.nombre = n.value.trim();
+        if (r) f.razon = r.value.trim();
+      });
+      d.mapa.forEach((m, i) => {
+        const h = $('#ref_m_h_' + i), n = $('#ref_m_n_' + i);
+        if (h) m.handle = h.value.trim();
+        if (n) m.nombre = n.value.trim();
+      });
+    }
+    function renderReferentes() {
+      const box = $('#refbox');
+      if (!box) return;
+      const estado = S.D.client.referentes_estado || '';
+      if (estado === '' || !S.D.client.referentes_propuestos) {
+        box.innerHTML = '<p style="color:var(--gris);">Sin propuesta aún. La propone el agente investigador (3 fiables que van a análisis profundo + mapa de hasta 5 del nicho) y se valida aquí.</p>';
+        return;
+      }
+      if (!S.ref.data) S.ref.data = parseReferentes(S.D.client.referentes_propuestos);
+      const d = S.ref.data;
+      if (!d) {
+        box.innerHTML = '<p style="color:var(--rojo);">Propuesta ilegible — descártala y pide una nueva al agente.</p>' +
+          '<p style="margin-top:10px;"><button class="btn sec mini" id="ref_descartar" style="color:var(--rojo);border-color:var(--rojo);">✕ Descartar propuesta</button></p>';
+        const rd = $('#ref_descartar'); if (rd) rd.onclick = descartarReferentes;
+        return;
+      }
+      const editable = estado === 'propuesta' || S.ref.edit;
+      if (!editable) {
+        box.innerHTML =
+          '<p style="font-size:15px;color:#2E6B4F;">✓ Referentes aprobados — fijados para el análisis de guiones y la skill del nicho.</p>' +
+          '<label style="margin-top:12px;">Fiables (van a análisis profundo)</label>' +
+          d.fiables.map((f) => '<div class="refitem"><span class="tipochip">FIABLE</span>' +
+            '<a class="reflink" target="_blank" rel="noopener" href="https://instagram.com/' + esc(String(f.handle || '').replace(/^@/, '')) + '">' + esc(f.handle) + '</a> — ' + esc(f.nombre) +
+            (f.razon ? '<div class="hint">' + esc(f.razon) + '</div>' : '') + '</div>').join('') +
+          (d.mapa.length ? '<label style="margin-top:14px;">Mapa del nicho</label>' +
+            d.mapa.map((m) => '<div class="refitem"><a class="reflink" target="_blank" rel="noopener" href="https://instagram.com/' + esc(String(m.handle || '').replace(/^@/, '')) + '">' + esc(m.handle) + '</a> — ' + esc(m.nombre) + '</div>').join('') : '') +
+          '<p style="margin-top:14px;"><button class="btn sec mini" id="ref_editar">Editar</button></p>' +
+          '<div class="fb" id="ref_fb"></div>';
+        $('#ref_editar').onclick = () => { S.ref.edit = true; renderReferentes(); };
+        return;
+      }
+      const cardF = (f, i) =>
+        '<div class="refcard">' +
+        '<span class="tipochip">FIABLE</span>' +
+        '<input id="ref_f_h_' + i + '" value="' + esc(f.handle || '') + '" placeholder="@handle">' +
+        '<input id="ref_f_n_' + i + '" value="' + esc(f.nombre || '') + '" placeholder="Nombre">' +
+        '<button class="refdel" data-refdel="f' + i + '" title="Quitar fiable">✕</button>' +
+        '<input id="ref_f_r_' + i + '" class="refrazon" value="' + esc(f.razon || '') + '" placeholder="Por qué es fiable (opcional)">' +
+        '</div>';
+      const cardM = (m, i) =>
+        '<div class="refcard">' +
+        '<span class="tipochip" style="border-color:var(--linea);color:var(--gris);">MAPA</span>' +
+        '<input id="ref_m_h_' + i + '" value="' + esc(m.handle || '') + '" placeholder="@handle">' +
+        '<input id="ref_m_n_' + i + '" value="' + esc(m.nombre || '') + '" placeholder="Nombre">' +
+        '<button class="refdel" data-refdel="m' + i + '" title="Quitar del mapa">✕</button>' +
+        '</div>';
+      box.innerHTML =
+        (estado === 'propuesta'
+          ? '<p style="font-size:15px;">Propuesta del agente investigador — los <b>fiables</b> van a análisis profundo; el <b>mapa</b> da el panorama del nicho. Edita, añade o quita antes de aprobar.</p>'
+          : '<p style="font-size:15px;">Editando los referentes aprobados.</p>') +
+        '<label style="margin-top:14px;">Fiables (análisis profundo — máx. 3)</label>' +
+        d.fiables.map(cardF).join('') +
+        (d.fiables.length < 3 ? '<p style="margin-top:6px;"><button class="btn sec mini" id="ref_addf">+ Añadir fiable</button></p>' : '') +
+        '<label style="margin-top:16px;">Mapa del nicho (hasta 5)</label>' +
+        (d.mapa.length ? d.mapa.map(cardM).join('') : '<p style="color:var(--gris);font-size:14px;">Vacío.</p>') +
+        (d.mapa.length < 5 ? '<p style="margin-top:6px;"><button class="btn sec mini" id="ref_addm">+ Añadir al mapa</button></p>' : '') +
+        '<div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap;">' +
+        '<button class="btn" id="ref_aprobar">' + (estado === 'propuesta' ? '✓ Aprobar referentes' : 'Guardar referentes') + '</button>' +
+        (estado === 'propuesta'
+          ? '<button class="btn sec" id="ref_descartar" style="color:var(--rojo);border-color:var(--rojo);">✕ Descartar propuesta</button>'
+          : '<button class="btn sec" id="ref_cancelar">Cancelar edición</button>') +
+        '</div><p class="hint">Al aprobar quedan fijados para el análisis (top 10 % orgánico de cada cuenta, ads de Meta Ad Library) y la skill del nicho.</p>' +
+        '<div class="fb" id="ref_fb"></div>';
+      document.querySelectorAll('[data-refdel]').forEach((b) => b.onclick = () => {
+        const tipo = b.dataset.refdel[0], i = Number(b.dataset.refdel.slice(1));
+        if (tipo === 'f' && d.fiables.length <= 1) { fb('#ref_fb', 'Tiene que quedar al menos un fiable', false); return; }
+        sincronizarReferentes();
+        if (tipo === 'f') d.fiables.splice(i, 1); else d.mapa.splice(i, 1);
+        renderReferentes();
+      });
+      const af = $('#ref_addf');
+      if (af) af.onclick = () => { sincronizarReferentes(); d.fiables.push({ handle: '', nombre: '', razon: '' }); renderReferentes(); };
+      const am = $('#ref_addm');
+      if (am) am.onclick = () => { sincronizarReferentes(); d.mapa.push({ handle: '', nombre: '' }); renderReferentes(); };
+      $('#ref_aprobar').onclick = async () => {
+        sincronizarReferentes();
+        const fiables = d.fiables.filter((f) => f.handle && f.nombre);
+        const mapa = d.mapa.filter((m) => m.handle && m.nombre);
+        if (!fiables.length) { fb('#ref_fb', 'Tiene que haber al menos un fiable con handle y nombre', false); return; }
+        try {
+          const r = await api('/api/admin/client/' + S.cid + '/referentes/aprobar', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({fiables, mapa})});
+          S.D.client.referentes_estado = 'aprobada';
+          S.D.client.referentes_propuestos = JSON.stringify({ fiables: r.referentes.fiables, mapa: r.referentes.mapa });
+          S.ref.edit = false;
+          renderReferentes();
+          fb('#ref_fb', 'Referentes aprobados ✓', true);
+        } catch (e) { fb('#ref_fb', e.message, false); }
+      };
+      const rd = $('#ref_descartar');
+      if (rd) rd.onclick = descartarReferentes;
+      const cc = $('#ref_cancelar');
+      if (cc) cc.onclick = () => { S.ref.edit = false; renderReferentes(); };
+    }
+    async function descartarReferentes() {
+      if (!confirm('¿Descartar la propuesta de referentes? Se borra y el cliente vuelve a «sin propuesta».')) return;
+      try {
+        await api('/api/admin/client/' + S.cid + '/referentes/descartar', {method:'POST'});
+        S.D.client.referentes_estado = '';
+        S.D.client.referentes_propuestos = '';
+        S.ref.edit = false;
+        S.ref.data = null;
+        renderReferentes();
+        fb('#f_fb', 'Propuesta de referentes descartada', true);
+      } catch (e) { fb('#ref_fb', e.message, false); }
     }
     async function cargarSocial() {
       if (!$('#socialbox')) return;

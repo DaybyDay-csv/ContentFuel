@@ -65,7 +65,10 @@ CREATE TABLE IF NOT EXISTS clients (
   style_ref_key TEXT DEFAULT '',                  -- R2 key de la referencia de estilo
   -- añadidas por ALTER TABLE (2026-09-29, T3.1/T3.2 referentes):
   referentes_propuestos TEXT DEFAULT '',          -- JSON {fiables:[{handle,nombre,razon}], mapa:[{handle,nombre}]}
-  referentes_estado TEXT DEFAULT ''               -- '' | 'propuesta' | 'aprobada'
+  referentes_estado TEXT DEFAULT '',              -- '' | 'propuesta' | 'aprobada'
+  -- añadidas por ALTER TABLE (2026-09-29, T2.1/T2.2 ficha):
+  ficha_propuesta TEXT DEFAULT '',                -- JSON {columna: valor} propuesto por el agente (circuito propuesta→revisión→aplicar)
+  ficha_estado TEXT DEFAULT ''                    -- '' (sin propuesta) | 'propuesta' | 'confirmada'
 );
 
 CREATE TABLE IF NOT EXISTS feedback (

@@ -206,7 +206,7 @@ export function adminPage() {
           '<p class="hint">Para escribir y editar día a día usa la TABLA dentro de la ficha de cada cliente — es lo cómodo. Este JSON es solo para cargas masivas.</p></section>' +
         '<section><h2>3 · Drops recientes (a producción)</h2><div id="tdrops"></div></section>';
       $('#tclientes').innerHTML = S.clients.length ? '<table><tr><th>Cliente</th><th>Tier</th><th>Email</th><th>Estrategia</th><th>Piezas</th><th>A editar</th><th></th></tr>' +
-        S.clients.map((c) => '<tr><td><button class="linkbtn" data-cid="' + c.id + '">' + esc(c.name) + '</button>' + (c.referentes_estado === 'propuesta' ? '<span class="refbadge">referentes por revisar</span>' : '') + '</td><td class="rend">' + (TIERS[c.tier] || 'PLAN') + '</td><td>' + esc(c.email) + '</td><td>' + esc(c.strategy) + '</td><td>' + c.pieces_total + '</td><td>' + (c.waiting_edit ? '<b style="color:var(--rojo)">' + c.waiting_edit + '</b>' : '0') + '</td><td><button class="btn sec mini" data-cid="' + c.id + '">Abrir ficha</button></td></tr>').join('') + '</table>'
+        S.clients.map((c) => '<tr><td><button class="linkbtn" data-cid="' + c.id + '">' + esc(c.name) + '</button>' + (c.referentes_estado === 'propuesta' ? '<span class="refbadge">referentes por revisar</span>' : '') + (c.ficha_estado === 'propuesta' ? '<span class="refbadge">ficha propuesta</span>' : '') + '</td><td class="rend">' + (TIERS[c.tier] || 'PLAN') + '</td><td>' + esc(c.email) + '</td><td>' + esc(c.strategy) + '</td><td>' + c.pieces_total + '</td><td>' + (c.waiting_edit ? '<b style="color:var(--rojo)">' + c.waiting_edit + '</b>' : '0') + '</td><td><button class="btn sec mini" data-cid="' + c.id + '">Abrir ficha</button></td></tr>').join('') + '</table>'
         : '<p style="color:var(--gris);">Sin clientes aún.</p>';
       document.querySelectorAll('[data-cid]').forEach((b) => b.onclick = () => abrirFicha(Number(b.dataset.cid)));
       $('#p_client').innerHTML = S.clients.map((c) => '<option value="' + c.id + '">' + esc(c.name) + '</option>').join('');
@@ -475,6 +475,9 @@ export function adminPage() {
         '<button class="volver" id="btnvolver">← Volver al panel</button>' +
         '<div class="cabeceracliente"><div class="n">' + esc(c.name) + '</div>' +
         '<div class="m">' + esc(c.email) + ' · ' + esc(c.slug) + '</div></div>' +
+        (c.ficha_estado === 'propuesta' && c.ficha_propuesta
+          ? '<section style="border-color:#B07D2B;"><h2>Propuesta del agente (revisar)</h2><div id="fpropbox"><p style="color:var(--gris);">Cargando…</p></div></section>'
+          : '') +
         '<section><h2>Ficha de onboarding</h2>' + formFicha() + '</section>' +
         '<section><h2>Onboarding · llamada, dossier de Ana e investigación</h2>' +
           '<div class="fichagrid" style="grid-template-columns:1fr;">' +
@@ -552,6 +555,7 @@ export function adminPage() {
         } catch (e) { fb('#onb_fb', e.message, false); }
       };
       renderReferentes();
+      renderPropuestaFicha();
       cargarSocial();
       document.querySelectorAll('[data-st]').forEach((sel) => sel.onchange = async () => {
         try {
@@ -592,6 +596,49 @@ export function adminPage() {
           b.closest('tr').style.opacity = '.35'; b.disabled = true;
         } catch (e) { fb('#f_fb', e.message, false); }
       });
+    }
+    // ================= PROPUESTA DE FICHA DEL AGENTE (T2.1/T2.2) =================
+    // El agente propone {columna: valor} en clients.ficha_propuesta (hook /api/hooks/ficha-propuesta);
+    // aquí Pablo la revisa: Aplicar (solo rellena campos vacíos, no machaca valores) o Descartar.
+    // Estados en clients.ficha_estado: '' | 'propuesta' | 'confirmada'.
+    function renderPropuestaFicha() {
+      const box = $('#fpropbox');
+      if (!box) return;
+      const c = S.D.client;
+      let prop = null;
+      try { prop = JSON.parse(c.ficha_propuesta || ''); } catch (e) {}
+      if (!prop || typeof prop !== 'object' || Array.isArray(prop)) {
+        box.innerHTML = '<p style="color:var(--rojo);">Propuesta ilegible — descártala y pide una nueva al agente.</p>' +
+          '<p style="margin-top:10px;"><button class="btn sec mini" id="fp_descartar" style="color:var(--rojo);border-color:var(--rojo);">✕ Descartar propuesta</button></p>';
+        $('#fp_descartar').onclick = () => decidirPropuestaFicha('descartar');
+        return;
+      }
+      const lbl = {};
+      FICHA.forEach(([k, l]) => { lbl[k] = l; });
+      const filas = Object.keys(prop).filter((k) => k !== 'updated_at').map((k) =>
+        '<div style="margin-bottom:12px;"><label>' + esc(lbl[k] || k) + '</label>' +
+        '<div style="padding:8px 0;font-size:15px;white-space:pre-wrap;">' + esc(String(prop[k] || '').trim() || '—') + '</div></div>').join('');
+      box.innerHTML =
+        '<p style="font-size:15px;">El agente propuso contenido para la ficha a partir del transcript de venta, el form de Ana y el onboarding. <b>Al aplicar solo se rellenan los campos vacíos</b> — lo que ya tenga valor se conserva.</p>' +
+        (prop.updated_at ? '<p class="hint" style="margin-top:0;">Recibida el ' + esc(String(prop.updated_at)) + ' (UTC)</p>' : '') +
+        filas +
+        '<div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap;">' +
+        '<button class="btn" id="fp_aplicar">✓ Aplicar propuesta</button>' +
+        '<button class="btn sec" id="fp_descartar" style="color:var(--rojo);border-color:var(--rojo);">✕ Descartar propuesta</button></div>' +
+        '<div class="fb" id="fp_fb"></div>';
+      $('#fp_aplicar').onclick = () => decidirPropuestaFicha('aplicar');
+      $('#fp_descartar').onclick = () => decidirPropuestaFicha('descartar');
+    }
+    async function decidirPropuestaFicha(accion) {
+      if (accion === 'descartar' && !confirm('¿Descartar la propuesta del agente? La ficha no cambia y el agente tendría que proponerla de nuevo.')) return;
+      try {
+        const r = await api('/api/admin/client/' + S.cid + '/ficha/' + accion, { method: 'POST' });
+        if (accion === 'aplicar') {
+          abrirFicha(S.cid, 'Propuesta aplicada: ' + (r.aplicadas || []).length + ' campo(s) rellenado(s)' + ((r.conservadas || []).length ? ' — ' + r.conservadas.length + ' conservado(s) porque ya tenían valor' : ''));
+        } else {
+          abrirFicha(S.cid, 'Propuesta descartada');
+        }
+      } catch (e) { fb('#fp_fb', e.message, false); }
     }
     // ================= REFERENTES DEL NICHO (T3.1/T3.2) =================
     // El agente investigador propone 3 fiables + mapa de 5 (hook /api/hooks/referentes-propuesta);

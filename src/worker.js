@@ -4,6 +4,7 @@
 //                    /api/admin/pieces/:id /api/admin/metrics /api/admin/drops
 // Hook n8n:          /api/hooks/pending-drops (header X-API-KEY = env.N8N_KEY)
 //                    /api/hooks/referentes-propuesta (propuesta de referentes del agente, T3.1)
+//                    /api/hooks/ficha-propuesta (propuesta de ficha del agente, T2.1)
 
 import { head } from "./brand.js";
 import { loginPage, appPage, landingPage, privacyPage, termsPage } from "./pages-client.js";
@@ -228,6 +229,11 @@ function normReferentes(b) {
   if (mapa.length > 5 || mapa.some((x) => !x)) return { error: "mapa: entre 0 y 5 entradas, cada una con handle y nombre" };
   return { ok: { fiables, mapa } };
 }
+
+// T2.1/T2.2 — columnas de clients que el agente puede proponer en la ficha (whitelist cerrada).
+// Fuentes: transcript de venta (leads.venta_transcript / onboarding.call_transcript) + form de Ana
+// (leads.ana_form / onboarding.ana_form) + onboarding. Sin dato, «no consta» — nunca inventar.
+const FICHA_COLS = ["nicho", "voz", "diferenciador", "historia", "preferencias", "experiencia", "strategy", "contacto", "notas"];
 
 export default {
   async fetch(req, env, ctx) {
@@ -632,6 +638,30 @@ async function handle(req, env, ctx) {
     await db.prepare("UPDATE clients SET referentes_propuestos = ?, referentes_estado = 'propuesta' WHERE id = ?")
       .bind(json.slice(0, 100000), clientId).run();
     return j({ ok: true, estado: "propuesta", fiables: nr.ok.fiables.length, mapa: nr.ok.mapa.length });
+  }
+
+  // T2.1/T2.2 — hook del agente de ficha: propone {columna: valor} para la ficha del cliente
+  // (whitelist FICHA_COLS). NO toca el resto de la fila: guarda el JSON en ficha_propuesta y
+  // ficha_estado='propuesta'; Pablo revisa en /admin y aplica (POST /api/admin/client/:id/ficha/aplicar).
+  if (method === "POST" && pathname === "/api/hooks/ficha-propuesta") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const b = await req.json().catch(() => ({}));
+    const clientId = Number(b.client_id);
+    if (!clientId) return err("client_id obligatorio");
+    const c = await db.prepare("SELECT id FROM clients WHERE id = ?").bind(clientId).first();
+    if (!c) return err("Cliente no encontrado", 404);
+    const prop = b.propuesta;
+    if (!prop || typeof prop !== "object" || Array.isArray(prop)) return err("propuesta obligatoria (objeto {columna: valor})");
+    const claves = Object.keys(prop);
+    if (!claves.length) return err("propuesta vacía");
+    const fuera = claves.filter((k) => !FICHA_COLS.includes(k));
+    if (fuera.length) return err("Columnas fuera de la whitelist: " + fuera.join(", "));
+    const limpia = {};
+    for (const k of claves) limpia[k] = String(prop[k] ?? "").slice(0, 100000);
+    const json = JSON.stringify({ ...limpia, updated_at: new Date().toISOString().slice(0, 19).replace("T", " ") });
+    await db.prepare("UPDATE clients SET ficha_propuesta = ?, ficha_estado = 'propuesta' WHERE id = ?")
+      .bind(json.slice(0, 500000), clientId).run();
+    return j({ ok: true, estado: "propuesta", columnas: claves.length });
   }
 
   // ---------- endpoints cliente ----------
@@ -1221,6 +1251,32 @@ async function handle(req, env, ctx) {
       await db.prepare("UPDATE clients SET referentes_propuestos = ?, referentes_estado = 'aprobada' WHERE id = ?")
         .bind(json.slice(0, 100000), id).run();
       return j({ ok: true, estado: "aprobada", referentes: data });
+    }
+
+    // T2.1/T2.2 — circuito de ficha: la propuesta del agente (clients.ficha_propuesta) se aplica
+    // o se descarta desde /admin. Aplicar respeta los valores existentes no vacíos:
+    // col = COALESCE(NULLIF(col,''), propuesta) solo rellena lo que está vacío.
+    const mFicha = pathname.match(/^\/api\/admin\/client\/(\d+)\/ficha\/(aplicar|descartar)$/);
+    if (mFicha && method === "POST") {
+      const id = Number(mFicha[1]);
+      const c = await db.prepare("SELECT id, ficha_propuesta FROM clients WHERE id = ?").bind(id).first();
+      if (!c) return err("Cliente no encontrado", 404);
+      if (mFicha[2] === "descartar") {
+        await db.prepare("UPDATE clients SET ficha_propuesta = '', ficha_estado = '' WHERE id = ?").bind(id).run();
+        return j({ ok: true, estado: "" });
+      }
+      let prop;
+      try { prop = JSON.parse(c.ficha_propuesta || ""); } catch (_) { prop = null; }
+      if (!prop || typeof prop !== "object" || Array.isArray(prop)) return err("No hay propuesta pendiente que aplicar");
+      const cols = Object.keys(prop).filter((k) => FICHA_COLS.includes(k));
+      if (!cols.length) return err("La propuesta no contiene columnas válidas");
+      const cur = await db.prepare(`SELECT ${cols.join(", ")} FROM clients WHERE id = ?`).bind(id).first();
+      const aplicadas = cols.filter((k) => !cur[k] || String(cur[k]).trim() === "");
+      const conservadas = cols.filter((k) => cur[k] && String(cur[k]).trim() !== "");
+      const sets = cols.map((k) => `${k} = COALESCE(NULLIF(${k}, ''), ?)`);
+      await db.prepare(`UPDATE clients SET ${sets.join(", ")}, ficha_estado = 'confirmada', ficha_propuesta = '' WHERE id = ?`)
+        .bind(...cols.map((k) => String(prop[k] ?? "").slice(0, 100000)), id).run();
+      return j({ ok: true, estado: "confirmada", aplicadas, conservadas });
     }
 
     if (method === "POST" && pathname === "/api/admin/cal-resync") {

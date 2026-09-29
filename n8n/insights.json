@@ -1,0 +1,135 @@
+{
+  "workflow_id": "oeCPNMBTFAH0LmWn",
+  "name": "ContentFlow Insights",
+  "nodes": [
+    {
+      "name": "Cada 6 h",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -760,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 6
+            }
+          ]
+        }
+      },
+      "id": "62329b08-63d5-4ebe-af29-de364cdf32fe"
+    },
+    {
+      "name": "Posts publicados",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -540,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://contentflow.daybydayconsulting.com/api/hooks/social-insights",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-KEY",
+              "value": "REDACTED_n8n_api_key_prod"
+            }
+          ]
+        }
+      },
+      "id": "b3807951-cfb8-4727-aa5b-c17428a52a70"
+    },
+    {
+      "name": "Lista",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -320,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const ps = $json.posts || [];\nreturn ps.map(x => ({ json: x }));"
+      },
+      "id": "6a10ffb5-5f7e-4be2-a58b-cdbfa4e5a0a9"
+    },
+    {
+      "name": "Media fields",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -100,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://graph.instagram.com/v21.0/{{ $json.ig_media_id }}?fields=like_count,comments_count&access_token={{ $json.token }}",
+        "options": {}
+      },
+      "id": "bc9d17dc-dcb8-4937-8e4a-966459054b9c",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "name": "Insights",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        120,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://graph.instagram.com/v21.0/{{ $('Lista').item.json.ig_media_id }}/insights?metric=reach,views&access_token={{ $('Lista').item.json.token }}",
+        "options": {}
+      },
+      "id": "c03159ef-665b-4734-8c5a-1d5b4455d737",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "name": "Merge",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        340,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Un post muerto en IG (media id inexistente, app sin acceso API) no debe tumbar el cron:\n// Media fields e Insights usan onError=continueRegularOutput y aqui se salta el item con .error.\nconst posts = $('Lista').all();\nconst fields = $('Media fields').all();\nconst outs = [];\nfor (let i = 0; i < items.length; i++) {\n  const m = (fields[i] && fields[i].json) || {};\n  const ins = items[i].json || {};\n  if (m.error || ins.error || !Array.isArray(ins.data)) continue;\n  const insd = ins.data;\n  const get = (n) => { const r = insd.find(x => x.name === n); return r && r.values && r.values[0] ? (r.values[0].value || 0) : 0; };\n  const post = (posts[i] && posts[i].json) || {};\n  outs.push({ json: {\n    piece_id: post.piece_id,\n    views: get('views') || get('plays'),\n    likes: m.like_count || 0,\n    comments: m.comments_count || 0,\n    shares: m.share_count || 0,\n    reach: get('reach')\n  } });\n}\nreturn outs;\n"
+      },
+      "id": "471579f1-fea0-45e0-9b45-e25f34cd6916"
+    },
+    {
+      "name": "Guardar métricas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        560,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://contentflow.daybydayconsulting.com/api/hooks/metrics",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-KEY",
+              "value": "REDACTED_n8n_api_key_prod"
+            }
+          ]
+        }
+      },
+      "id": "94f9c375-46c7-4819-99c9-132ab308397f"
+    }
+  ]
+}

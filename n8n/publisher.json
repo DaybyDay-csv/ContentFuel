@@ -1,0 +1,215 @@
+{
+  "workflow_id": "kh46FQMNf5Jk3gPq",
+  "name": "ContentFlow Publisher",
+  "nodes": [
+    {
+      "name": "Cada 15 min",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -560,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "id": "f84d5703-4734-446e-bdf0-3d828a2a3178"
+    },
+    {
+      "name": "Cola",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -340,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://contentflow.daybydayconsulting.com/api/hooks/social-queue",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-KEY",
+              "value": "REDACTED_n8n_api_key_prod"
+            }
+          ]
+        }
+      },
+      "id": "51a7d0f1-2229-478b-876c-2f4491c08497"
+    },
+    {
+      "name": "Preparar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -120,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const q = $json.queue || [];\nreturn q.filter(x => !x.is_webm && x.video_url).map(x => ({ json: x }));"
+      },
+      "id": "d5120d14-8c49-4b59-929d-63ee25978198"
+    },
+    {
+      "name": "Contenedor",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        100,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.instagram.com/v21.0/{{ $json.ig_user_id }}/media",
+        "options": {},
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "media_type",
+              "value": "REELS"
+            },
+            {
+              "name": "video_url",
+              "value": "={{ $json.video_url }}"
+            },
+            {
+              "name": "caption",
+              "value": "={{ $json.caption }}"
+            },
+            {
+              "name": "access_token",
+              "value": "={{ $json.token }}"
+            }
+          ]
+        }
+      },
+      "id": "49b44cb0-af45-4a82-8f8c-006055f102a0"
+    },
+    {
+      "name": "Esperar 30s",
+      "webhookId": "cf-contentflow-wait",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        320,
+        0
+      ],
+      "parameters": {
+        "amount": 30
+      },
+      "id": "092537d0-29ca-4a4f-8379-ef61c617f9bb"
+    },
+    {
+      "name": "Estado",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        540,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://graph.instagram.com/v21.0/{{ $json.id }}?fields=status_code&access_token={{ $('Preparar').item.json.token }}",
+        "options": {}
+      },
+      "id": "92410d8d-538b-4123-adde-2a5cc57c9d8c"
+    },
+    {
+      "name": "FINISHED?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        760,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.status_code }}",
+              "rightValue": "FINISHED",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "c5161507-8ed9-4be1-bd38-c058dc7db71a"
+    },
+    {
+      "name": "Publicar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        980,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.instagram.com/v21.0/{{ $('Preparar').item.json.ig_user_id }}/media_publish",
+        "options": {},
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "creation_id",
+              "value": "={{ $('Estado').item.json.id }}"
+            },
+            {
+              "name": "access_token",
+              "value": "={{ $('Preparar').item.json.token }}"
+            }
+          ]
+        }
+      },
+      "id": "45982388-4f93-42b8-83cf-3914a150bbc2"
+    },
+    {
+      "name": "Publicado",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://contentflow.daybydayconsulting.com/api/hooks/social-posted",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ piece_id: $('Preparar').item.json.piece_id, client_id: $('Preparar').item.json.client_id, ig_media_id: $json.id, permalink: $json.permalink || '', ok: true }) }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-KEY",
+              "value": "REDACTED_n8n_api_key_prod"
+            }
+          ]
+        }
+      },
+      "id": "2dab847b-94b5-4067-bcc1-df1dc1ac91ea"
+    }
+  ]
+}

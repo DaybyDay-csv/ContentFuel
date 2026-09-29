@@ -1,39 +1,12 @@
 -- schema.sql — Portal de contenido DaybyDay (D1/SQLite)
-CREATE TABLE IF NOT EXISTS clients (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  name TEXT NOT NULL,
-  slug TEXT NOT NULL UNIQUE,
-  email TEXT NOT NULL UNIQUE,
-  code_hash TEXT NOT NULL,
-  strategy TEXT DEFAULT '',
-  status TEXT NOT NULL DEFAULT 'active',
-  nicho TEXT DEFAULT '',
-  voz TEXT DEFAULT '',
-  diferenciador TEXT DEFAULT '',
-  historia TEXT DEFAULT '',
-  preferencias TEXT DEFAULT '',
-  experiencia TEXT DEFAULT '',
-  contacto TEXT DEFAULT '',
-  notas TEXT DEFAULT '',
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
-CREATE TABLE IF NOT EXISTS pieces (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  client_id INTEGER NOT NULL REFERENCES clients(id),
-  day TEXT NOT NULL,                              -- YYYY-MM-DD
-  title TEXT NOT NULL,
-  stage TEXT NOT NULL DEFAULT 'educar',           -- educar|entretener|conectar|convertir
-  why TEXT DEFAULT '',                            -- info mínima para mentalizarse
-  bullets TEXT DEFAULT '[]',                      -- JSON array de strings
-  script TEXT DEFAULT '',                         -- guión palabra por palabra
-  format TEXT DEFAULT 'reel',
-  status TEXT NOT NULL DEFAULT 'planned',         -- planned|grabado|editing|scheduled|published
-  caption TEXT DEFAULT '',                        -- caption IG (opcional; fallback título)
-  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-  UNIQUE(client_id, day)
-);
-CREATE INDEX IF NOT EXISTS idx_pieces_client_day ON pieces(client_id, day);
+--
+-- Regenerado desde la D1 remota (portal-contenido, sqlite_master) el 2026-09-29.
+-- Orden de columnas, tipos, defaults y constraints son los reales de producción:
+-- las columnas añadidas por ALTER TABLE conservan su posición al final (p.ej.
+-- clients: nicho..notas y luego tier..style_ref_key tras created_at).
+-- Índices: solo los 5 que existen en la D1 remota.
+-- No se declaran: _cf_KV (interna de D1) ni sqlite_sequence (se crea sola con
+-- AUTOINCREMENT).
 
 CREATE TABLE IF NOT EXISTS assets (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -45,6 +18,78 @@ CREATE TABLE IF NOT EXISTS assets (
   uploaded_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_assets_piece ON assets(piece_id);
+
+CREATE TABLE IF NOT EXISTS avisos (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  client_id INTEGER NOT NULL,
+  piece_id INTEGER,
+  texto TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pendiente',  -- pendiente | enviado
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS cal_accounts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  client_id INTEGER NOT NULL,
+  provider TEXT NOT NULL,         -- google | outlook
+  email TEXT DEFAULT '',
+  refresh_enc TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'activa',
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(client_id, provider)
+);
+
+CREATE TABLE IF NOT EXISTS clients (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  slug TEXT NOT NULL UNIQUE,
+  email TEXT NOT NULL UNIQUE,
+  code_hash TEXT NOT NULL,
+  strategy TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'active',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  -- añadidas por ALTER TABLE (orden real de la D1):
+  nicho TEXT DEFAULT '',
+  voz TEXT DEFAULT '',
+  diferenciador TEXT DEFAULT '',
+  historia TEXT DEFAULT '',
+  preferencias TEXT DEFAULT '',
+  experiencia TEXT DEFAULT '',
+  contacto TEXT DEFAULT '',
+  notas TEXT DEFAULT '',
+  tier TEXT NOT NULL DEFAULT 'plan',              -- tier del cliente (default 'plan')
+  cal_token TEXT DEFAULT '',                      -- token de acceso al calendario
+  video_counter INTEGER NOT NULL DEFAULT 0,
+  style_status TEXT NOT NULL DEFAULT 'pending',   -- pending | received | confirmed
+  style_proposal TEXT DEFAULT '',
+  style_ref_key TEXT DEFAULT ''                   -- R2 key de la referencia de estilo
+);
+
+CREATE TABLE IF NOT EXISTS feedback (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  piece_id INTEGER NOT NULL,
+  client_id INTEGER NOT NULL,
+  vote TEXT NOT NULL,           -- mas | menos
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(piece_id, client_id)
+);
+
+CREATE TABLE IF NOT EXISTS leads (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  nombre TEXT NOT NULL,
+  email TEXT NOT NULL,
+  telefono TEXT DEFAULT '',
+  marca TEXT NOT NULL,
+  instagram TEXT DEFAULT '',
+  mensaje TEXT DEFAULT '',
+  ip_hash TEXT DEFAULT '',
+  email_sent INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'nueva',   -- nueva | atendida | call_venta | confirmado | cliente
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  notas TEXT DEFAULT '',
+  client_id INTEGER                       -- relleno al convertir en cliente
+);
+CREATE INDEX IF NOT EXISTS idx_leads_created ON leads(created_at);
 
 CREATE TABLE IF NOT EXISTS metrics (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -58,15 +103,54 @@ CREATE TABLE IF NOT EXISTS metrics (
 );
 CREATE INDEX IF NOT EXISTS idx_metrics_piece ON metrics(piece_id);
 
-CREATE TABLE IF NOT EXISTS cal_accounts (
+CREATE TABLE IF NOT EXISTS onboarding (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  client_id INTEGER NOT NULL UNIQUE,
+  lead_id INTEGER,
+  call_transcript TEXT DEFAULT '',  -- transcript de la call de cualificación/venta
+  ana_brief TEXT DEFAULT '',        -- dossier que pasa Ana de antemano
+  investigacion TEXT DEFAULT '',    -- nicho, referentes, ganchos que funcionan
+  notas TEXT DEFAULT '',            -- redacción y plan de contenido
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS piece_notes (
+  client_id INTEGER NOT NULL,
+  piece_id INTEGER NOT NULL,
+  notes TEXT DEFAULT '[]',        -- JSON [{i: bulletIndex, t: texto}]
+  script_override TEXT DEFAULT '',-- guión editado por el cliente (opcional)
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(client_id, piece_id)
+);
+
+CREATE TABLE IF NOT EXISTS pieces (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  client_id INTEGER NOT NULL REFERENCES clients(id),
+  day TEXT NOT NULL,                              -- YYYY-MM-DD
+  title TEXT NOT NULL,
+  stage TEXT NOT NULL DEFAULT 'educar',           -- educar|entretener|conectar|convertir
+  why TEXT DEFAULT '',                            -- info mínima para mentalizarse
+  bullets TEXT DEFAULT '[]',                      -- JSON array de strings
+  script TEXT DEFAULT '',                         -- guión palabra por palabra
+  format TEXT DEFAULT 'reel',
+  status TEXT NOT NULL DEFAULT 'planned',         -- planned|grabado|editing|scheduled|published
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  caption TEXT DEFAULT '',                        -- caption IG (opcional; fallback título)
+  video_ref TEXT DEFAULT '',                      -- referencia de vídeo elegida por el cliente
+  staging TEXT DEFAULT '',                        -- staging de vídeo en curso
+  UNIQUE(client_id, day)
+);
+CREATE INDEX IF NOT EXISTS idx_pieces_client_day ON pieces(client_id, day);
+
+CREATE TABLE IF NOT EXISTS requests (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   client_id INTEGER NOT NULL,
-  provider TEXT NOT NULL,         -- google | outlook
-  email TEXT DEFAULT '',
-  refresh_enc TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'activa',
-  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-  UNIQUE(client_id, provider)
+  tipo TEXT NOT NULL,           -- tipo de solicitud
+  nota TEXT DEFAULT '',
+  para TEXT DEFAULT '',         -- fecha objetivo (YYYY-MM-DD) o ''
+  status TEXT NOT NULL DEFAULT 'nuevo',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -74,45 +158,6 @@ CREATE TABLE IF NOT EXISTS sessions (
   subject TEXT NOT NULL,        -- client:<id> | admin
   role TEXT NOT NULL,           -- client | admin
   exp INTEGER NOT NULL          -- epoch seconds
-);
-
-CREATE TABLE IF NOT EXISTS feedback (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  piece_id INTEGER NOT NULL REFERENCES pieces(id),
-  client_id INTEGER NOT NULL,
-  vote TEXT NOT NULL,           -- mas | menos
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  UNIQUE(piece_id, client_id)
-);
-
-CREATE TABLE IF NOT EXISTS requests (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  client_id INTEGER NOT NULL REFERENCES clients(id),
-  tipo TEXT NOT NULL,           -- gancho | pieza
-  nota TEXT DEFAULT '',
-  para TEXT DEFAULT '',         -- fecha objetivo (YYYY-MM-DD) o ''
-  status TEXT NOT NULL DEFAULT 'nuevo',  -- nuevo | hecho
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-CREATE INDEX IF NOT EXISTS idx_requests_client ON requests(client_id, status);
-
-CREATE TABLE IF NOT EXISTS avisos (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  client_id INTEGER NOT NULL,
-  piece_id INTEGER,
-  texto TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'pendiente',  -- pendiente | enviado
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-CREATE INDEX IF NOT EXISTS idx_avisos_status ON avisos(status);
-
-CREATE TABLE IF NOT EXISTS piece_notes (
-  client_id INTEGER NOT NULL,
-  piece_id INTEGER NOT NULL REFERENCES pieces(id),
-  notes TEXT DEFAULT '[]',        -- JSON [{i: bulletIndex, t: texto}]
-  script_override TEXT DEFAULT '',-- guión editado por el cliente (opcional)
-  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-  UNIQUE(client_id, piece_id)
 );
 
 CREATE TABLE IF NOT EXISTS social_accounts (
@@ -140,32 +185,3 @@ CREATE TABLE IF NOT EXISTS social_posts (
   posted_at TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_social_posts_piece ON social_posts(piece_id);
-
-CREATE TABLE IF NOT EXISTS leads (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  nombre TEXT NOT NULL,
-  email TEXT NOT NULL,
-  telefono TEXT DEFAULT '',
-  marca TEXT NOT NULL,
-  instagram TEXT DEFAULT '',
-  mensaje TEXT DEFAULT '',
-  ip_hash TEXT DEFAULT '',
-  email_sent INTEGER NOT NULL DEFAULT 0,
-  notas TEXT DEFAULT '',
-  client_id INTEGER,                      -- relleno al convertir en cliente
-  status TEXT NOT NULL DEFAULT 'recibida',  -- recibida | atendida | call_venta | confirmado | cliente
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-CREATE INDEX IF NOT EXISTS idx_leads_created ON leads(created_at);
-
-CREATE TABLE IF NOT EXISTS onboarding (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  client_id INTEGER NOT NULL UNIQUE,
-  lead_id INTEGER,
-  call_transcript TEXT DEFAULT '',  -- transcript de la call de cualificación/venta
-  ana_brief TEXT DEFAULT '',        -- dossier que pasa Ana de antemano
-  investigacion TEXT DEFAULT '',    -- nicho, referentes, ganchos que funcionan
-  notas TEXT DEFAULT '',            -- redacción y plan de contenido
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-);

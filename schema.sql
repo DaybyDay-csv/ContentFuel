@@ -87,7 +87,10 @@ CREATE TABLE IF NOT EXISTS leads (
   status TEXT NOT NULL DEFAULT 'nueva',   -- nueva | atendida | call_venta | confirmado | cliente
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   notas TEXT DEFAULT '',
-  client_id INTEGER                       -- relleno al convertir en cliente
+  client_id INTEGER,                      -- relleno al convertir en cliente
+  -- añadidas por ALTER TABLE (2026-09-29, captura de la call de venta):
+  venta_transcript TEXT DEFAULT '',       -- transcript de la call de venta (Google Meet)
+  ana_form TEXT DEFAULT ''                -- form que rellena Ana al captar (viaja al onboarding)
 );
 CREATE INDEX IF NOT EXISTS idx_leads_created ON leads(created_at);
 
@@ -112,7 +115,8 @@ CREATE TABLE IF NOT EXISTS onboarding (
   investigacion TEXT DEFAULT '',    -- nicho, referentes, ganchos que funcionan
   notas TEXT DEFAULT '',            -- redacción y plan de contenido
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  ana_form TEXT DEFAULT ''          -- añadida por ALTER TABLE (2026-09-29): form de Ana heredado del lead
 );
 
 CREATE TABLE IF NOT EXISTS piece_notes (

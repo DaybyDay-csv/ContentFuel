@@ -294,6 +294,32 @@ const APP_CSS = `
   .resultov.on{display:flex;}
   .resultov .box{background:var(--crema);border-radius:14px;padding:24px;max-width:640px;width:100%;}
   .resultov video{width:100%;border-radius:10px;background:var(--tinta);}
+  /* ---- próximos vídeos + dropbox con selector (MIS VÍDEOS) ---- */
+  .pgrid{display:grid;grid-template-columns:1fr;gap:14px;margin-top:18px;}
+  .pcard{border:1.5px solid var(--linea);border-radius:12px;background:#fff;display:flex;flex-direction:column;}
+  .pchead{display:block;width:100%;background:none;border:none;text-align:left;padding:16px 16px 14px;cursor:pointer;color:inherit;font-family:inherit;}
+  .pctit{font-size:19px;font-weight:500;line-height:1.3;margin-top:10px;}
+  .pcchips{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px;}
+  .fchip{font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:9.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;padding:5px 9px;border-radius:4px;}
+  .pcwhy{margin-top:10px;font-size:14px;color:var(--gris);line-height:1.5;}
+  .pcmas{display:inline-block;margin-top:12px;font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:10px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--gris);}
+  .pcmas i{display:inline-block;font-style:normal;transition:transform .15s;}
+  .pchead:hover .pcmas{color:var(--tinta);}
+  .pcard.abierta .pcmas i{transform:rotate(180deg);}
+  .pcdet{border-top:1px solid var(--linea);padding:16px;}
+  .pcdet .bloque{margin-top:14px;}
+  .pcdet .bloque:first-child{margin-top:0;}
+  .pcdet .bloque .v{font-size:15px;}
+  .pcdet .scriptopen{font-size:14px;line-height:1.7;margin-top:8px;padding:14px 16px;}
+  .pcdet .bullets li{font-size:15px;}
+  .pcdet .copiar{width:100%;margin-top:16px;}
+  .proxcard{margin-top:14px;}
+  .proxcard select{width:100%;margin-top:14px;padding:13px 14px;border:1.5px solid var(--linea);border-radius:10px;background:#fff;font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:16px;}
+  .proxaviso{margin-top:12px;padding:10px 12px;border:1px solid #E5CFC9;border-radius:8px;color:var(--rojo);font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:13px;line-height:1.5;}
+  .proxdropbloq{opacity:.45;pointer-events:none;}
+  #proxup{scroll-margin-top:18px;}
+  @media (min-width:760px){ .pgrid{grid-template-columns:repeat(2,1fr);} }
+  @media (min-width:1200px){ .pgrid{grid-template-columns:repeat(4,1fr);} }
   /* responsive */
   @media (max-width:899px){
     html,body{overflow-x:hidden;}
@@ -496,7 +522,7 @@ export function appPage() {
       const hoyAnio = new Date().toLocaleDateString('es-ES', { timeZone: 'Europe/Madrid' }).split('/')[2];
       return (y !== hoyAnio ? Number(d) + ' ' + MESES_C[Number(m) - 1] + ' ' + y : Number(d) + ' ' + MESES_C[Number(m) - 1]);
     };
-    const S = { me:null, today:null, next:null, plan:[], analysis:[], assets:[], conn:null, tab:'hoy', mes:null, periodo:'MES', upPiece:null };
+    const S = { me:null, today:null, next:null, plan:[], analysis:[], assets:[], conn:null, tab:'hoy', mes:null, periodo:'MES', upPiece:null, proxSel:null };
 
     async function api(path, opts) {
       if (typeof path !== 'string' || path.charAt(0) !== '/' || path.indexOf('//') !== -1) throw new Error('Ruta no permitida');
@@ -654,7 +680,7 @@ export function appPage() {
         x.send(fd);
       });
     }
-    async function subirLote(fileList, pieceId, bar) {
+    async function subirLote(fileList, pieceId, bar, okMsg) {
       const files = Array.from(fileList);
       if (!files.length || !pieceId) { if (!pieceId) toast('Elige primero a qué pieza pertenece'); return false; }
       let ok = 0;
@@ -664,17 +690,17 @@ export function appPage() {
         catch (e) { toast(typeof e === 'string' ? e : e.message || 'Error al subir'); }
       }
       if (bar) { bar.style.width = '100%'; setTimeout(() => { bar.parentElement.style.display = 'none'; bar.style.width = '0'; }, 700); }
-      toast(ok === 1 ? 'Vídeo recibido — pasa a edición' : ok + ' tomas recibidas — pasan a edición');
+      toast(typeof okMsg === 'function' ? okMsg(ok) : (ok === 1 ? 'Vídeo recibido — pasa a edición' : ok + ' tomas recibidas — pasan a edición'));
       await recargar();
       return ok > 0;
     }
-    function bindDrop(zone, inp, getPiece) {
+    function bindDrop(zone, inp, getPiece, okMsg) {
       if (!zone || !inp) return;
       zone.onclick = () => inp.click();
       zone.ondragover = (e) => { e.preventDefault(); zone.classList.add('over'); };
       zone.ondragleave = () => zone.classList.remove('over');
-      zone.ondrop = (e) => { e.preventDefault(); zone.classList.remove('over'); if (e.dataTransfer.files.length) subirLote(e.dataTransfer.files, getPiece(), zone.querySelector('.progreso i')); };
-      inp.onchange = () => { if (inp.files.length) { subirLote(inp.files, getPiece(), zone.querySelector('.progreso i')); inp.value = ''; } };
+      zone.ondrop = (e) => { e.preventDefault(); zone.classList.remove('over'); if (e.dataTransfer.files.length) subirLote(e.dataTransfer.files, getPiece(), zone.querySelector('.progreso i'), okMsg); };
+      inp.onchange = () => { if (inp.files.length) { subirLote(inp.files, getPiece(), zone.querySelector('.progreso i'), okMsg); inp.value = ''; } };
     }
     function cablearDrop(p) {
       bindDrop($('#dropzone'), $('#fileinp'), () => (p || {}).id);
@@ -1044,6 +1070,96 @@ export function appPage() {
     }
 
 
+    // ---------- MIS VÍDEOS: próximos vídeos + dropbox con selector ----------
+    // Fase E (gating de quincena): «próximos» = piezas de la Q ACTIVA con day >= hoy,
+    // status planned/grabado, por day, máx. 4. La pieza de HOY entra si cumple (es la primera
+    // que toca grabar). Datos: /api/plan (guion, bullets, caption, why) + /api/assets (nº tomas).
+    // Sin backend nuevo: /api/upload ya numera las tomas Tn en el servidor de forma consecutiva.
+    function proxPiezas() {
+      const hoy = S.plan.today || new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Madrid' });
+      const qAct = S.plan.quincena ? S.plan.quincena.quincenaActual : (Number(hoy.slice(8, 10)) <= 15 ? 1 : 2);
+      const enQActiva = (day) => day.slice(0, 7) === hoy.slice(0, 7) && (Number(day.slice(8, 10)) <= 15 ? 1 : 2) === qAct;
+      return (S.plan.pieces || [])
+        .filter((p) => p.day >= hoy && enQActiva(p.day) && (p.status === 'planned' || p.status === 'grabado'))
+        .sort((a, b) => a.day.localeCompare(b.day))
+        .slice(0, 4);
+    }
+    function tomaCount(id) {
+      const a = (S.assets || []).find((x) => String(x.id) === String(id));
+      return a && a.takes ? a.takes.length : 0;
+    }
+    const FCHIP_BG = { educar:'#EFEEF1', entretener:'#F8ECEA', conectar:'#ECEBEF', convertir:'#F5EFDF' };
+    function tarjetaProx(p, esHoy) {
+      const n = tomaCount(p.id);
+      const estTxt = (p.status === 'editing' || p.status === 'scheduled') ? 'EN EDICIÓN'
+        : (n > 0 ? 'TOMAS SUBIDAS (' + n + ')' : 'SIN TOMAS');
+      let why = p.why || '';
+      if (why.length > 96) why = why.slice(0, 94).replace(/\s+\S*$/, '') + '…';
+      const hayGuion = !!(p.script || (p.bullets && p.bullets.length));
+      return '<div class="pcard">' +
+        '<button type="button" class="pchead" data-pchead="' + p.id + '" aria-expanded="false">' +
+          '<div class="metafila">' + esc(fmtFecha(p.day)) + ' · ' + (FMT[p.format] || esc(p.format || '')) + '</div>' +
+          '<div class="pctit">' + esc(p.title) + '</div>' +
+          '<div class="pcchips">' +
+            '<span class="fchip" style="color:' + (DOT[p.stage] || '#8B8894') + ';background:' + (FCHIP_BG[p.stage] || '#EFEEF1') + ';">' + (STAGE[p.stage] || esc(p.stage || '')) + '</span>' +
+            '<span class="chip ghost">' + estTxt + '</span>' +
+            (esHoy ? '<span class="chip">HOY</span>' : '') +
+          '</div>' +
+          (why ? '<p class="pcwhy">' + esc(why) + '</p>' : '') +
+          '<span class="pcmas">' + (hayGuion ? 'Ver guion y detalle ' : 'Ver detalle ') + '<i>▾</i></span>' +
+        '</button>' +
+        '<div class="pcdet" hidden>' +
+          (p.format ? '<div class="bloque"><div class="k">Formato</div><div class="v">' + (FMT[p.format] || esc(p.format)) + '</div></div>' : '') +
+          (p.why ? '<div class="bloque"><div class="k">Para quién lo grabas</div><div class="v">' + esc(p.why) + '</div></div>' : '') +
+          (p.script ? '<div class="bloque"><div class="k">Guión palabra por palabra</div><div class="scriptopen">' + esc(p.script) + '</div></div>' : '') +
+          (p.bullets && p.bullets.length ? '<div class="bloque"><div class="k">Si prefieres tus palabras</div><ul class="bullets">' + p.bullets.map((b) => '<li>' + esc(b) + '</li>').join('') + '</ul></div>' : '') +
+          (p.caption ? '<div class="bloque"><div class="k">Caption</div><div class="v">' + esc(p.caption) + '</div></div>' : '') +
+          '<button type="button" class="copiar primario" data-grabar="' + p.id + '" data-ptitle="' + esc(p.title) + '">Grabar y subir tomas de este vídeo →</button>' +
+        '</div></div>';
+    }
+    function htmlProxDropbox(prox) {
+      const hoy = S.today;
+      const opciones = [];
+      if (hoy) opciones.push({ id: hoy.id, title: hoy.title, day: hoy.day, hoy: true });
+      for (const p of prox) if (!hoy || String(p.id) !== String(hoy.id)) opciones.push({ id: p.id, title: p.title, day: p.day, hoy: false });
+      if (!opciones.length) return '';
+      const elegido = opciones.some((o) => String(o.id) === String(S.proxSel || S.upPiece)) ? String(S.proxSel || S.upPiece) : String(hoy ? hoy.id : opciones[0].id);
+      const opt = (o) => '<option value="' + o.id + '"' + (String(o.id) === elegido ? ' selected' : '') + '>' + (o.hoy ? 'Hoy — ' + esc(o.title) : esc(fmtFecha(o.day)) + ' — ' + esc(o.title)) + '</option>';
+      const hoyOpts = opciones.filter((o) => o.hoy);
+      const proxOpts = opciones.filter((o) => !o.hoy);
+      let opts = '';
+      if (hoyOpts.length) opts += '<optgroup label="Hoy">' + hoyOpts.map(opt).join('') + '</optgroup>';
+      if (proxOpts.length) opts += '<optgroup label="Próximos">' + proxOpts.map(opt).join('') + '</optgroup>';
+      return '<div class="card proxcard" id="proxup">' +
+        '<div class="bloque" style="margin-top:0;"><div class="k">Sube las tomas de tu vídeo</div>' +
+        '<div class="v" style="font-size:15px;color:var(--gris);">Elige a qué vídeo pertenecen, suéltalas aquí y quedan con el equipo de edición.</div></div>' +
+        '<select id="proxdia" aria-label="Elige el vídeo">' + opts + '</select>' +
+        '<div id="proxaviso" class="proxaviso" hidden></div>' +
+        '<div class="drop" id="proxdrop"><div class="d1">Arrastra las tomas aquí</div><div class="d2">o toca para elegirlas</div><div class="progreso"><i id="proxbar"></i></div></div>' +
+        '<input type="file" id="proxinp" accept="video/*,.mp4,.mov" multiple style="display:none">' +
+        '</div>';
+    }
+    function wireProxDrop() {
+      const sel = $('#proxdia'), drop = $('#proxdrop'), inp = $('#proxinp'), av = $('#proxaviso');
+      if (!sel || !drop) return;
+      const aplicar = () => {
+        const p = (S.plan.pieces || []).find((x) => String(x.id) === String(sel.value));
+        const bloq = !!(p && (p.status === 'editing' || p.status === 'scheduled'));
+        if (av) { av.hidden = !bloq; if (bloq) av.textContent = '«' + p.title + '» ya está en edición — el equipo la está preparando. Si crees que falta algo, escríbenos.'; }
+        drop.classList.toggle('proxdropbloq', bloq);
+      };
+      // setUploadPiece SOLO en acción del usuario (change/botón de tarjeta): el primer render
+      // no debe machacar una preselección externa (p. ej. «Subir este vídeo» del detalle modal,
+      // que puede apuntar a una pieza fuera del selector y el overlay global sí la respeta).
+      sel.onchange = () => { S.proxSel = sel.value; setUploadPiece(Number(sel.value)); aplicar(); };
+      aplicar();
+      bindDrop(drop, inp, () => Number(sel.value), (n) => {
+        const p = (S.plan.pieces || []).find((x) => String(x.id) === String(sel.value));
+        const t = p ? p.title : 'tu vídeo';
+        return n === 1 ? 'Toma subida a «' + t + '» — el equipo la editará' : n + ' tomas subidas a «' + t + '» — el equipo las editará';
+      });
+    }
+
     // ---------- GALERÍA MIS VÍDEOS ----------
     function renderGaleria() {
       const piezas = (S.assets || []).filter((p) => p.takes && p.takes.length);
@@ -1064,6 +1180,16 @@ export function appPage() {
         html += '<div class="fasebanner fase-' + q.fase + '"><span class="fase-icon">' + icono + '</span><div><div class="fase-t">' + esc(detalle) + '</div>' +
           '<div class="fase-d">' + esc(nombreQ) + ' · quedan ' + restan + ' días de esta fase</div></div></div>';
       }
+      // --- próximos vídeos (tarjetas con detalle acordeón) ---
+      const prox = proxPiezas();
+      const hoyId = S.today ? String(S.today.id) : null;
+      if (prox.length) {
+        html += '<div class="bloque" style="margin-top:28px;"><div class="k">Mis próximos vídeos</div>' +
+          '<div class="v" style="font-size:15px;color:var(--gris);max-width:640px;">Lo que toca grabar de aquí en adelante — toca una tarjeta para ver el guion y subir las tomas.</div></div>' +
+          '<div class="pgrid">' + prox.map((p) => tarjetaProx(p, String(p.id) === hoyId)).join('') + '</div>';
+      }
+      // --- dropbox con selector de pieza (reutiliza el flujo de subida de HOY: /api/upload) ---
+      html += htmlProxDropbox(prox);
       if (!piezas.length) {
         html += '<div class="vacio" style="margin-top:28px;">Todavía no has soltado ningún vídeo.<br><span style="font-size:14px;">Cuando grabes la pieza del día, suéltala aquí (o graba directo en ESTUDIO) y aparecerá con su estado.</span></div>';
       } else {
@@ -1136,6 +1262,27 @@ export function appPage() {
       }
       document.querySelectorAll('[data-det]').forEach((el) => el.onclick = () => abrirDetallePieza(Number(el.dataset.det)));
       wireAcciones();
+      // próximos vídeos: acordeón por tarjeta + botón que preselecciona la pieza en el dropbox
+      document.querySelectorAll('[data-pchead]').forEach((h) => h.onclick = () => {
+        const det = h.parentElement.querySelector('.pcdet');
+        const abrir = det.hidden;
+        det.hidden = !abrir;
+        h.setAttribute('aria-expanded', String(abrir));
+        h.parentElement.classList.toggle('abierta', abrir);
+      });
+      document.querySelectorAll('[data-grabar]').forEach((b) => b.onclick = () => {
+        const sel = $('#proxdia');
+        setUploadPiece(Number(b.dataset.grabar));
+        S.proxSel = b.dataset.grabar;
+        if (sel && sel.querySelector('option[value="' + b.dataset.grabar + '"]')) {
+          sel.value = b.dataset.grabar;
+          sel.dispatchEvent(new Event('change'));
+        }
+        const up = $('#proxup');
+        if (up) up.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        toast('Pieza elegida en el dropbox: ' + b.dataset.ptitle);
+      });
+      wireProxDrop();
       document.querySelectorAll('#view video').forEach((v) => {
         if (!v.dataset.errbound) {
           v.dataset.errbound = '1';

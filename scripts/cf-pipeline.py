@@ -1,0 +1,611 @@
+#!/usr/bin/env python3
+"""cf-pipeline.py — runner del pipeline de análisis del portal (P3, orquestador).
+
+Ejecuta UNA etapa por pasada para el PRIMER cliente de la cola del pipeline:
+GET /api/hooks/pipeline-queue (X-API-KEY) → ejecuta la etapa que indica
+clients.pipeline_status → POST /api/hooks/pipeline-result. La máquina de estados
+vive en D1 (worker): '' → recoleccion → informe → perfil → playbook → estrategia
+→ redaccion → plan_propuesto. El runner NUNCA borra datos y en fallo postea
+stage='error' (pipeline_note) sin avanzar el estado.
+
+Ciclo por estado:
+· recoleccion  → si JEV_ENABLED: stub documentado (el lanzador JEV real llega con
+                 el pilotaje; aquí solo se registra la intención). Sin JEV:
+                 - sin material listo → SKIP (se espera material; no es error).
+                 - con material (material_ready=1 o todas las filas de recolección
+                   con material) → compone los bloques <MATERIAL> (filas +
+                   material_bruto) y ejecuta la ETAPA INFORME (LLM +
+                   PROMPT-AGENTE-ANALISIS.md) → POST stage='informe' (el avance
+                   recolección→informe lo decide el runner: la nota está en el ask).
+· informe      → ídem (mismo análisis; estado intermedio, p. ej. fijado a mano).
+· perfil       → PROMPT-ETAPA-PERFIL.md con ficha + style_proposal + material →
+                 valida {voz, tono, muletillas, estructuras, temas, tabues, huecos}.
+· playbook     → PROMPT-ETAPA-PLAYBOOK.md con el informe (nicho_informe) → valida
+                 {temas, series, hooks, ctas, cuerpos, huecos}.
+· estrategia   → PROMPT-ETAPA-ESTRATEGIA.md con call_transcript + ana_form →
+                 valida {medios[≤12], funnel}.
+· redaccion    → PROMPT-AGENTE-REDACCTOR.md con ficha + informe + playbook +
+                 estrategia (+ skill-copy-<slug>.md si existe en PROMPT_DIR) →
+                 valida {client_id, pieces[]} (8 campos por pieza) → POST
+                 stage='pieces' (el worker hace el mismo upsert que /admin).
+
+LLM: 1 llamada por etapa contra AGENT_API_BASE (OpenAI-compatible
+/chat/completions), temperatura moderada, parseo JSON tolerante (extrae el primer
+objeto balanceado de la respuesta, con o sin fences) y UN reintento simple. En
+fallo → POST stage='error' {message} y el estado NO avanza.
+
+Idempotente: flock sobre su lock + re-GET de la cola justo antes del POST (si el
+estado ya avanzó respecto a la lectura inicial, NO postea — otra pasada o instancia
+ya lo hizo). Cero secretos hardcodeados: todo por env.
+
+Modo --dry-run POR DEFECTO: fixture demo integrado (job completo + respuestas LLM
+simuladas) que recorre las 5 etapas encadenadas y muestra qué haría SIN llamar a
+nada (ni portal ni LLM). --apply es el modo real.
+
+Env: CF_BASE_URL (defecto https://contentflow.daybydayconsulting.com), CF_API_KEY,
+AGENT_API_BASE (URL base OpenAI-compatible del agent-api, p. ej.
+http://gen10.local:8000/v1), AGENT_API_KEY, AGENT_MODEL, PROMPT_DIR (defecto
+/srv/daybyday/know-how/contentflow/prompts), JEV_ENABLED (opcional; "1"/"true").
+
+Hueco conocido (documentado, no tapado): las stats de piezas del cliente (views/
+votos) NO viajan en pipeline-queue hoy — el prompt de perfil funciona con ficha +
+style_proposal + material_bruto y tira de «NO CONSTA» para lo demás. JEV: el stub
+no encola nada — el lanzador real llega con el pilotaje.
+"""
+
+import argparse
+import fcntl
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.request
+
+LOCK_FILE = "/tmp/cf-pipeline.lock"
+DEFAULT_CF_BASE = "https://contentflow.daybydayconsulting.com"
+DEFAULT_PROMPT_DIR = "/srv/daybyday/know-how/contentflow/prompts"
+LLM_TIMEOUT = 240  # etapas de redacción pueden ser largas
+HTTP_TIMEOUT = 30
+LLM_REINTENTOS = 2  # 1 intento + 1 reintento
+
+ETAPAS_LLM = ["informe", "perfil", "playbook", "estrategia", "redaccion"]
+
+
+def log(msg: str) -> None:
+    print(msg, flush=True)
+
+
+def http_json(url: str, method: str = "GET", api_key: str | None = None,
+              body: dict | None = None, timeout: int = HTTP_TIMEOUT):
+    """(status, dict|None). Nunca lanza por status >= 400."""
+    req = urllib.request.Request(url, method=method)
+    if api_key:
+        req.add_header("X-API-KEY", api_key)
+    req.add_header("Accept", "application/json")
+    data = None
+    if body is not None:
+        data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        req.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(req, data=data, timeout=timeout) as r:
+            raw = r.read().decode("utf-8", "replace")
+            return r.status, (json.loads(raw) if raw else None)
+    except urllib.error.HTTPError as e:
+        raw = ""
+        try:
+            raw = e.read().decode("utf-8", "replace")
+        except Exception:
+            pass
+        try:
+            return e.code, json.loads(raw)
+        except Exception:
+            return e.code, None
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        log(f"[ERROR] red en {method} {url}: {e}")
+        return None, None
+
+
+# ---------- parseo JSON tolerante ----------
+
+def extraer_json(texto: str):
+    """Primer objeto JSON balanceado del texto (con o sin fences, con o sin ruido)."""
+    limpio = re.sub(r"```(?:json)?", "", texto or "")
+    inicio = limpio.find("{")
+    while inicio != -1:
+        profundidad, en_string, escape = 0, False, False
+        for i in range(inicio, len(limpio)):
+            c = limpio[i]
+            if en_string:
+                if escape:
+                    escape = False
+                elif c == "\\":
+                    escape = True
+                elif c == '"':
+                    en_string = False
+                continue
+            if c == '"':
+                en_string = True
+            elif c == "{":
+                profundidad += 1
+            elif c == "}":
+                profundidad -= 1
+                if profundidad == 0:
+                    try:
+                        return json.loads(limpio[inicio:i + 1])
+                    except json.JSONDecodeError:
+                        break
+        inicio = limpio.find("{", inicio + 1)
+    return None
+
+
+# ---------- validadores por etapa (contrato de cada prompt) ----------
+
+CLAVES_INFORME = ["material", "diagnostico", "estructuras", "destilado", "perfiles", "huecos"]
+
+
+def valida_informe(d: dict) -> str | None:
+    faltan = [k for k in CLAVES_INFORME if k not in d]
+    if faltan:
+        return f"informe sin las 6 claves del maestro ANALISIS — faltan: {', '.join(faltan)}"
+    return None
+
+
+def valida_perfil(d: dict) -> str | None:
+    faltan = [k for k in ["voz", "tono", "muletillas", "estructuras", "temas", "tabues"] if k not in d]
+    if faltan:
+        return f"perfil sin claves del contrato — faltan: {', '.join(faltan)}"
+    if not isinstance(d.get("muletillas"), list) or not isinstance(d.get("temas"), list) or not isinstance(d.get("tabues"), list):
+        return "perfil: muletillas/temas/tabues deben ser arrays"
+    return None
+
+
+def valida_playbook(d: dict) -> str | None:
+    faltan = [k for k in ["temas", "series", "hooks", "ctas", "cuerpos"] if k not in d]
+    if faltan:
+        return f"playbook sin las 5 claves del contrato — faltan: {', '.join(faltan)}"
+    malos = [k for k in ["temas", "series", "hooks", "ctas", "cuerpos"] if not isinstance(d.get(k), list)]
+    if malos:
+        return f"playbook: {', '.join(malos)} deben ser arrays"
+    return None
+
+
+def valida_estrategia(d: dict) -> str | None:
+    if "medios" not in d or "funnel" not in d:
+        return "estrategia sin claves del contrato (medios, funnel)"
+    medios = d["medios"]
+    if not isinstance(medios, list) or len(medios) > 12 or any(not isinstance(m, str) for m in medios):
+        return "estrategia: medios debe ser un array de strings (máx 12)"
+    if not isinstance(d["funnel"], str):
+        return "estrategia: funnel debe ser un string"
+    return None
+
+
+def valida_redaccion(d: dict, client_id: int) -> str | None:
+    piezas = d.get("pieces")
+    if not isinstance(piezas, list) or not piezas:
+        return "redaccion: falta pieces[] (array no vacío)"
+    if not isinstance(d.get("client_id"), int):
+        return "redaccion: falta client_id (int)"
+    for i, p in enumerate(piezas):
+        if not isinstance(p, dict):
+            return f"pieces[{i}] no es un objeto"
+        if not p.get("day") or not p.get("title"):
+            return f"pieces[{i}] sin day/title"
+        if not re.match(r"^\d{4}-\d{2}-\d{2}$", str(p["day"])):
+            return f"pieces[{i}] day no es YYYY-MM-DD: {p['day']!r}"
+        if not isinstance(p.get("bullets", []), list):
+            return f"pieces[{i}] bullets debe ser un array"
+    if d["client_id"] != client_id:
+        log(f"[WARN] el LLM devolvió client_id={d['client_id']} ≠ job {client_id} — el worker manda: se postea el del job")
+    return None
+
+
+VALIDADORES = {
+    "informe": valida_informe,
+    "perfil": valida_perfil,
+    "playbook": valida_playbook,
+    "estrategia": valida_estrategia,
+}
+
+
+# ---------- composición de bloques de entrada por etapa ----------
+
+def bloque_material(job: dict) -> str:
+    """Bloques <MATERIAL> para el análisis: filas de recolección + material_bruto."""
+    partes = []
+    refs = []
+    try:
+        refs = [f.get("handle") for f in (json.loads(job.get("referentes_propuestos") or "{}") or {}).get("fiables", [])]
+    except json.JSONDecodeError:
+        refs = []
+    if refs:
+        partes.append("<REFERENTES aprobados>" + ", ".join(refs) + "</REFERENTES>")
+    sin_material = []
+    for fila in job.get("recoleccion") or []:
+        material = (fila.get("material") or "").strip()
+        handle = fila.get("handle", "?")
+        if not material:
+            sin_material.append(handle)
+            continue
+        partes.append(
+            f'<MATERIAL tipo="organico" referente="{handle}">\n'
+            f"  captura: recolección pipeline (manual/JEV), fila #{fila.get('id', '?')} creada {fila.get('created_at', 's/f')}\n"
+            f"  posts:\n{material}\n</MATERIAL>"
+        )
+    bruto = (job.get("material_bruto") or "").strip()
+    if job.get("material_ready") == 1 and bruto:
+        partes.append(f'<MATERIAL tipo="bruto" referente="cliente">\n{bruto}\n</MATERIAL>')
+    if sin_material:
+        partes.append(f"[AVISO] Filas de recolección SIN material (van como huecos): {', '.join(sin_material)}")
+    return "\n\n".join(partes)
+
+
+def bloque_ficha(job: dict) -> str:
+    f = job.get("ficha") or {}
+    lineas = [f"{k}: {f.get(k, '')}" for k in ["nicho", "strategy", "voz", "diferenciador", "historia", "preferencias", "experiencia"]]
+    return "<FICHA>" + "\n".join(lineas) + "</FICHA>"
+
+
+def compone_usuario(stage: str, job: dict) -> str:
+    """Mensaje user del LLM según la etapa (los prompts definen los bloques)."""
+    if stage in ("recoleccion", "informe"):
+        return bloque_material(job)
+    if stage == "perfil":
+        partes = [bloque_ficha(job),
+                  f"<STYLE_PROPOSAL>{job.get('style_proposal') or ''}</STYLE_PROPOSAL>",
+                  f"<MATERIAL_CLIENTE>{(job.get('material_bruto') or '') if job.get('material_ready') == 1 else ''}</MATERIAL_CLIENTE>"]
+        return "\n\n".join(partes)
+    if stage == "playbook":
+        return f"<INFORME>{job.get('nicho_informe') or ''}</INFORME>"
+    if stage == "estrategia":
+        partes = [f"<CALL_TRANSCRIPT>{job.get('call_transcript') or ''}</CALL_TRANSCRIPT>",
+                  f"<ANA_FORM>{job.get('ana_form') or ''}</ANA_FORM>",
+                  f"<FICHA_STRATEGY>{(job.get('ficha') or {}).get('strategy', '')}</FICHA_STRATEGY>"]
+        return "\n\n".join(partes)
+    if stage == "redaccion":
+        partes = [
+            f'<INPUT tipo="ficha">{bloque_ficha(job)}</INPUT>',
+            f'<INPUT tipo="informe-exito">{job.get("nicho_informe") or ""}</INPUT>',
+            f'<INPUT tipo="skill-nicho">playbook validado: {job.get("playbook") or ""}</INPUT>',
+            f'<INPUT tipo="objetivo">estrategia confirmada — medios: {job.get("estrategia_medios") or "NO CONSTA"} · funnel: {job.get("estrategia_funnel") or "NO CONSTA"}</INPUT>',
+            f'<INPUT tipo="logistica">client_id {job.get("id")} · cliente {job.get("name")} (slug {job.get("slug")}) · nota del gestor en piezas: ver ficha</INPUT>',
+        ]
+        skill = job.get("_skill_copy")  # relleno por el llamador si existe el fichero
+        if skill:
+            partes.insert(2, f'<INPUT tipo="skill-copy">{skill}</INPUT>')
+        return "\n\n".join(partes)
+    return ""
+
+
+PROMPT_FICHEROS = {
+    "informe": "PROMPT-AGENTE-ANALISIS.md",
+    "perfil": "PROMPT-ETAPA-PERFIL.md",
+    "playbook": "PROMPT-ETAPA-PLAYBOOK.md",
+    "estrategia": "PROMPT-ETAPA-ESTRATEGIA.md",
+    "redaccion": "PROMPT-AGENTE-REDACCTOR.md",
+}
+
+
+def resolver_prompt_dir(prompt_dir: str) -> str | None:
+    """PROMPT_DIR si existe; si no, fallback local al repo (dry-run sin /srv montado)."""
+    if os.path.isdir(prompt_dir):
+        return prompt_dir
+    local = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..", "..", "negocio", "sistema-contenido-marcas"))
+    if os.path.isdir(local):
+        return local
+    return None
+
+
+def cargar_prompt(prompt_dir: str, stage: str) -> str:
+    ruta = os.path.join(prompt_dir, PROMPT_FICHEROS[stage])
+    if not os.path.isfile(ruta):
+        raise RuntimeError(f"prompt de etapa no encontrado: {ruta} (PROMPT_DIR={prompt_dir})")
+    with open(ruta, encoding="utf-8") as f:
+        return f.read()
+
+
+def skill_copy_si_existe(prompt_dir: str, slug: str) -> str | None:
+    ruta = os.path.join(prompt_dir, f"skill-copy-{slug}.md")
+    if os.path.isfile(ruta):
+        with open(ruta, encoding="utf-8") as f:
+            return f.read()
+    return None
+
+
+# ---------- LLM (OpenAI-compatible) ----------
+
+def llamar_llm(base: str, key: str, model: str, system: str, user: str,
+               simulada: str | None = None) -> str:
+    """1 llamada chat/completions con 1 reintento simple. Devuelve el texto de la respuesta."""
+    if simulada is not None:
+        return simulada
+    url = base.rstrip("/") + "/chat/completions"
+    payload = {
+        "model": model,
+        "temperature": 0.7,  # moderada: creatividad controlada con contratos estrictos de salida
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+    }
+    ultimo = "sin intento"
+    for intento in range(LLM_REINTENTOS):
+        st, data = http_json_bearer(url, method="POST", token=key, body=payload, timeout=LLM_TIMEOUT)
+        if st == 200 and isinstance(data, dict):
+            try:
+                texto = data["choices"][0]["message"]["content"]
+                if isinstance(texto, str) and texto.strip():
+                    return texto
+                ultimo = f"respuesta sin content utilizable (status 200): {str(data)[:200]}"
+            except (KeyError, IndexError, TypeError) as e:
+                ultimo = f"shape de respuesta inesperado: {e} — {str(data)[:200]}"
+        else:
+            ultimo = f"status {st} del LLM — revisa AGENT_API_BASE/AGENT_API_KEY/AGENT_MODEL"
+        log(f"[WARN] intento {intento + 1}/{LLM_REINTENTOS} falló: {ultimo}")
+    raise RuntimeError(f"LLM sin respuesta utilizable tras {LLM_REINTENTOS} intentos: {ultimo}")
+
+
+# http_json del patrón casa lleva X-API-KEY (hooks del portal); el LLM necesita Bearer — variante aparte
+
+def http_json_bearer(url: str, method: str = "GET", token: str | None = None,
+                     body: dict | None = None, timeout: int = HTTP_TIMEOUT):
+    req = urllib.request.Request(url, method=method)
+    if token:
+        req.add_header("Authorization", f"Bearer {token}")
+    req.add_header("Accept", "application/json")
+    data = None
+    if body is not None:
+        data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        req.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(req, data=data, timeout=timeout) as r:
+            raw = r.read().decode("utf-8", "replace")
+            return r.status, (json.loads(raw) if raw else None)
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, json.loads(e.read().decode("utf-8", "replace"))
+        except Exception:
+            return e.code, None
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        log(f"[ERROR] red en {method} {url}: {e}")
+        return None, None
+
+
+# ---------- fixture demo (dry-run) ----------
+
+FIXTURE_JOB = {
+    "id": 1, "name": "Laura Demo", "slug": "laura",
+    "pipeline_status": "recoleccion", "pipeline_note": "",
+    "ficha": {
+        "nicho": "entrenamiento online · mujeres 40-55", "strategy": "capta por IG en frío; plan de 12 semanas a 390 €",
+        "voz": "directa, sin humo, «no es gimnasio ni milagros: fuerza y constancia»",
+        "diferenciador": "yo misma pasé la menopausia entrenando", "historia": "entrenadora, 40+, compite en fuerza",
+        "preferencias": "reels cara a cámara, serie «mito del lunes», IG", "experiencia": "reels de mitos >100k vistas",
+    },
+    "referentes_propuestos": '{"fiables":[{"handle":"@fuerza40real","nombre":"F40"},{"handle":"@menopausiaenforma","nombre":"MEN"}],"mapa":[]}',
+    "material_bruto": "Captura manual de @laura: su reel «mito del lunes» tiene 210k vistas; comentarios piden plan de fuerza.",
+    "material_ready": 1,
+    "recoleccion": [
+        {"id": 1, "handle": "@fuerza40real", "estado": "hecha", "created_at": "2026-09-30 10:00",
+         "material": '[O1] fecha=2026-09-12, views=310000, likes=18000, comments=1200 | "Nadie te dice que a los 45 tu entrenamiento de treintañera te está lesionando…"'},
+        {"id": 2, "handle": "@menopausiaenforma", "estado": "hecha", "created_at": "2026-09-30 10:05",
+         "material": '[O2] fecha=2026-09-20, views=150000, likes=9200, comments=810 | "Deja de hacer cardio en ayunas si tienes 48 años…"'},
+    ],
+    "call_transcript": "«…yo ahora mismo solo Instagram. La venta es por DM: me escriben, les mando el link de una llamada y cierro ahí mi plan de 12 semanas, 390 euros. En ads no estoy metida.»",
+    "ana_form": "Objetivo: llenar 5 plazas del plan. No menciona inversión ni más canales.",
+    "style_proposal": "Reel cara a cámara, luz natural, energía alta sin gritar; cortes secos.",
+    "nicho_informe": "", "perfil_cliente": "", "playbook": "",
+    "estrategia_medios": "", "estrategia_funnel": "", "estrategia_estado": "", "kw_default": "entrenamiento menopausia",
+}
+
+# respuestas LLM simuladas por etapa (lo mínimo para recorrer el ciclo del fixture)
+FIXTURE_LLM = {
+    "informe": {"material": {"captura": "Save2Skill manual, 2026-09-30", "avisos": ""},
+                "diagnostico": {"deseo_dominante": "fuerza sin lesionarse", "awareness": "3 de 5 — comparan soluciones [O2]",
+                                "sofisticacion": "3 de 5 — mecanismo gana a claim plana [O1]", "evidencia": "[O1] [O2]"},
+                "estructuras": [{"nombre": "Mito → mecanismo → mini-plan", "esqueleto": "proclamación → mecanismo → pasos → CTA",
+                                 "ejemplo_verbatim": "«Nadie te dice que…»", "fuentes": "[O1] [O2]"}],
+                "destilado": {"reglas": "abre desmontando creencia [O1]", "angulos": "edad falsa culpable [O1]",
+                              "hooks": "«nadie te dice que…» [O1]", "temas": "fuerza en menopausia [O1] [O2]",
+                              "tabues": "SIN DATOS SUFICIENTES"},
+                "perfiles": [{"handle": "@fuerza40real", "voz": "directa", "formato": "reel", "angulos": "mito edad", "frecuencia": "NO CONSTA"},
+                             {"handle": "@menopausiaenforma", "voz": "didáctica", "formato": "reel", "angulos": "cardio", "frecuencia": "NO CONSTA"}],
+                "huecos": []},
+    "perfil": {"voz": "Directa, de tú, imperativos cortos (declarado en ficha + material_bruto).",
+               "tono": "Coloquial enérgico con disciplina (declarado: «directa, sin humo»).",
+               "muletillas": ["«sin excusa ni historia»"], "estructuras": [{"nombre": "Contra-lo-que-crees", "como_suena": "niega creencia y aterriza en hábito"}],
+               "temas": ["fuerza y constancia (ficha)"], "tabues": ["promesas de milagro (ficha.voz)"], "huecos": []},
+    "playbook": {"temas": ["La edad como falsa culpable — fuente: destilado.angulos [O1]"],
+                 "series": [{"nombre": "El mito del X", "jugada": "una creencia desmontada por semana", "fuente": "estructura «Mito → mecanismo» [O1] [O2]"}],
+                 "hooks": ["«nadie te dice que…» — fuente: destilado.hooks [O1]"],
+                 "ctas": ["guardar/comentar (awareness 3) — fuente: diagnostico.awareness [O2]"],
+                 "cuerpos": ["proclamación → mecanismo 2-3 frases → pasos → CTA suave — fuente: estructura «Mito → mecanismo»"],
+                 "huecos": []},
+    "estrategia": {"medios": ["Instagram"],
+                   "funnel": "TIPO DE FUNNEL: orgánico IG → DM → llamada de cierre (dijo: «me escriben, les mando el link de una llamada»).\nMAIN OFFER: plan 12 semanas 390 € · INVERSIÓN PUB: NO CONSTA como gasto (dijo: «en ads no estoy metida») · CRM: NO CONSTA · ETAPAS: IG → DM → llamada · HUECOS: sin CRM ni ads.",
+                   "huecos": ["CRM: preguntar en onboarding."]},
+    "redaccion": {"diagnostico": "awareness 3 · sofisticación 3 · jugada: mechanism propio",
+                  "client_id": 1,
+                  "pieces": [
+                      {"day": "2026-10-01", "title": "A los 45 no necesitas motivación. Necesitas esto.", "stage": "educar",
+                       "why": "Apertura de quincena, sin conversión dura.", "bullets": ["la motivación no es sistema", "qué cambia a los 40", "mínimo viable"],
+                       "script": "Si llevas meses esperando tener ganas, te digo algo incómodo: las ganas no vienen…", "format": "reel",
+                       "caption": "Las ganas no vienen. El sistema sí se construye."},
+                      {"day": "2026-10-02", "title": "El ejercicio que tus rodillas agradecen a los 50", "stage": "educar",
+                       "why": "Mecanismo propio (diferenciador).", "bullets": ["rodillas y edad", "el ejercicio", "progresión"], "script": "Tus rodillas no fallan por la edad…", "format": "reel", "caption": "Rodillas fuertes sin milagros."},
+                  ]},
+}
+
+
+# ---------- núcleo: una etapa ----------
+
+def ejecutar_etapa(stage: str, job: dict, cfg: dict, prompt_dir: str, simulada_llm: dict | None):
+    """Ejecuta UNA etapa y devuelve el body a postear. Lanza RuntimeError en fallo LLM/validación."""
+    cliente = job["id"]
+    if stage == "recoleccion":
+        # el avance recolección→informe lo decide el runner: con material listo ejecuta el análisis
+        listo = job.get("material_ready") == 1 or (
+            (job.get("recoleccion") or []) and all((f.get("material") or "").strip() for f in job["recoleccion"]))
+        if not listo:
+            return None  # skip esperando material (no es error)
+        stage = "informe"
+    system = cargar_prompt(prompt_dir, stage)
+    if stage == "redaccion":
+        job = dict(job)
+        job["_skill_copy"] = skill_copy_si_existe(prompt_dir, job.get("slug", ""))
+        if job["_skill_copy"]:
+            log(f"[SKILL] skill-copy-{job.get('slug')}.md encontrada — se incluye como bloque")
+    user = compone_usuario(stage, job)
+    log(f"[LLM] etapa={stage} model={cfg['model']} prompt={os.path.basename(PROMPT_FICHEROS[stage])} user={len(user)} chars")
+    simulada = simulada_llm.get(stage) if simulada_llm else None
+    if simulada is not None:
+        data = simulada  # dry-run: respuesta LLM ya simulada como objeto — sin llamada ni parseo
+    else:
+        texto = llamar_llm(cfg["base"], cfg["key"], cfg["model"], system, user)
+        data = extraer_json(texto)
+        if data is None or not isinstance(data, dict):
+            raise RuntimeError("la respuesta del LLM no contiene un objeto JSON parseable")
+    if stage == "redaccion":
+        fallo = valida_redaccion(data, cliente)
+    else:
+        fallo = VALIDADORES[stage](data)
+    if fallo:
+        raise RuntimeError(f"JSON fuera de contrato: {fallo}")
+    log(f"[JSON] contrato de {stage} OK ({len(json.dumps(data))} bytes)")
+    stage_post = "pieces" if stage == "redaccion" else stage
+    data_out = {"pieces": data["pieces"]} if stage == "redaccion" else data
+    return {"client_id": cliente, "stage": stage_post, "data": data_out}
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Runner del pipeline de análisis (dry-run por defecto).")
+    ap.add_argument("--apply", action="store_true", help="ciclo real: 1 etapa contra portal + LLM (por defecto solo planifica con fixture)")
+    ap.add_argument("--dry-run", action="store_true", help="explícito: fixture demo + plan, sin llamar a nada (es el comportamiento por defecto)")
+    args = ap.parse_args()
+    if args.apply and args.dry_run:
+        log("[ERROR] --apply y --dry-run son excluyentes")
+        return 1
+    aplicar = bool(args.apply)
+
+    # patrón casa: flock exclusivo — si otra pasada está en curso, no duplicar etapas
+    lock_fd = open(LOCK_FILE, "w")
+    try:
+        fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        log("[SKIP] otra instancia de cf-pipeline está corriendo (flock activo) — salgo")
+        return 0
+
+    cf_base = os.environ.get("CF_BASE_URL", DEFAULT_CF_BASE).rstrip("/")
+    agent_base = (os.environ.get("AGENT_API_BASE") or "").rstrip("/")
+    agent_key = os.environ.get("AGENT_API_KEY") or ""
+    model = os.environ.get("AGENT_MODEL") or ""
+    prompt_dir = os.environ.get("PROMPT_DIR", DEFAULT_PROMPT_DIR)
+    jev = os.environ.get("JEV_ENABLED", "").strip().lower() in ("1", "true", "yes")
+    cf_key = os.environ.get("CF_API_KEY") or None
+
+    if aplicar:
+        faltan = [n for n, v in [("CF_API_KEY", cf_key), ("AGENT_API_BASE", agent_base),
+                                 ("AGENT_API_KEY", agent_key), ("AGENT_MODEL", model)] if not v]
+        if faltan:
+            log(f"[ERROR] faltan env para --apply: {', '.join(faltan)}")
+            return 1
+        if not os.path.isdir(prompt_dir):
+            log(f"[ERROR] PROMPT_DIR no existe: {prompt_dir} — copia allí los prompts (know-how/contentflow/prompts)")
+            return 1
+
+    if not aplicar:
+        # ---- DRY-RUN: recorre el ciclo completo con fixture, sin llamar a nada ----
+        dir_efectivo = resolver_prompt_dir(prompt_dir)
+        if dir_efectivo:
+            log(f"[FIXTURE] demo integrado: job Laura (id 1) + respuestas LLM simuladas — sin portal ni LLM")
+            log(f"[FIXTURE] prompts leídos de: {dir_efectivo}{' (fallback local; en casa: ' + prompt_dir + ')' if dir_efectivo != prompt_dir else ''}")
+            prompt_dir = dir_efectivo
+        else:
+            log(f"[FIXTURE] demo integrado: job Laura (id 1) + respuestas LLM simuladas — sin portal ni LLM")
+            log(f"[WARN] PROMPT_DIR no existe ({prompt_dir}) ni fallback local: el ciclo fallará en cargar_prompt (así se ve el fallo)")
+        job = dict(FIXTURE_JOB)
+        estados = ["recoleccion", "informe", "perfil", "playbook", "estrategia", "redaccion"]
+        total_post = 0
+        for estado in estados:
+            job["pipeline_status"] = estado
+            log(f"\n[CICLO] pipeline_status={estado}")
+            if estado == "recoleccion" and jev:
+                log(f"  [JEV] JEV_ENABLED activo: aquí se lanzarían/encolarían las tareas de recolección — STUB (el runner JEV real llega con el pilotaje); nada se encola hoy")
+                continue
+            if estado == "recoleccion":
+                log("  [MATERIAL] material_ready=1 y 2/2 filas de recolección con material → el runner avanza a la etapa informe")
+            try:
+                body = ejecutar_etapa(estado, job, {"base": agent_base, "key": agent_key, "model": model},
+                                      prompt_dir, simulada_llm=FIXTURE_LLM)
+            except (RuntimeError, OSError) as e:
+                log(f"  [ERROR] {e}")
+                log(f'  [POST] POST {cf_base}/api/hooks/pipeline-result {{"client_id": 1, "stage": "error", "data": {{"message": "…"}}}} (el estado NO avanza)')
+                continue
+            if body is None:
+                log("  [SKIP] sin material listo — se espera (no marca error)")
+                continue
+            total_post += 1
+            resumen = json.dumps(body["data"], ensure_ascii=False)
+            log(f"  [VALIDA] contrato de {body['stage']} OK")
+            log(f"  [POST] POST {cf_base}/api/hooks/pipeline-result {{client_id: {body['client_id']}, stage: '{body['stage']}'}} · data={resumen[:180]}{'…' if len(resumen) > 180 else ''}")
+            if body["stage"] == "informe":
+                job["nicho_informe"] = json.dumps(body["data"], ensure_ascii=False)  # como haría el worker
+            elif body["stage"] == "perfil":
+                job["perfil_cliente"] = json.dumps(body["data"], ensure_ascii=False)
+            elif body["stage"] == "playbook":
+                job["playbook"] = json.dumps(body["data"], ensure_ascii=False)
+            elif body["stage"] == "estrategia":
+                job["estrategia_medios"] = json.dumps(body["data"]["medios"], ensure_ascii=False)
+                job["estrategia_funnel"] = body["data"]["funnel"]
+            elif body["stage"] == "pieces":
+                log(f"  [EFECTO] el worker haría el upsert de {len(body['data']['pieces'])} pieza(s) (mismo código que POST /api/admin/pieces) y pasaría a plan_propuesto")
+        log(f"\n[RESUMEN] etapas ejecutadas en el ciclo={total_post} modo=DRY-RUN (usa --apply con las env del portal y del agent-api)")
+        return 0
+
+    # ---- APPLY: ciclo real, UNA etapa ----
+    st, cola = http_json(f"{cf_base}/api/hooks/pipeline-queue", api_key=cf_key)
+    if st != 200 or not isinstance(cola, dict) or not isinstance(cola.get("jobs"), list):
+        log(f"[ERROR] pipeline-queue respondió {st} — revisa CF_API_KEY/CF_BASE_URL")
+        return 1
+    jobs = cola["jobs"]
+    if not jobs:
+        log("[OK] cola vacía — ningún cliente con etapa activa")
+        return 0
+    job = jobs[0]  # UNA etapa por ciclo: el primer job de la cola
+    estado = job.get("pipeline_status", "")
+    log(f"[COLA] {len(jobs)} job(s) — procesando id={job['id']} {job['name']} en estado={estado}")
+    if estado == "recoleccion" and jev:
+        log("[JEV] JEV_ENABLED activo: aquí se lanzarían/encolarían las tareas de recolección — STUB documentado (el runner JEV real llega con el pilotaje). Nada encolado hoy.")
+        return 0
+    try:
+        body = ejecutar_etapa(estado, job, {"base": agent_base, "key": agent_key, "model": model}, prompt_dir, simulada_llm=None)
+    except (RuntimeError, OSError) as e:
+        log(f"[ERROR] etapa {estado}: {e}")
+        st2, _ = http_json(f"{cf_base}/api/hooks/pipeline-result", method="POST", api_key=cf_key,
+                           body={"client_id": job["id"], "stage": "error", "data": {"message": str(e)[:2000]}})
+        log(f"[PORTAL] error registrado (stage=error, estado sin avanzar): POST respondió {st2}")
+        return 1
+    if body is None:
+        log(f"[SKIP] estado={estado} sin material listo — se espera (no marca error, no se postea)")
+        return 0
+
+    # idempotencia: re-GET justo antes del POST — si el estado ya avanzó, otra pasada lo hizo
+    st3, cola3 = http_json(f"{cf_base}/api/hooks/pipeline-queue", api_key=cf_key)
+    if st3 == 200 and isinstance(cola3, dict):
+        actual = next((j for j in cola3.get("jobs") or [] if j.get("id") == job["id"]), None)
+        if actual is None:
+            log(f"[SKIP] el job {job['id']} ya no está en cola (plan_propuesto o fuera) — el estado avanzó: NO repito")
+            return 0
+        if actual.get("pipeline_status") != estado:
+            log(f"[SKIP] el estado del job {job['id']} ya avanzó ({estado} → {actual.get('pipeline_status')}) — NO repito")
+            return 0
+
+    st4, resp = http_json(f"{cf_base}/api/hooks/pipeline-result", method="POST", api_key=cf_key, body=body)
+    if st4 != 200 or not resp:
+        log(f"[ERROR] pipeline-result respondió {st4} — {str(resp)[:300]}")
+        return 1
+    log(f"[PORTAL] etapa {body['stage']} aplicada → pipeline_status={resp.get('pipeline_status')} (job {job['id']})")
+    log(f"[RESUMEN] job={job['id']} etapa={body['stage']} modo=APPLY (idempotente: re-ejecutar sin material nuevo no repite)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

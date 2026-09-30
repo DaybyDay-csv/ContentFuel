@@ -929,7 +929,7 @@ async function handle(req, env, ctx) {
     const { results } = await db.prepare(
       `SELECT c.id, c.name, c.slug, c.pipeline_status, c.pipeline_note,
               c.nicho, c.strategy, c.voz, c.diferenciador, c.historia, c.preferencias, c.experiencia,
-              c.referentes_propuestos, c.material_bruto, c.material_ready,
+              c.referentes_propuestos, c.material_bruto, c.material_ready, c.style_proposal,
               c.nicho_informe, c.perfil_cliente, c.playbook,
               c.estrategia_medios, c.estrategia_funnel, c.estrategia_estado, c.kw_default,
               o.call_transcript, o.ana_form
@@ -953,6 +953,7 @@ async function handle(req, env, ctx) {
         },
         referentes_propuestos: c.referentes_propuestos || "",
         material_bruto: c.material_bruto || "", material_ready: c.material_ready || 0,
+        style_proposal: c.style_proposal || "", // P3: para la etapa perfil (voz/estilo del cliente)
         recoleccion: (rec.results || []).map((r) => ({ id: r.id, handle: r.handle, estado: r.estado, material: r.material || "", created_at: r.created_at })),
         call_transcript: c.call_transcript || "", ana_form: c.ana_form || "",
         nicho_informe: c.nicho_informe || "", perfil_cliente: c.perfil_cliente || "", playbook: c.playbook || "",

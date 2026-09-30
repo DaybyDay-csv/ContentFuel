@@ -157,9 +157,12 @@ export function adminPage() {
     const PIPE_ACTIVO = ['recoleccion', 'informe', 'perfil', 'playbook', 'estrategia', 'redaccion'];
     const MEDIOS_BASE = ['Instagram', 'TikTok', 'YouTube', 'LinkedIn'];
     const FICHA = ${JSON.stringify(FICHA)};
+    // P2 Stripe: planes del catálogo (orden de presentación) y etiqueta legible
+    const PLAN_ORDEN = ['3m', '6m', '12m', 'monthly'];
+    const PLAN_LBL = { '3m': 'Trimestral — 2.997 €', '6m': 'Semestral — 5.390 €', '12m': 'Anual — 10.190 €', monthly: 'Mensual — 999 €/mes' };
     const fmtK = (n) => n >= 1000 ? (n/1000).toFixed(1).replace('.', ',') + 'k' : String(n ?? 0);
     const mb = (b) => b ? (b / 1048576).toFixed(1) + ' MB' : '—';
-    const S = { view: 'panel', cid: null, D: null, clients: [], drops: [], dirty: {}, newRows: [], nid: 0, lid: null, lead: null, verConvertidas: false, attr: null };
+    const S = { view: 'panel', cid: null, D: null, clients: [], drops: [], dirty: {}, newRows: [], nid: 0, lid: null, lead: null, verConvertidas: false, attr: null, stripe: null };
 
     async function api(path, opts) {
       if (typeof path !== 'string' || path.charAt(0) !== '/' || path.indexOf('//') !== -1) throw new Error('Ruta no permitida');
@@ -181,7 +184,8 @@ export function adminPage() {
     function renderPanel() {
       $('#view').innerHTML =
         '<h1>Operación diaria</h1><div class="sub">clientes · fichas · planes · estados · métricas · drops</div>' +
-        '<div class="sub" style="margin-top:12px;"><button class="linkbtn" id="navattr" style="font-size:11px;letter-spacing:.12em;">⚡ Atribución — links con UTM · winners</button></div>' +
+        '<div class="sub" style="margin-top:12px;"><button class="linkbtn" id="navattr" style="font-size:11px;letter-spacing:.12em;">⚡ Atribución — links con UTM · winners</button>' +
+        ' <button class="linkbtn" id="navstripe" style="font-size:11px;letter-spacing:.12em;">💳 Stripe — ejecutar setup / ver links</button></div>' +
         '<section><h2>Buzón de feedback</h2><div id="tbuzon"></div></section>' +
         '<section><h2>Solicitudes de llamada (formulario + manual)</h2>' +
           '<div style="margin-bottom:14px;"><button class="btn sec mini" id="l_new">+ Nueva solicitud (manual)</button>' +
@@ -221,6 +225,7 @@ export function adminPage() {
         S.drops.map((a) => '<tr><td>' + esc(a.uploaded_at) + '</td><td>' + esc(a.client_name) + '</td><td>' + esc(a.day) + ' — ' + esc(a.title) + '</td><td class="mono">' + esc(a.filename) + '</td><td>' + mb(a.size) + '</td></tr>').join('') + '</table>'
         : '<p style="color:var(--gris);">Sin vídeos recibidos aún.</p>';
       $('#navattr').onclick = () => abrirAtribucion();
+      $('#navstripe').onclick = () => abrirStripe();
       const TIPO_LBL = { bug: ['BUG', 'var(--rojo)'], feature: ['PROPUESTA', 'var(--tinta)'], otro: ['OTRO', 'var(--gris)'], gancho: ['GANCHO', 'var(--gris)'], pieza: ['PIEZA', 'var(--gris)'], voto: ['VOTO', 'var(--gris)'] };
       const rep = (S.inbox && S.inbox.reports) || [];
       const votosAgg = ((S.inbox && S.inbox.votos) || []).map((v) => {
@@ -357,8 +362,10 @@ export function adminPage() {
             '<div><label>Form de Ana (lo que rellena al captar)</label>' +
             '<textarea id="lanaform" rows="7" placeholder="Objetivo, referentes, disponibilidad, objeciones…">' + esc(l.ana_form || '') + '</textarea>' +
             '<p style="margin-top:10px;"><button class="btn" id="laf_save">Guardar form de Ana</button>' +
-            '<span class="hint" style="margin-left:14px;">También viaja al onboarding al convertir la solicitud en cliente.</span></p><div class="fb" id="laf_fb"></div></div>' +
-            '</section>'
+            '<span class="hint" style="margin-left:14px;">También viaja al onboarding al convertir la solicitud en cliente.</span></p><div class="fb" id="laf_fb"></div>' +
+            '</section>' +
+          // P2 Stripe — pago: visible desde call_venta en adelante (mismo corte que la call)
+          '<section><h2>Pago</h2><div id="pagobox"><p style="color:var(--gris);">Cargando…</p></div></section>'
           : '') +
         '<section><h2>Notas del proceso comercial</h2>' +
           '<textarea id="lnotas" rows="6">' + esc(l.notas || '') + '</textarea>' +
@@ -406,6 +413,7 @@ export function adminPage() {
           volverPanel();
         } catch (e) { fb('#ln_fb', e.message, false); }
       };
+      renderPago(); // P2 Stripe: sección Pago (async; solo si la ficha la enseña)
     }
 
     // ================= VISTA FICHA CLIENTE =================
@@ -500,6 +508,8 @@ export function adminPage() {
             ? '<span class="hint" style="margin-left:14px;">Último guardado: ' + esc(String(S.D.onboarding.updated_at)) + '</span>'
             : '<span class="hint" style="margin-left:14px;">Aquí vive todo lo que entra antes de redactar el primer plan: transcript de la llamada, dossier de Ana, investigación del nicho.</span>') +
           '</p><div class="fb" id="onb_fb"></div></section>' +
+        // P2 Stripe — pago: mismo patrón que en la ficha de solicitud (PATCH /pago del cliente)
+        '<section><h2>Pago</h2><div id="pagobox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
         '<section><h2>Referentes del nicho</h2><div id="refbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
         '<section><h2>Pipeline de análisis</h2><div id="pipelinebox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
         '<section><h2>Estrategia de cliente</h2><div id="estrbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
@@ -568,6 +578,7 @@ export function adminPage() {
       renderPropuestaFicha();
       renderPipeline();
       renderEstrategia();
+      renderPago(); // P2 Stripe: sección Pago (async, no bloquea el resto de la ficha)
       cargarSocial();
       document.querySelectorAll('[data-st]').forEach((sel) => sel.onchange = async () => {
         try {
@@ -1118,6 +1129,123 @@ export function adminPage() {
       });
     }
 
+    // ================= P2 STRIPE: sección Pago (ficha de solicitud y de cliente) + vista Stripe =================
+    // GET /api/admin/stripe/links → {setup, links, ...} · POST /api/admin/stripe/setup (idempotente)
+    // · PATCH /api/admin/{lead,client}/:id/pago {plan, status, promo}. Sin setup → aviso con botón.
+    async function cargarStripe() {
+      if (S.stripe) return S.stripe;
+      S.stripe = await api('/api/admin/stripe/links');
+      return S.stripe;
+    }
+    function filasLinks() {
+      const T = S.stripe || {};
+      return '<div class="mb">' + PLAN_ORDEN.map((k) =>
+        '<div style="display:flex;gap:8px;align-items:center;margin:4px 0;flex-wrap:wrap;">' +
+        '<span class="rend" style="min-width:180px;">' + esc(PLAN_LBL[k]) + '</span>' +
+        '<span class="mono" style="font-size:12px;">' + esc((T.links || {})[k] || '') + '</span>' +
+        '<button class="btn sec mini" data-plink="' + k + '">Copiar</button></div>').join('') +
+        '<p class="hint" style="margin-top:4px;">Los links abren el checkout con cupones activados (ahí va el código de promo, p. ej. ANA −10%).</p></div>';
+    }
+    async function renderPago() {
+      const box = document.getElementById('pagobox');
+      if (!box) return; // la ficha no enseña la sección (p. ej. lead en recibida/atendida)
+      const esLead = S.view === 'lead';
+      const fila = esLead ? S.lead : (S.D && S.D.client);
+      if (!fila) return;
+      try { await cargarStripe(); } catch (e) { box.innerHTML = '<div class="fb bad">No se pudo cargar Stripe: ' + esc(e.message) + '</div>'; return; }
+      const T = S.stripe || {};
+      if (!T.setup) {
+        box.innerHTML =
+          '<p style="color:var(--rojo);font-size:14.5px;">El setup de Stripe no está hecho todavía — no hay payment links que enseñar.</p>' +
+          '<p style="margin-top:10px;"><button class="btn" id="pago_setup">Ejecutar setup de Stripe</button>' +
+          '<span class="hint" style="margin-left:12px;">Crea el producto, los 4 prices y los 4 payment links (idempotente). Tarda unos segundos.</span></p>' +
+          '<div class="fb" id="pago_fb"></div>';
+        const b = document.getElementById('pago_setup');
+        if (b) b.onclick = async () => {
+          b.disabled = true;
+          try {
+            await api('/api/admin/stripe/setup', { method: 'POST' });
+            S.stripe = null;
+            await cargarStripe();
+            renderPago();
+          } catch (e) { b.disabled = false; fb('#pago_fb', e.message, false); }
+        };
+        return;
+      }
+      const CHIP = { pagado: ['#2E6B4F', 'PAGADO'], pendiente: ['#B07D2B', 'PENDIENTE'], '': ['var(--gris)', 'SIN ESTADO'] };
+      const [col, lbl] = CHIP[fila.pago_status] || CHIP[''];
+      const planSel = fila.pago_plan || '';
+      box.innerHTML =
+        '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">' +
+          '<span class="tipochip" style="border-color:' + col + ';color:' + col + ';">' + lbl + '</span>' +
+          (fila.pago_plan ? '<span class="rend">plan: ' + esc(PLAN_LBL[fila.pago_plan] || fila.pago_plan) + '</span>' : '') +
+          (fila.pago_promo ? '<span class="rend">promo: ' + esc(fila.pago_promo) + '</span>' : '') + '</div>' +
+        filasLinks() +
+        '<div class="row c3 mb">' +
+          '<div><label>Plan elegido</label><select id="pago_plan"><option value="">— sin plan —</option>' +
+            PLAN_ORDEN.map((k) => '<option value="' + k + '"' + (planSel === k ? ' selected' : '') + '>' + PLAN_LBL[k] + '</option>').join('') + '</select></div>' +
+          '<div><label>Promo usada (opcional)</label><input id="pago_promo" value="' + esc(fila.pago_promo || '') + '" placeholder="p. ej. ANA"></div>' +
+          '<div><label>Estado del pago</label><select id="pago_status">' +
+            '<option value=""' + ((fila.pago_status || '') === '' ? ' selected' : '') + '>— sin estado —</option>' +
+            '<option value="pendiente"' + (fila.pago_status === 'pendiente' ? ' selected' : '') + '>Pendiente</option>' +
+            '<option value="pagado"' + (fila.pago_status === 'pagado' ? ' selected' : '') + '>Pagado</option></select></div></div>' +
+        '<p><button class="btn" id="pago_save">Guardar estado del pago</button></p>' +
+        '<div class="fb" id="pago_fb"></div>';
+      document.querySelectorAll('[data-plink]').forEach((b) => b.onclick = () => copiarPortapapeles(S.stripe.links[b.dataset.plink], '#pago_fb'));
+      document.getElementById('pago_save').onclick = async () => {
+        try {
+          const r = await api((esLead ? '/api/admin/lead/' + S.lid : '/api/admin/client/' + S.cid) + '/pago',
+            { method: 'PATCH', headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ plan: $('#pago_plan').value || 'none', status: $('#pago_status').value, promo: $('#pago_promo').value }) });
+          if (esLead) S.lead = Object.assign({}, S.lead, r.lead); else S.D.client = Object.assign({}, S.D.client, r.client);
+          fb('#pago_fb', 'Estado del pago guardado ✓', true);
+          renderPago(); // repinta chip y valores con lo guardado
+        } catch (e) { fb('#pago_fb', e.message, false); }
+      };
+    }
+    // Vista Stripe desde el panel: ejecuta el setup (idempotente) y muestra los 4 links
+    async function abrirStripe() {
+      S.view = 'stripe'; S.cid = null; S.D = null; S.lid = null; S.lead = null;
+      location.hash = 'stripe';
+      $('#view').innerHTML =
+        '<button class="volver" id="btnvolver">← Volver al panel</button>' +
+        '<h1>Stripe</h1><div class="sub">setup del producto y payment links de los 4 planes</div>' +
+        '<section><h2>Setup y payment links</h2><div id="stripebox"><p style="color:var(--gris);">Ejecutando setup (idempotente)…</p></div><div class="fb" id="st_fb"></div></section>';
+      $('#btnvolver').onclick = volverPanel;
+      try {
+        await api('/api/admin/stripe/setup', { method: 'POST' });
+        S.stripe = null;
+        await cargarStripe();
+        pintaStripe();
+      } catch (e) {
+        document.getElementById('stripebox').innerHTML = '<div class="fb bad">' + esc(e.message) + '</div>';
+      }
+    }
+    function pintaStripe() {
+      const box = document.getElementById('stripebox');
+      const T = S.stripe || {};
+      if (!box) return;
+      box.innerHTML =
+        (T.setup
+          ? '<p style="font-size:14.5px;">Setup hecho' + (T.setup_at ? ' · ' + esc(String(T.setup_at).slice(0, 16)) + ' UTC' : '') +
+            ' · producto <span class="mono">' + esc(T.product || '') + '</span></p>' +
+            '<p style="margin-top:8px;"><button class="btn sec mini" id="st_setup">Volver a ejecutar setup (idempotente)</button></p>'
+          : '') +
+        filasLinks();
+      document.querySelectorAll('[data-plink]').forEach((b) => b.onclick = () => copiarPortapapeles(S.stripe.links[b.dataset.plink], '#st_fb'));
+      const rs = document.getElementById('st_setup');
+      if (rs) rs.onclick = async () => {
+        rs.disabled = true;
+        try {
+          await api('/api/admin/stripe/setup', { method: 'POST' });
+          S.stripe = null;
+          await cargarStripe();
+          pintaStripe();
+          fb('#st_fb', 'Setup re-ejecutado ✓ (nada duplicado)', true);
+        } catch (e) { rs.disabled = false; fb('#st_fb', e.message, false); }
+      };
+    }
+
     // ================= ROUTER =================
     function route() {
       const m = (location.hash || '').match(/#cliente\\/(\\d+)/);
@@ -1125,6 +1253,7 @@ export function adminPage() {
       if (mL) { if (S.lid !== Number(mL[1]) || !S.lead) abrirLead(Number(mL[1])); }
       else if (m) { if (S.cid !== Number(m[1]) || !S.D) abrirFicha(Number(m[1])); }
       else if (location.hash === '#atribucion') { if (S.view !== 'atribucion') abrirAtribucion(); }
+      else if (location.hash === '#stripe') { if (S.view !== 'stripe') abrirStripe(); }
       else if (S.view !== 'panel') { S.view = 'panel'; S.cid = null; S.D = null; S.lid = null; S.lead = null; renderPanel(); }
     }
     window.addEventListener('hashchange', route);

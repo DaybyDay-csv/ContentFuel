@@ -100,6 +100,24 @@ async function nextVideoRef(db, clientId) {
 //   → pieza = pieces del cliente con REPLACE(video_ref,'-','_') = 'CF_' || NNNN.
 const canonRef = (ref, pieceId) => String(ref || "CF_" + pieceId).replace(/-/g, "_");
 
+// siguiente número de toma de una pieza: MAX(_Tn) de los filenames existentes + 1.
+// COUNT(*)+1 colisionaba con el flujo "Reemplazar" (sube la nueva ANTES de borrar la
+// vieja): tras cada reemplazo el contador volvía a dar el mismo Tn → todas las tomas
+// acababan con el mismo nombre/key y cada subida sobrescribía la anterior en R2.
+// El bump por head() de R2 cubre además subidas concurrentes a la misma pieza.
+async function nextTakeN(db, env, pieceId, slug, ref, ext) {
+  const { results } = await db.prepare("SELECT filename FROM assets WHERE piece_id = ?").bind(pieceId).all();
+  let n = 0;
+  for (const r of results || []) {
+    const m = /_T(\d+)\.[^./]+$/.exec(String(r.filename || ""));
+    if (m) n = Math.max(n, Number(m[1]));
+  }
+  n += 1;
+  const nombre = (k) => `${slug.toUpperCase()}_${ref}_T${k}.${ext}`;
+  while (env && env.DROPS && (await env.DROPS.head(`${slug}/${ref}/${nombre(n)}`))) n += 1;
+  return n;
+}
+
 // ---------- motor de quincenas: fase 7/7/1 ----------
 // quincena 1 = días 1-15 del mes; quincena 2 = días 16-31
 // días 1-7 de la quincena actual: GRABACIÓN (para la quincena siguiente)
@@ -752,11 +770,11 @@ async function handle(req, env, ctx) {
     const p = await db.prepare("SELECT id, day, client_id, title, video_ref FROM pieces WHERE id = ?").bind(pieceId).first();
     if (!p) return err("Pieza no encontrada", 404);
     const slug = (await db.prepare("SELECT slug FROM clients WHERE id = ?").bind(p.client_id).first()).slug;
-    const prev = await db.prepare("SELECT COUNT(*) AS n FROM assets WHERE piece_id = ?").bind(pieceId).first();
     const ext = (file.name.match(/\.([a-z0-9]+)$/i) || [, "mp4"])[1].toLowerCase();
     // T6.1: nuevas tomas → SLUG_CF_NNNN_Tn.ext y carpeta <slug>/CF_NNNN/ (ver canonRef arriba)
     const ref = canonRef(p.video_ref, pieceId);
-    const nombreToma = `${slug.toUpperCase()}_${ref}_T${(prev ? prev.n : 0) + 1}.${ext}`;
+    const nToma = await nextTakeN(db, env, pieceId, slug, ref, ext);
+    const nombreToma = `${slug.toUpperCase()}_${ref}_T${nToma}.${ext}`;
     const key = `${slug}/${ref}/${nombreToma}`;
     await env.DROPS.put(key, file.stream(), { httpMetadata: { contentType: "video/mp4" } });
     await db.prepare("INSERT INTO assets (piece_id, client_id, r2_key, filename, size) VALUES (?,?,?,?,?)")
@@ -1409,11 +1427,12 @@ async function handle(req, env, ctx) {
       if (!file || typeof file === "string" || !pieceId) return err("Archivo y pieza obligatorios");
       const p = await db.prepare("SELECT id, day, title, status, video_ref FROM pieces WHERE id = ? AND client_id = ?").bind(pieceId, me.id).first();
       if (!p) return err("Pieza no encontrada", 404);
-      // convención NAS (T6.1): CLIENTE_CF_NNNN_Tn.ext (toma = nº de assets previos de la pieza + 1)
-      const prev = await db.prepare("SELECT COUNT(*) AS n FROM assets WHERE piece_id = ?").bind(pieceId).first();
+      // convención NAS (T6.1): CLIENTE_CF_NNNN_Tn.ext (toma = MAX(_Tn) de la pieza + 1;
+      // COUNT+1 colisionaba con el flujo Reemplazar — ver nextTakeN)
       const ext = (file.name.match(/\.([a-z0-9]+)$/i) || [, "mp4"])[1].toLowerCase();
       const ref = canonRef(p.video_ref, pieceId);
-      const nombreToma = `${me.slug.toUpperCase()}_${ref}_T${(prev ? prev.n : 0) + 1}.${ext}`;
+      const nToma = await nextTakeN(db, env, pieceId, me.slug, ref, ext);
+      const nombreToma = `${me.slug.toUpperCase()}_${ref}_T${nToma}.${ext}`;
       const key = `${me.slug}/${ref}/${nombreToma}`;
       await env.DROPS.put(key, file.stream(), { httpMetadata: { contentType: file.type || "video/mp4" } });
       await db.prepare("INSERT INTO assets (piece_id, client_id, r2_key, filename, size) VALUES (?,?,?,?,?)")

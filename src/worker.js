@@ -2107,9 +2107,12 @@ async function handle(req, env, ctx) {
         if (!g.ok || (g.data && g.data.deleted)) productId = null;
       }
       if (!productId) {
-        const q = await stripeCall(env, "GET", "/v1/products?metadata%5Bapp%5D=contentflow&limit=1");
+        // la API live de esta cuenta rechaza metadata[...] como filtro de listado
+        // ("unknown parameter: metadata"): se lista y se compara en JS (nombre + metadata)
+        const q = await stripeCall(env, "GET", "/v1/products?limit=100");
         if (!q.ok) return err("Stripe: no se pudieron listar los productos — " + stripeErrMsg(q), 502);
-        if (q.data.data && q.data.data.length) productId = q.data.data[0].id;
+        const found = (q.data.data || []).find((p) => p.name === "ContentFlow" && p.metadata && p.metadata.app === "contentflow" && !p.deleted);
+        if (found) productId = found.id;
       }
       if (!productId) {
         const c = await stripeCall(env, "POST", "/v1/products", { name: "ContentFlow", "metadata[app]": "contentflow" });

@@ -11,6 +11,13 @@
 -- No se declaran: _cf_KV (interna de D1) ni sqlite_sequence (se crea sola con
 -- AUTOINCREMENT).
 
+-- P1 Stripe (2026-10-01): configuración key/value del portal — ids de Stripe escritos por
+-- POST /api/admin/stripe/setup (stripe_product_id, stripe_price_*, stripe_plink_*, stripe_setup_at).
+CREATE TABLE IF NOT EXISTS app_config (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS assets (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   piece_id INTEGER NOT NULL REFERENCES pieces(id),
@@ -83,7 +90,11 @@ CREATE TABLE IF NOT EXISTS clients (
   estrategia_estado TEXT DEFAULT '',              -- '' | propuesta | confirmada
   material_bruto TEXT DEFAULT '',                 -- material en bruto del cliente (≤200000 chars)
   material_ready INTEGER DEFAULT 0,               -- 1 cuando hay material servible para el agente
-  kw_default TEXT DEFAULT ''                      -- kw por defecto para el auto-link de atribución en approved
+  kw_default TEXT DEFAULT '',                     -- kw por defecto para el auto-link de atribución en approved
+  -- añadidas por ALTER TABLE (2026-10-01, P1 Stripe): registro de pago
+  pago_plan TEXT DEFAULT '',                      -- '' | 3m | 6m | 12m | monthly
+  pago_status TEXT DEFAULT '',                    -- '' | pendiente | pagado
+  pago_promo TEXT DEFAULT ''                      -- código de promo aplicado (p. ej. ANA)
 );
 
 CREATE TABLE IF NOT EXISTS feedback (
@@ -111,7 +122,11 @@ CREATE TABLE IF NOT EXISTS leads (
   client_id INTEGER,                      -- relleno al convertir en cliente
   -- añadidas por ALTER TABLE (2026-09-29, captura de la call de venta):
   venta_transcript TEXT DEFAULT '',       -- transcript de la call de venta (Google Meet)
-  ana_form TEXT DEFAULT ''                -- form que rellena Ana al captar (viaja al onboarding)
+  ana_form TEXT DEFAULT '',               -- form que rellena Ana al captar (viaja al onboarding)
+  -- añadidas por ALTER TABLE (2026-10-01, P1 Stripe): registro de pago
+  pago_plan TEXT DEFAULT '',              -- '' | 3m | 6m | 12m | monthly
+  pago_status TEXT DEFAULT '',            -- '' | pendiente | pagado
+  pago_promo TEXT DEFAULT ''              -- código de promo aplicado (p. ej. ANA)
 );
 CREATE INDEX IF NOT EXISTS idx_leads_created ON leads(created_at);
 

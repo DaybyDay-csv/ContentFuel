@@ -4,6 +4,8 @@
 //                    /api/admin/pieces/:id /api/admin/metrics /api/admin/drops
 //                    /api/admin/links (nuevo/lista/borrar: kw → vídeo → link con UTM, atribución)
 //                    /api/admin/attribucion (links + winners con views, panel ATRIBUCIÓN)
+//                    Stripe (P1): /api/admin/stripe/setup (producto + 4 prices + 4 payment links,
+//                    idempotente) · /api/admin/stripe/links · PATCH /api/admin/{client,lead}/:id/pago
 //                    P1 pipeline: /api/admin/client/:id/analizar (arranca recolección)
 //                    /api/admin/client/:id/estrategia (PATCH medios/funnel) · /api/admin/client/:id/material
 //                    /api/admin/pieces/:id/gestor-nota (nota del gestor para el redactor)
@@ -224,6 +226,7 @@ const OUTBOUND_HOSTS = new Set([
   "api.instagram.com",
   "graph.instagram.com",
   "graph.facebook.com",
+  "api.stripe.com",
 ]);
 function sfFetch(url, init) {
   const u = new URL(url);
@@ -231,6 +234,50 @@ function sfFetch(url, init) {
     throw new Error("Destino externo no permitido: " + u.hostname);
   }
   return fetch(u.toString(), init);
+}
+
+// ---------- Stripe (P1: setup de producto, prices y payment links por API) ----------
+// Toda llamada a Stripe pasa por stripeCall() → sfFetch (allowlist) con Authorization Bearer y
+// body form-encoded (la API de Stripe no acepta JSON). Sin STRIPE_SECRET_KEY los endpoints
+// devuelven 503 con la instrucción de subirla.
+const STRIPE_API = "https://api.stripe.com";
+// Catálogo de precios ContentFlow (decisión Pablo, 2026-10): recurring mensual con interval_count,
+// unit_amount en céntimos EUR. El nickname con ancla comercial es la clave de idempotencia:
+// la API no filtra GET /v1/prices por nickname (params: active/created/currency/limit/lookup_keys/
+// product/recurring/type), así que se lista el producto y se compara el nickname exacto en JS.
+const STRIPE_PRECIOS = {
+  "3m":      { nickname: "Trimestral — 2.997€", unit_amount: 299700, interval_count: 3 },
+  "6m":      { nickname: "Semestral — 5.994€ → 5.390€ (−10%)", unit_amount: 539000, interval_count: 6 },
+  "12m":     { nickname: "Anual — 11.988€ → 10.190€ (−15%)", unit_amount: 1019000, interval_count: 12 },
+  "monthly": { nickname: "Mensual — 999€/mes (fraccionado, mín. 3 meses)", unit_amount: 99900, interval_count: 1 },
+};
+// stripeCall: devuelve {ok, status, data}; data es SIEMPRE el JSON de Stripe ({error:{message}} si falla).
+async function stripeCall(env, method, path, params) {
+  if (!env.STRIPE_SECRET_KEY) return { ok: false, status: 503, data: { error: { message: "STRIPE_SECRET_KEY no configurada" } } };
+  const headers = { authorization: "Bearer " + env.STRIPE_SECRET_KEY };
+  const init = { method, headers };
+  if (params) {
+    headers["content-type"] = "application/x-www-form-urlencoded";
+    init.body = new URLSearchParams(params).toString();
+  }
+  try {
+    const r = await sfFetch(STRIPE_API + path, init);
+    return { ok: r.ok, status: r.status, data: await r.json().catch(() => ({})) };
+  } catch (e) {
+    return { ok: false, status: 0, data: { error: { message: (e && e.message) || "fallo de red contra Stripe" } } };
+  }
+}
+const stripeErrMsg = (q) => (q.data && q.data.error && (q.data.error.message || q.data.error.type)) || "HTTP " + q.status;
+// app_config: key/value del portal (ids de Stripe y fecha del setup).
+async function configGetAll(db, prefix) {
+  const { results } = await db.prepare("SELECT key, value FROM app_config WHERE key LIKE ?").bind(prefix + "%").all();
+  const out = {};
+  for (const r of results || []) out[r.key] = r.value;
+  return out;
+}
+async function configSet(db, key, value) {
+  await db.prepare("INSERT INTO app_config (key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+    .bind(key, value).run();
 }
 
 async function latestAssets(db, pieceIds) {
@@ -337,6 +384,27 @@ function normEstrategia(data) {
   }
   if (mediosJson === null && funnel === null) return { error: "medios o funnel obligatorio" };
   return { ok: { mediosJson, funnel } };
+}
+
+// P1 — valida el payload de pago {plan, status, promo} (compartido por PATCH
+// /api/admin/client/:id/pago y /api/admin/lead/:id/pago). plan ∈ (3m,6m,12m,monthly,none —
+// 'none' se guarda como '' = sin plan) y status ∈ (pendiente, pagado, '').
+// Devuelve {ok:{sets,vals}} para el UPDATE o {error}.
+function normPago(b) {
+  const PLANES = ["3m", "6m", "12m", "monthly", "none"];
+  const ESTADOS = ["pendiente", "pagado", ""];
+  const sets = [], vals = [];
+  if ("plan" in b) {
+    if (!PLANES.includes(b.plan)) return { error: "plan no válido (3m, 6m, 12m, monthly, none)" };
+    sets.push("pago_plan = ?"); vals.push(b.plan === "none" ? "" : b.plan);
+  }
+  if ("status" in b) {
+    if (!ESTADOS.includes(b.status)) return { error: "status no válido (pendiente, pagado, '')" };
+    sets.push("pago_status = ?"); vals.push(b.status);
+  }
+  if ("promo" in b) { sets.push("pago_promo = ?"); vals.push(String(b.promo ?? "").trim().slice(0, 100)); }
+  if (!sets.length) return { error: "Nada que actualizar" };
+  return { ok: { sets, vals } };
 }
 
 // T2.1/T2.2 — columnas de clients que el agente puede proponer en la ficha (whitelist cerrada).
@@ -1448,6 +1516,20 @@ async function handle(req, env, ctx) {
       await db.prepare("DELETE FROM leads WHERE id = ?").bind(Number(mLead[1])).run();
       return j({ ok: true });
     }
+    // P1 — registro de pago en la solicitud: {plan, status, promo} (lo anota Ana/gestor en la
+    // call de venta). plan 'none' borra el plan; status '' limpia el estado.
+    const mLeadPago = pathname.match(/^\/api\/admin\/lead\/(\d+)\/pago$/);
+    if (mLeadPago && method === "PATCH") {
+      const b = await req.json().catch(() => ({}));
+      const p = normPago(b);
+      if (p.error) return err(p.error);
+      const id = Number(mLeadPago[1]);
+      const l = await db.prepare("SELECT id FROM leads WHERE id = ?").bind(id).first();
+      if (!l) return err("Solicitud no encontrada", 404);
+      await db.prepare(`UPDATE leads SET ${p.ok.sets.join(", ")} WHERE id = ?`).bind(...p.ok.vals, id).run();
+      const out = await db.prepare("SELECT id, pago_plan, pago_status, pago_promo FROM leads WHERE id = ?").bind(id).first();
+      return j({ ok: true, lead: out });
+    }
     // confirmado → cliente: crea el cliente, arranca el onboarding y marca el lead
     const mConv = pathname.match(/^\/api\/admin\/lead\/(\d+)\/convert$/);
     if (mConv && method === "POST") {
@@ -1587,6 +1669,19 @@ async function handle(req, env, ctx) {
       vals.push(Number(mC[1]));
       await db.prepare(`UPDATE clients SET ${sets.join(", ")} WHERE id = ?`).bind(...vals).run();
       return j({ ok: true });
+    }
+    // P1 — registro de pago en el cliente (mismo esquema que en la solicitud: plan, estado, promo).
+    const mCPago = pathname.match(/^\/api\/admin\/client\/(\d+)\/pago$/);
+    if (mCPago && method === "PATCH") {
+      const b = await req.json().catch(() => ({}));
+      const p = normPago(b);
+      if (p.error) return err(p.error);
+      const id = Number(mCPago[1]);
+      const c = await db.prepare("SELECT id FROM clients WHERE id = ?").bind(id).first();
+      if (!c) return err("Cliente no encontrado", 404);
+      await db.prepare(`UPDATE clients SET ${p.ok.sets.join(", ")} WHERE id = ?`).bind(...p.ok.vals, id).run();
+      const out = await db.prepare("SELECT id, pago_plan, pago_status, pago_promo FROM clients WHERE id = ?").bind(id).first();
+      return j({ ok: true, client: out });
     }
 
     // T3.1/T3.2 — circuito de referentes: la propuesta del agente se aprueba (con edits opcionales)
@@ -1994,6 +2089,80 @@ async function handle(req, env, ctx) {
          WHERE p.video_ref != '' ORDER BY c.name, p.id DESC LIMIT 500`
       ).all();
       return j({ links, winners: winners || [], piezas: piezas || [] });
+    }
+
+    // ---------- Stripe (P1): setup idempotente de producto + 4 prices + 4 payment links ----------
+    // POST /api/admin/stripe/setup: reutiliza el producto (metadata[app]=contentflow), cada price
+    // (nickname exacto del catálogo STRIPE_PRECIOS) y cada payment link ya guardado en app_config;
+    // solo crea lo que falte. Deja en app_config: stripe_product_id, stripe_price_{3m,6m,12m,monthly},
+    // stripe_plink_{3m,6m,12m,monthly} y stripe_setup_at. Los payment links se crean con
+    // allow_promotion_codes=true (ahí va el código de promo, p. ej. ANA −10% del dashboard).
+    if (method === "POST" && pathname === "/api/admin/stripe/setup") {
+      if (!env.STRIPE_SECRET_KEY) return err("Sube la key: npx wrangler secret put STRIPE_SECRET_KEY", 503);
+      const cfg = await configGetAll(db, "stripe_");
+      // 1) producto: el id guardado sigue vivo; si no, se busca por metadata; si no, se crea
+      let productId = cfg.stripe_product_id || null;
+      if (productId) {
+        const g = await stripeCall(env, "GET", "/v1/products/" + encodeURIComponent(productId));
+        if (!g.ok || (g.data && g.data.deleted)) productId = null;
+      }
+      if (!productId) {
+        const q = await stripeCall(env, "GET", "/v1/products?metadata%5Bapp%5D=contentflow&limit=1");
+        if (!q.ok) return err("Stripe: no se pudieron listar los productos — " + stripeErrMsg(q), 502);
+        if (q.data.data && q.data.data.length) productId = q.data.data[0].id;
+      }
+      if (!productId) {
+        const c = await stripeCall(env, "POST", "/v1/products", { name: "ContentFlow", "metadata[app]": "contentflow" });
+        if (!c.ok) return err("Stripe: no se pudo crear el producto — " + stripeErrMsg(c), 502);
+        productId = c.data.id;
+      }
+      await configSet(db, "stripe_product_id", productId);
+      // 2) prices: match por nickname exacto sobre los prices activos del producto
+      const lista = await stripeCall(env, "GET", "/v1/prices?product=" + encodeURIComponent(productId) + "&limit=100");
+      if (!lista.ok) return err("Stripe: no se pudieron listar los prices — " + stripeErrMsg(lista), 502);
+      const porNickname = new Map((lista.data.data || []).map((p) => [p.nickname, p.id]));
+      const prices = {};
+      for (const [k, def] of Object.entries(STRIPE_PRECIOS)) {
+        let priceId = porNickname.get(def.nickname) || null;
+        if (!priceId) {
+          const c = await stripeCall(env, "POST", "/v1/prices", {
+            product: productId, currency: "eur", unit_amount: String(def.unit_amount),
+            "recurring[interval]": "month", "recurring[interval_count]": String(def.interval_count),
+            nickname: def.nickname,
+          });
+          if (!c.ok) return err("Stripe: no se pudo crear el price " + k + " — " + stripeErrMsg(c), 502);
+          priceId = c.data.id;
+        }
+        await configSet(db, "stripe_price_" + k, priceId);
+        prices[k] = priceId;
+      }
+      // 3) payment links: reutiliza el guardado en app_config; si no hay, créalo con cupones activados
+      const links = {};
+      for (const k of Object.keys(STRIPE_PRECIOS)) {
+        let url = cfg["stripe_plink_" + k] || null;
+        if (!url) {
+          const c = await stripeCall(env, "POST", "/v1/payment_links", {
+            "line_items[0][price]": prices[k], "line_items[0][quantity]": "1", allow_promotion_codes: "true",
+          });
+          if (!c.ok) return err("Stripe: no se pudo crear el payment link " + k + " — " + stripeErrMsg(c), 502);
+          url = c.data.url;
+        }
+        await configSet(db, "stripe_plink_" + k, url);
+        links[k] = url;
+      }
+      if (!cfg.stripe_setup_at) await configSet(db, "stripe_setup_at", new Date().toISOString().slice(0, 19).replace("T", " "));
+      return j({ ok: true, product: productId, prices, links });
+    }
+    // GET /api/admin/stripe/links: los 4 payment links para el funnel + fechas del setup.
+    // Sin setup completo → {setup: false}.
+    if (method === "GET" && pathname === "/api/admin/stripe/links") {
+      const cfg = await configGetAll(db, "stripe_");
+      if (!cfg.stripe_product_id || Object.keys(STRIPE_PRECIOS).some((k) => !cfg["stripe_plink_" + k])) {
+        return j({ setup: false });
+      }
+      const links = {}, prices = {};
+      for (const k of Object.keys(STRIPE_PRECIOS)) { links[k] = cfg["stripe_plink_" + k]; prices[k] = cfg["stripe_price_" + k] || null; }
+      return j({ setup: true, product: cfg.stripe_product_id, setup_at: cfg.stripe_setup_at || null, links, prices });
     }
   }
 

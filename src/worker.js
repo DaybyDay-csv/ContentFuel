@@ -3,12 +3,14 @@
 // Endpoints admin:   /api/admin/login /api/admin/overview /api/admin/clients /api/admin/pieces
 //                    /api/admin/pieces/:id /api/admin/metrics /api/admin/drops
 //                    /api/admin/links (nuevo/lista/borrar: kw → vídeo → link con UTM, atribución)
+//                    /api/admin/attribucion (links + winners con views, panel ATRIBUCIÓN)
 // Redirect público:  GET /l/{slug} → +1 click y 301 al final_url (sin auth, antes de rutas protegidas)
 // Hook n8n:          /api/hooks/pending-drops (header X-API-KEY = env.N8N_KEY; con brief T6.7)
 //                    /api/hooks/editing (fuerza «en edición» desde la cadena NAS/ClickUp, T6.8)
 //                    /api/hooks/referentes-propuesta (propuesta de referentes del agente, T3.1)
 //                    /api/hooks/ficha-propuesta (propuesta de ficha del agente, T2.1)
 //                    /api/hooks/approved (toma aprobada NAS → slot L-V + scheduled, T7.1-T7.3)
+//                    /api/hooks/winners-sync (conversión/revenue por vídeo — totales, UPSERT winners)
 
 import { head } from "./brand.js";
 import { loginPage, appPage, landingPage, privacyPage, termsPage } from "./pages-client.js";
@@ -223,6 +225,17 @@ async function latestMetrics(db, pieceIds) {
   const out = {};
   for (const m of results) out[m.piece_id] = { views: m.views, likes: m.likes, comments: m.comments, shares: m.shares, reach: m.reach, captured_at: m.captured_at };
   return out;
+}
+
+// links de atribución con nombre de cliente — compartido por GET /api/admin/links y /api/admin/attribucion
+async function listaLinks(db) {
+  const { results } = await db.prepare(
+    `SELECT l.id, l.slug, l.video_ref, l.kw, l.destino, l.final_url, l.clicks, l.created_at,
+            c.name AS client_name
+     FROM links l JOIN clients c ON c.id = l.client_id
+     ORDER BY l.id DESC LIMIT 200`
+  ).all();
+  return results || [];
 }
 
 // T3.1/T3.2 — normaliza la propuesta de referentes: { fiables:[{handle,nombre,razon?}] (1-3), mapa:[{handle,nombre}] (0-5) }
@@ -772,6 +785,42 @@ async function handle(req, env, ctx) {
     await db.prepare("UPDATE pieces SET day = ?, status = 'scheduled', updated_at = datetime('now') WHERE id = ?").bind(slot, p.id).run();
     resyncCal(db, env, ctx, c.id); // T7.3: el calendario conectado refleja el nuevo día
     return j({ ok: true, piece_id: p.id, title: p.title, cf_id: cfId, day: slot, status: "scheduled", prev_status: p.status });
+  }
+
+  // ---------- hook n8n: sync de winners (conversión/revenue por vídeo, atribución) ----------
+  // POST /api/hooks/winners-sync {rows:[{video_ref, conversions, revenue, kw?}]} — el sync envía
+  // TOTALES acumulados (no incrementos): el UPSERT reemplaza conversions/revenue y last_sync.
+  // Filas sin pieza conocida no cortan el sync: van a ignoradas[] con su motivo (404 parcial).
+  if (method === "POST" && pathname === "/api/hooks/winners-sync") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const b = await req.json().catch(() => ({}));
+    if (!Array.isArray(b.rows)) return err("rows[] obligatorio");
+    let aplicadas = 0;
+    const ignoradas = [];
+    for (const r of b.rows) {
+      const vref = String(r?.video_ref ?? "").trim().slice(0, 40);
+      if (!vref) { ignoradas.push({ video_ref: vref, motivo: "video_ref vacío" }); continue; }
+      const pieza = await db.prepare(
+        "SELECT id, client_id, video_ref FROM pieces WHERE REPLACE(video_ref,'-','_') = REPLACE(?,'-','_') ORDER BY id DESC LIMIT 1"
+      ).bind(vref).first();
+      if (!pieza) { ignoradas.push({ video_ref: vref, motivo: "pieza no encontrada" }); continue; }
+      const kwFila = String(r?.kw ?? "").trim().slice(0, 120);
+      let kw = kwFila;
+      if (!kw) {
+        const lnk = await db.prepare(
+          "SELECT kw FROM links WHERE client_id = ? AND REPLACE(video_ref,'-','_') = REPLACE(?,'-','_') AND kw != '' ORDER BY id DESC LIMIT 1"
+        ).bind(pieza.client_id, vref).first();
+        kw = (lnk && lnk.kw) || "";
+      }
+      await db.prepare(
+        `INSERT INTO winners (client_id, video_ref, kw, conversions, revenue, last_sync)
+         VALUES (?,?,?,?,?, datetime('now'))
+         ON CONFLICT(client_id, video_ref) DO UPDATE SET conversions = excluded.conversions,
+           revenue = excluded.revenue, kw = excluded.kw, last_sync = datetime('now')`
+      ).bind(pieza.client_id, pieza.video_ref, kw, Number(r?.conversions) || 0, Number(r?.revenue) || 0).run();
+      aplicadas++;
+    }
+    return j({ ok: true, aplicadas, ignoradas });
   }
 
   // ---------- endpoints cliente ----------
@@ -1641,18 +1690,41 @@ async function handle(req, env, ctx) {
       return j({ ok: true, id: linkId, slug, url: env.PUBLIC_BASE + "/l/" + slug, final_url: finalUrl });
     }
     if (method === "GET" && pathname === "/api/admin/links") {
-      const { results } = await db.prepare(
-        `SELECT l.id, l.slug, l.video_ref, l.kw, l.destino, l.final_url, l.clicks, l.created_at,
-                c.name AS client_name
-         FROM links l JOIN clients c ON c.id = l.client_id
-         ORDER BY l.id DESC LIMIT 200`
-      ).all();
-      return j({ links: results || [] });
+      return j({ links: await listaLinks(db) });
     }
     const mDelLink = pathname.match(/^\/api\/admin\/links\/(\d+)$/);
     if (mDelLink && method === "DELETE") {
       await db.prepare("DELETE FROM links WHERE id = ?").bind(Number(mDelLink[1])).run();
       return j({ ok: true });
+    }
+
+    // GET /api/admin/attribucion — panel de atribución: links + winners con views de la pieza
+    // (ratio €/1k vistas lo calcula el front). piezas[] alimenta el desplegable del form «Crear link».
+    if (method === "GET" && pathname === "/api/admin/attribucion") {
+      const links = await listaLinks(db);
+      const { results: winners } = await db.prepare(
+        `SELECT w.id, w.client_id, w.video_ref, w.kw, w.conversions, w.revenue, w.last_sync, c.name AS client_name
+         FROM winners w JOIN clients c ON c.id = w.client_id
+         ORDER BY w.revenue DESC, w.id DESC LIMIT 200`
+      ).all();
+      // video_ref canónico → piece_id (la pieza más reciente gana; video_ref es único por cliente)
+      const pidPorRef = new Map();
+      const { results: pies } = await db.prepare("SELECT id, client_id, video_ref FROM pieces WHERE video_ref != '' ORDER BY id DESC").all();
+      for (const p of pies) pidPorRef.set(p.client_id + ":" + canonRef(p.video_ref, p.id), p.id);
+      const idsWinners = [];
+      for (const w of winners || []) {
+        const pid = pidPorRef.get(w.client_id + ":" + canonRef(w.video_ref, w.id));
+        w.piece_id = pid || null;
+        if (pid) idsWinners.push(pid);
+      }
+      const metrics = await latestMetrics(db, idsWinners);
+      for (const w of winners || []) w.views = w.piece_id && metrics[w.piece_id] ? metrics[w.piece_id].views : null;
+      const { results: piezas } = await db.prepare(
+        `SELECT p.id, p.client_id, p.video_ref, p.title, c.name AS client_name
+         FROM pieces p JOIN clients c ON c.id = p.client_id
+         WHERE p.video_ref != '' ORDER BY c.name, p.id DESC LIMIT 500`
+      ).all();
+      return j({ links, winners: winners || [], piezas: piezas || [] });
     }
   }
 

@@ -1,4 +1,5 @@
 // pages-admin.js — Panel interno: clientes · ficha editable · plan mensual en tabla editable · métricas · drops
+//                    · atribución (form crear link con UTM del vídeo + tablas LINKS/WINNERS)
 import { head, LOGO_SVG, STAGE_LABELS, STATUS_LABELS } from "./brand.js";
 
 const ADMIN_CSS = `
@@ -154,7 +155,7 @@ export function adminPage() {
     const FICHA = ${JSON.stringify(FICHA)};
     const fmtK = (n) => n >= 1000 ? (n/1000).toFixed(1).replace('.', ',') + 'k' : String(n ?? 0);
     const mb = (b) => b ? (b / 1048576).toFixed(1) + ' MB' : '—';
-    const S = { view: 'panel', cid: null, D: null, clients: [], drops: [], dirty: {}, newRows: [], nid: 0, lid: null, lead: null, verConvertidas: false };
+    const S = { view: 'panel', cid: null, D: null, clients: [], drops: [], dirty: {}, newRows: [], nid: 0, lid: null, lead: null, verConvertidas: false, attr: null };
 
     async function api(path, opts) {
       if (typeof path !== 'string' || path.charAt(0) !== '/' || path.indexOf('//') !== -1) throw new Error('Ruta no permitida');
@@ -176,6 +177,7 @@ export function adminPage() {
     function renderPanel() {
       $('#view').innerHTML =
         '<h1>Operación diaria</h1><div class="sub">clientes · fichas · planes · estados · métricas · drops</div>' +
+        '<div class="sub" style="margin-top:12px;"><button class="linkbtn" id="navattr" style="font-size:11px;letter-spacing:.12em;">⚡ Atribución — links con UTM · winners</button></div>' +
         '<section><h2>Buzón de feedback</h2><div id="tbuzon"></div></section>' +
         '<section><h2>Solicitudes de llamada (formulario + manual)</h2>' +
           '<div style="margin-bottom:14px;"><button class="btn sec mini" id="l_new">+ Nueva solicitud (manual)</button>' +
@@ -214,6 +216,7 @@ export function adminPage() {
       $('#tdrops').innerHTML = S.drops.length ? '<table><tr><th>Fecha</th><th>Cliente</th><th>Pieza</th><th>Fichero</th><th>Tamaño</th></tr>' +
         S.drops.map((a) => '<tr><td>' + esc(a.uploaded_at) + '</td><td>' + esc(a.client_name) + '</td><td>' + esc(a.day) + ' — ' + esc(a.title) + '</td><td class="mono">' + esc(a.filename) + '</td><td>' + mb(a.size) + '</td></tr>').join('') + '</table>'
         : '<p style="color:var(--gris);">Sin vídeos recibidos aún.</p>';
+      $('#navattr').onclick = () => abrirAtribucion();
       const TIPO_LBL = { bug: ['BUG', 'var(--rojo)'], feature: ['PROPUESTA', 'var(--tinta)'], otro: ['OTRO', 'var(--gris)'], gancho: ['GANCHO', 'var(--gris)'], pieza: ['PIEZA', 'var(--gris)'], voto: ['VOTO', 'var(--gris)'] };
       const rep = (S.inbox && S.inbox.reports) || [];
       const votosAgg = ((S.inbox && S.inbox.votos) || []).map((v) => {
@@ -870,12 +873,99 @@ export function adminPage() {
       fb('#t_fb', n + ' pieza(s) guardadas' + (fallos ? ' — ' + fallos + ' sin guardar (falta día o título)' : ''), !fallos);
     }
 
+    // ================= VISTA ATRIBUCIÓN (kw → vídeo → link con UTM · winners) =================
+    async function abrirAtribucion() {
+      S.view = 'atribucion'; S.cid = null; S.D = null; S.lid = null; S.lead = null;
+      location.hash = 'atribucion';
+      S.attr = await api('/api/admin/attribucion');
+      renderAtribucion();
+    }
+    function eur(n) { return '€ ' + (Number(n) || 0).toFixed(2).replace('.', ','); }
+    function copiarPortapapeles(txt, fbId) {
+      const ok = () => fb(fbId, 'Copiado al portapapeles ✓', true);
+      const legacy = () => {
+        const i = document.createElement('textarea'); i.value = txt; document.body.appendChild(i); i.select();
+        try { document.execCommand('copy'); ok(); } catch (_) {}
+        document.body.removeChild(i);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(ok, legacy); else legacy();
+    }
+    function renderAtribucion() {
+      const A = S.attr || { links: [], winners: [], piezas: [] };
+      $('#view').innerHTML =
+        '<button class="volver" id="btnvolver">← Volver al panel</button>' +
+        '<h1>Atribución</h1><div class="sub">links con UTM del vídeo · winners (conversiones y revenue)</div>' +
+        '<section><h2>Crear link</h2>' +
+          '<div class="row c4">' +
+            '<div><label>Cliente</label><select id="at_client"></select></div>' +
+            '<div><label>Pieza (video_ref)</label><select id="at_piece"></select></div>' +
+            '<div><label>Kw (palabra clave objetivo)</label><input id="at_kw" placeholder="p. ej. cómo vender más"></div>' +
+            '<div><label>Destino (URL sin UTM)</label><input id="at_destino" placeholder="https://..."></div></div>' +
+          '<p style="margin-top:14px;"><button class="btn" id="at_new">Crear link</button></p>' +
+          '<div id="at_result"></div><div class="fb" id="at_fb"></div>' +
+          '<p class="hint">El link corto (/l/{slug}) añade UTM del vídeo: utm_source=instagram · utm_medium=organic · utm_campaign={kw} · utm_content={video_ref}. Cada visita suma 1 click.</p></section>' +
+        '<section><h2>Links</h2><div id="tlinks"></div></section>' +
+        '<section><h2>Winners</h2><div id="twinners"></div></section>';
+      $('#btnvolver').onclick = volverPanel;
+      const piezasDe = (cid) => A.piezas.filter((p) => p.client_id === Number(cid));
+      const rellenarPiezas = (cid) => {
+        const lista = piezasDe(cid);
+        $('#at_piece').innerHTML = lista.length
+          ? lista.map((p) => '<option value="' + esc(p.video_ref) + '">' + esc(p.video_ref) + ' — ' + esc(String(p.title).slice(0, 44)) + '</option>').join('')
+          : '<option value="">(sin piezas con vídeo)</option>';
+      };
+      const clientes = [];
+      for (const p of A.piezas) if (!clientes.some((x) => x[0] === p.client_id)) clientes.push([p.client_id, p.client_name]);
+      $('#at_client').innerHTML = clientes.length
+        ? clientes.map((c) => '<option value="' + c[0] + '">' + esc(c[1]) + '</option>').join('')
+        : '<option value="">(sin clientes con piezas)</option>';
+      if (clientes.length) rellenarPiezas(clientes[0][0]);
+      $('#at_client').onchange = (e) => rellenarPiezas(e.target.value);
+      $('#at_new').onclick = async () => {
+        const video_ref = $('#at_piece').value, kw = $('#at_kw').value.trim(), destino = $('#at_destino').value.trim();
+        if (!video_ref) return fb('#at_fb', 'El cliente no tiene piezas con vídeo — crea una primero', false);
+        if (!kw) return fb('#at_fb', 'La kw es obligatoria (alimenta utm_campaign)', false);
+        if (!(destino.startsWith('http://') || destino.startsWith('https://'))) return fb('#at_fb', 'Destino debe ser una URL http(s)', false);
+        try {
+          const r = await api('/api/admin/links/new', { method: 'POST', headers: {'content-type':'application/json'},
+            body: JSON.stringify({video_ref, kw, destino}) });
+          $('#at_result').innerHTML =
+            '<p style="margin-top:12px;"><span class="hint">Link corto:</span> <span class="mono" id="at_url">' + esc(r.url) + '</span> ' +
+            '<button class="btn sec mini" id="at_copy">Copiar</button></p>';
+          $('#at_copy').onclick = () => copiarPortapapeles(r.url, '#at_fb');
+          fb('#at_fb', 'Link creado ✓ — pégalo en el caption/bio del vídeo ' + esc(r.final_url), true);
+          S.attr = await api('/api/admin/attribucion');
+          pintaTablas(S.attr);
+        } catch (e) { fb('#at_fb', e.message, false); }
+      };
+      pintaTablas(A);
+    }
+    function pintaTablas(A) {
+      const corto = (l) => location.origin + '/l/' + l.slug;
+      $('#tlinks').innerHTML = A.links.length
+        ? '<table><tr><th>Cliente</th><th>Vídeo</th><th>Kw</th><th>Link corto</th><th>Clicks</th><th>Creado</th></tr>' +
+          A.links.map((l) => '<tr><td><b>' + esc(l.client_name) + '</b></td><td class="mono">' + esc(l.video_ref) + '</td>' +
+            '<td>' + esc(l.kw || '—') + '</td>' +
+            // href → final_url (destino real): pinchar aquí no infla el contador de clicks del link corto
+            '<td><a class="reflink" href="' + esc(l.final_url) + '" target="_blank" rel="noopener">' + esc(corto(l)) + '</a></td>' +
+            '<td class="rend">' + (l.clicks || 0) + '</td><td class="rend">' + esc(String(l.created_at).slice(0, 16)) + '</td></tr>').join('') + '</table>'
+        : '<p style="color:var(--gris);">Sin links aún — crea el primero arriba.</p>';
+      $('#twinners').innerHTML = A.winners.length
+        ? '<table><tr><th>Cliente</th><th>Vídeo</th><th>Kw</th><th>Conversiones</th><th>Revenue</th><th>€/1k vistas</th></tr>' +
+          A.winners.map((w) => '<tr><td><b>' + esc(w.client_name) + '</b></td><td class="mono">' + esc(w.video_ref) + '</td>' +
+            '<td>' + esc(w.kw || '—') + '</td><td>' + (w.conversions || 0) + '</td><td>' + eur(w.revenue) + '</td>' +
+            '<td class="rend">' + (w.views ? eur((w.revenue / w.views) * 1000) + '<br>' + fmtK(w.views) + ' vistas' : '—') + '</td></tr>').join('') + '</table>' +
+          '<p class="hint">€/1k vistas = revenue ÷ vistas × 1000, con las views de la pieza en Análisis. Sin métricas de la pieza, «—».</p>'
+        : '<p style="color:var(--gris);">Sin winners aún — los trae el sync de n8n (winners-sync).</p>';
+    }
+
     // ================= ROUTER =================
     function route() {
       const m = (location.hash || '').match(/#cliente\\/(\\d+)/);
       const mL = (location.hash || '').match(/#lead\\/(\\d+)/);
       if (mL) { if (S.lid !== Number(mL[1]) || !S.lead) abrirLead(Number(mL[1])); }
       else if (m) { if (S.cid !== Number(m[1]) || !S.D) abrirFicha(Number(m[1])); }
+      else if (location.hash === '#atribucion') { if (S.view !== 'atribucion') abrirAtribucion(); }
       else if (S.view !== 'panel') { S.view = 'panel'; S.cid = null; S.D = null; S.lid = null; S.lead = null; renderPanel(); }
     }
     window.addEventListener('hashchange', route);

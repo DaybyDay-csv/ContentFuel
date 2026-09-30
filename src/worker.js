@@ -2,6 +2,8 @@
 // Endpoints cliente: /api/login /api/logout /api/me /api/today /api/plan /api/assets /api/upload /api/analysis
 // Endpoints admin:   /api/admin/login /api/admin/overview /api/admin/clients /api/admin/pieces
 //                    /api/admin/pieces/:id /api/admin/metrics /api/admin/drops
+//                    /api/admin/links (nuevo/lista/borrar: kw → vídeo → link con UTM, atribución)
+// Redirect público:  GET /l/{slug} → +1 click y 301 al final_url (sin auth, antes de rutas protegidas)
 // Hook n8n:          /api/hooks/pending-drops (header X-API-KEY = env.N8N_KEY; con brief T6.7)
 //                    /api/hooks/editing (fuerza «en edición» desde la cadena NAS/ClickUp, T6.8)
 //                    /api/hooks/referentes-propuesta (propuesta de referentes del agente, T3.1)
@@ -26,6 +28,9 @@ async function sha256hex(s) {
   return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
 }
 const randHex = (n = 32) => [...crypto.getRandomValues(new Uint8Array(n))].map((x) => x.toString(16).padStart(2, "0")).join("");
+// slug corto de links de atribución: 7 chars base62 (62^7 ≈ 3.5e12 combinaciones) — crypto + reintentos por colisión
+const B62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+const randSlug = () => [...crypto.getRandomValues(new Uint8Array(7))].map((b) => B62[b % 62]).join("");
 function cookies(req) {
   const raw = req.headers.get("cookie") || "";
   return Object.fromEntries(raw.split(";").map((p) => p.trim().split("=")).filter((p) => p[0]));
@@ -413,6 +418,16 @@ async function handle(req, env, ctx) {
     if (!obj) return err("No encontrado", 404);
     const ext = (mMedia[1].match(/\.([a-z0-9]+)$/i) || [])[1]?.toLowerCase();
     return new Response(obj.body, { headers: { "content-type": CT_POR_EXT["." + ext] || obj.httpMetadata?.contentType || "application/octet-stream" } });
+  }
+
+  // ---------- redirect público de links de atribución (sin auth; registrado antes de las rutas protegidas) ----------
+  // GET /l/{slug} → +1 click y 301 al final_url (destino + UTM del vídeo). Eslabón kw → vídeo → link trazable.
+  const mLink = pathname.match(/^\/l\/([A-Za-z0-9]{1,64})$/);
+  if (mLink && method === "GET") {
+    const l = await db.prepare("SELECT final_url FROM links WHERE slug = ?").bind(mLink[1]).first();
+    if (!l) return err("No encontrado", 404);
+    await db.prepare("UPDATE links SET clicks = clicks + 1 WHERE slug = ?").bind(mLink[1]).run();
+    return new Response(null, { status: 301, headers: { location: l.final_url } });
   }
 
   // ---------- páginas ----------
@@ -1586,6 +1601,57 @@ async function handle(req, env, ctx) {
     }
     if (mSoc && method === "DELETE") {
       await db.prepare("DELETE FROM social_accounts WHERE client_id = ? AND platform = 'instagram'").bind(Number(mSoc[1])).run();
+      return j({ ok: true });
+    }
+
+    // ---------- links de atribución (kw → vídeo → link trazable con UTM) ----------
+    // POST /api/admin/links/new {video_ref, kw, destino, utm_source?}: valida la pieza por video_ref
+    // (acepta CF-XXXX y CF_NNNN: REPLACE('-','_') por la convención de fase F), genera slug de 7
+    // base62 con reintentos por colisión contra la UNIQUE y añade utm_source/medium/campaign/content.
+    if (method === "POST" && pathname === "/api/admin/links/new") {
+      const b = await req.json().catch(() => ({}));
+      const v = (x) => String(x ?? "").trim();
+      const videoRef = v(b.video_ref).slice(0, 40);
+      const destino = v(b.destino).slice(0, 2000);
+      const kw = v(b.kw).slice(0, 120);
+      const fuente = (v(b.utm_source) || "instagram").slice(0, 60);
+      if (!videoRef || !destino) return err("video_ref y destino obligatorios");
+      if (!/^https?:\/\/.+/i.test(destino)) return err("destino debe ser una URL http(s)");
+      const pieza = await db.prepare(
+        "SELECT id, client_id, video_ref FROM pieces WHERE REPLACE(video_ref,'-','_') = REPLACE(?,'-','_') ORDER BY id DESC LIMIT 1"
+      ).bind(videoRef).first();
+      if (!pieza) return err("No existe ninguna pieza con ese video_ref", 404);
+      const vref = pieza.video_ref || videoRef; // el valor real de la pieza (trazable contra pieces)
+      const kwNorm = kw.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+      const finalUrl = destino + (destino.includes("?") ? "&" : "?") +
+        "utm_source=" + encodeURIComponent(fuente) +
+        "&utm_medium=organic&utm_campaign=" + encodeURIComponent(kwNorm) +
+        "&utm_content=" + encodeURIComponent(vref);
+      let linkId = null, slug = "";
+      for (let i = 0; i < 5 && linkId === null; i++) {
+        slug = randSlug();
+        try {
+          const r = await db.prepare(
+            "INSERT INTO links (slug, client_id, video_ref, kw, destino, final_url) VALUES (?,?,?,?,?,?)"
+          ).bind(slug, pieza.client_id, vref, kw, destino, finalUrl).run();
+          linkId = r.meta?.last_row_id;
+        } catch (_) { /* colisión de slug → reintento */ }
+      }
+      if (!linkId) return err("No se pudo generar el slug (colisión repetida)", 500);
+      return j({ ok: true, id: linkId, slug, url: env.PUBLIC_BASE + "/l/" + slug, final_url: finalUrl });
+    }
+    if (method === "GET" && pathname === "/api/admin/links") {
+      const { results } = await db.prepare(
+        `SELECT l.id, l.slug, l.video_ref, l.kw, l.destino, l.final_url, l.clicks, l.created_at,
+                c.name AS client_name
+         FROM links l JOIN clients c ON c.id = l.client_id
+         ORDER BY l.id DESC LIMIT 200`
+      ).all();
+      return j({ links: results || [] });
+    }
+    const mDelLink = pathname.match(/^\/api\/admin\/links\/(\d+)$/);
+    if (mDelLink && method === "DELETE") {
+      await db.prepare("DELETE FROM links WHERE id = ?").bind(Number(mDelLink[1])).run();
       return j({ ok: true });
     }
   }

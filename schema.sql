@@ -100,6 +100,18 @@ CREATE TABLE IF NOT EXISTS leads (
 );
 CREATE INDEX IF NOT EXISTS idx_leads_created ON leads(created_at);
 
+CREATE TABLE IF NOT EXISTS links (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  slug TEXT NOT NULL UNIQUE,                      -- slug corto aleatorio (7 chars base62) → /l/{slug}
+  client_id INTEGER NOT NULL REFERENCES clients(id),
+  video_ref TEXT NOT NULL,                        -- CF_NNNN de la pieza (eslabón kw → vídeo → link)
+  kw TEXT DEFAULT '',
+  destino TEXT NOT NULL,                          -- URL de destino sin UTM
+  final_url TEXT NOT NULL,                        -- destino + utm_source/medium/campaign/content
+  clicks INTEGER DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS metrics (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   piece_id INTEGER NOT NULL REFERENCES pieces(id),
@@ -195,3 +207,14 @@ CREATE TABLE IF NOT EXISTS social_posts (
   posted_at TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_social_posts_piece ON social_posts(piece_id);
+
+CREATE TABLE IF NOT EXISTS winners (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  client_id INTEGER NOT NULL REFERENCES clients(id),
+  video_ref TEXT NOT NULL,
+  kw TEXT DEFAULT '',
+  conversions INTEGER DEFAULT 0,
+  revenue REAL DEFAULT 0,
+  last_sync TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(client_id, video_ref)
+);

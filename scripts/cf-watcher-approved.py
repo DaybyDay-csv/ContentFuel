@@ -99,17 +99,21 @@ def candidates(con):
 
 
 def post_webhook(payload):
-    body = json.dumps(payload).encode()
-    req = urllib.request.Request(
-        WEBHOOK_URL, data=body, method="POST",
-        headers={"Content-Type": "application/json", "x-api-key": WEBHOOK_TOKEN},
-    )
+    # POST vía curl (subprocess): el fingerprint TLS de python urllib recibe 403 de
+    # Cloudflare (Browser Integrity Check) en el Synology; curl pasa verificado.
+    body = json.dumps(payload)
+    cmd = [
+        "curl", "-s", "-o", "/dev/stderr", "-w", "%{http_code}",
+        "-X", "POST", WEBHOOK_URL,
+        "-H", "Content-Type: application/json",
+        "-H", f"x-api-key: {WEBHOOK_TOKEN}",
+        "--max-time", str(WEBHOOK_TIMEOUT_SECONDS),
+        "--data-binary", body,
+    ]
     try:
-        with urllib.request.urlopen(req, timeout=WEBHOOK_TIMEOUT_SECONDS) as resp:
-            return resp.status, resp.read(500).decode(errors="replace")
-    except urllib.error.HTTPError as e:
-        return e.code, e.read(500).decode(errors="replace")
-    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=WEBHOOK_TIMEOUT_SECONDS + 5)
+        return int(proc.stdout or 0), proc.stderr[:500]
+    except (subprocess.TimeoutExpired, OSError) as e:
         return 0, str(e)
 
 

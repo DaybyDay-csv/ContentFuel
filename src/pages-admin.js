@@ -152,6 +152,10 @@ export function adminPage() {
     const TIERS = { plan: 'PLAN', produccion: 'PRODUCCIÓN', full: 'FULL' };
     const LEAD_EST = { recibida: 'RECIBIDA', atendida: 'ATENDIDA', call_venta: 'CALL DE VENTA', confirmado: 'CONFIRMADO', cliente: 'CLIENTE ✓' };
     const FORMATOS = { reel: 'REEL', story: 'STORY', short: 'SHORT', tiktok: 'TIKTOK', linkedin: 'LINKEDIN', carrusel: 'CARRUSEL' };
+    // P2 pipeline de análisis: etiqueta legible por estado (máquina de estados en clients.pipeline_status)
+    const PIPELINE = { '': 'sin iniciar', recoleccion: 'recolectando material', informe: 'informando nicho', perfil: 'analizando perfil', playbook: 'playbook', estrategia: 'estrategia', redaccion: 'redactando', plan_propuesto: 'plan propuesto — revisar en Plan mensual' };
+    const PIPE_ACTIVO = ['recoleccion', 'informe', 'perfil', 'playbook', 'estrategia', 'redaccion'];
+    const MEDIOS_BASE = ['Instagram', 'TikTok', 'YouTube', 'LinkedIn'];
     const FICHA = ${JSON.stringify(FICHA)};
     const fmtK = (n) => n >= 1000 ? (n/1000).toFixed(1).replace('.', ',') + 'k' : String(n ?? 0);
     const mb = (b) => b ? (b / 1048576).toFixed(1) + ' MB' : '—';
@@ -208,7 +212,7 @@ export function adminPage() {
           '<p class="hint">Para escribir y editar día a día usa la TABLA dentro de la ficha de cada cliente — es lo cómodo. Este JSON es solo para cargas masivas.</p></section>' +
         '<section><h2>3 · Drops recientes (a producción)</h2><div id="tdrops"></div></section>';
       $('#tclientes').innerHTML = S.clients.length ? '<table><tr><th>Cliente</th><th>Tier</th><th>Email</th><th>Estrategia</th><th>Piezas</th><th>A editar</th><th></th></tr>' +
-        S.clients.map((c) => '<tr><td><button class="linkbtn" data-cid="' + c.id + '">' + esc(c.name) + '</button>' + (c.referentes_estado === 'propuesta' ? '<span class="refbadge">referentes por revisar</span>' : '') + (c.ficha_estado === 'propuesta' ? '<span class="refbadge">ficha propuesta</span>' : '') + '</td><td class="rend">' + (TIERS[c.tier] || 'PLAN') + '</td><td>' + esc(c.email) + '</td><td>' + esc(c.strategy) + '</td><td>' + c.pieces_total + '</td><td>' + (c.waiting_edit ? '<b style="color:var(--rojo)">' + c.waiting_edit + '</b>' : '0') + '</td><td><button class="btn sec mini" data-cid="' + c.id + '">Abrir ficha</button></td></tr>').join('') + '</table>'
+        S.clients.map((c) => '<tr><td><button class="linkbtn" data-cid="' + c.id + '">' + esc(c.name) + '</button>' + (c.referentes_estado === 'propuesta' ? '<span class="refbadge">referentes por revisar</span>' : '') + (c.ficha_estado === 'propuesta' ? '<span class="refbadge">ficha propuesta</span>' : '') + (PIPE_ACTIVO.indexOf(c.pipeline_status) !== -1 ? '<span class="refbadge">● ' + esc(PIPELINE[c.pipeline_status] || c.pipeline_status) + '</span>' : '') + '</td><td class="rend">' + (TIERS[c.tier] || 'PLAN') + '</td><td>' + esc(c.email) + '</td><td>' + esc(c.strategy) + '</td><td>' + c.pieces_total + '</td><td>' + (c.waiting_edit ? '<b style="color:var(--rojo)">' + c.waiting_edit + '</b>' : '0') + '</td><td><button class="btn sec mini" data-cid="' + c.id + '">Abrir ficha</button></td></tr>').join('') + '</table>'
         : '<p style="color:var(--gris);">Sin clientes aún.</p>';
       document.querySelectorAll('[data-cid]').forEach((b) => b.onclick = () => abrirFicha(Number(b.dataset.cid)));
       $('#p_client').innerHTML = S.clients.map((c) => '<option value="' + c.id + '">' + esc(c.name) + '</option>').join('');
@@ -408,6 +412,7 @@ export function adminPage() {
     async function abrirFicha(id, msgAlEntrar) {
       S.view = 'cliente'; S.cid = id; S.dirty = {}; S.newRows = [];
       S.ref = { estado: '', data: null, edit: false };
+      S.estr = null; // P2: los chips de medios se re-precargan de la ficha al (re)abrirla
       location.hash = 'cliente/' + id;
       const d = await api('/api/admin/client/' + id);
       S.D = d;
@@ -496,6 +501,8 @@ export function adminPage() {
             : '<span class="hint" style="margin-left:14px;">Aquí vive todo lo que entra antes de redactar el primer plan: transcript de la llamada, dossier de Ana, investigación del nicho.</span>') +
           '</p><div class="fb" id="onb_fb"></div></section>' +
         '<section><h2>Referentes del nicho</h2><div id="refbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
+        '<section><h2>Pipeline de análisis</h2><div id="pipelinebox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
+        '<section><h2>Estrategia de cliente</h2><div id="estrbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
         '<section><h2>Estilo predefinido (pre-onboarding)</h2>' +
           '<div id="stylebox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
         '<section><h2>Rendimiento</h2><div class="totales">' +
@@ -559,6 +566,8 @@ export function adminPage() {
       };
       renderReferentes();
       renderPropuestaFicha();
+      renderPipeline();
+      renderEstrategia();
       cargarSocial();
       document.querySelectorAll('[data-st]').forEach((sel) => sel.onchange = async () => {
         try {
@@ -773,6 +782,140 @@ export function adminPage() {
         fb('#f_fb', 'Propuesta de referentes descartada', true);
       } catch (e) { fb('#ref_fb', e.message, false); }
     }
+    // ================= PIPELINE DE ANÁLISIS (P2) =================
+    // Máquina de estados en clients.pipeline_status: '' → recoleccion → informe → perfil →
+    // playbook → estrategia → redaccion → plan_propuesto. El runner (n8n) hace el trabajo por
+    // hooks (pipeline-queue/pipeline-result); aquí Pablo arranca el análisis (⚡ Analizar, que
+    // exige referentes aprobados), sirve material manual mientras JEV no corre y fija la kw
+    // del auto-link UTM (kw_default → cada toma aprobada genera/reutiliza su link).
+    function renderPipeline() {
+      const box = $('#pipelinebox');
+      if (!box) return;
+      const c = S.D.client;
+      const estado = c.pipeline_status || '';
+      const activo = PIPE_ACTIVO.indexOf(estado) !== -1;
+      const refsOk = c.referentes_estado === 'aprobada';
+      let motivo = '';
+      if (!refsOk) motivo = 'requiere referentes aprobados — revísalos y apruébalos en «Referentes del nicho»';
+      else if (activo) motivo = 'pipeline en marcha (' + (PIPELINE[estado] || estado) + ')';
+      const puede = refsOk && !activo;
+      const colChip = estado === 'plan_propuesto' ? '#2E6B4F' : (activo ? '#B07D2B' : 'var(--gris)');
+      box.innerHTML =
+        '<div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;">' +
+          '<span class="tipochip" style="border-color:' + colChip + ';color:' + colChip + ';">' + esc(PIPELINE[estado] || 'sin iniciar') + '</span>' +
+          (c.pipeline_note ? '<span class="rend">' + esc(c.pipeline_note) + '</span>' : '') +
+          '<button class="btn mini" id="pipe_analizar"' + (puede ? '' : ' disabled') + '>⚡ Analizar</button>' +
+          (!puede && motivo ? '<span class="hint" style="margin:0;">' + motivo + '</span>' : '') +
+        '</div>' +
+        (estado === 'recoleccion'
+          ? '<div style="margin-top:16px;border:1px dashed var(--linea);border-radius:10px;padding:16px;">' +
+            '<label>Material manual (fallback mientras JEV no corre)</label>' +
+            '<textarea id="pipe_material" rows="8" placeholder="Pega capturas en texto, comentarios, avisos, datos del nicho… lo que alimente al agente de análisis.">' + esc(c.material_bruto || '') + '</textarea>' +
+            '<p style="margin-top:10px;"><button class="btn" id="pipe_matready">Material listo ✓</button>' +
+            '<span class="hint" style="margin-left:12px;">Se guarda y queda servible en la cola del pipeline.</span></p>' +
+            ((S.D.recoleccion || []).length
+              ? '<label style="margin-top:16px;">Tareas de recolección</label>' +
+                (S.D.recoleccion || []).map((r) => {
+                  const col = r.estado === 'hecha' ? '#2E6B4F' : '#B07D2B';
+                  return '<div class="refitem"><span class="tipochip" style="border-color:' + col + ';color:' + col + ';">' + (r.estado === 'hecha' ? 'HECHA' : 'PENDIENTE') + '</span>' + esc(r.handle) + '</div>';
+                }).join('')
+              : '<p class="hint" style="margin-top:12px;">Sin tareas de recolección.</p>') +
+            '<div class="fb" id="pipe_fb"></div></div>'
+          : '') +
+        '<div class="row c3" style="margin-top:16px;align-items:end;">' +
+          '<div><label>Palabra clave para auto-link UTM</label><input id="pipe_kw" value="' + esc(c.kw_default || '') + '" placeholder="p. ej. mentoría madrid"></div>' +
+          '<div><button class="btn sec" id="pipe_kwsave">Guardar kw</button></div><div></div></div>' +
+        '<p class="hint">Si hay kw definida, cada toma aprobada genera/reutiliza automáticamente su link /l/{slug} con UTM (campaign=kw · content=video_ref) — ver panel Atribución.</p>' +
+        '<div class="fb" id="pipe_fb2"></div>';
+      const pa = $('#pipe_analizar');
+      if (pa) pa.onclick = async () => {
+        pa.disabled = true; pa.textContent = 'Arrancando…';
+        try {
+          const r = await api('/api/admin/client/' + S.cid + '/analizar', { method: 'POST' });
+          abrirFicha(S.cid, '⚡ Pipeline arrancado: ' + r.tareas + ' tarea(s) de recolección');
+        } catch (e) { fb('#pipe_fb2', e.message, false); pa.disabled = false; pa.textContent = '⚡ Analizar'; }
+      };
+      const pm = $('#pipe_matready');
+      if (pm) pm.onclick = async () => {
+        try {
+          await api('/api/admin/client/' + S.cid + '/material', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ material: $('#pipe_material').value }) });
+          fb('#pipe_fb', 'Material guardado — servible para el agente ✓', true);
+        } catch (e) { fb('#pipe_fb', e.message, false); }
+      };
+      const pk = $('#pipe_kwsave');
+      if (pk) pk.onclick = async () => {
+        try {
+          await api('/api/admin/client/' + S.cid + '/estrategia', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kw_default: $('#pipe_kw').value }) });
+          fb('#pipe_fb2', 'Kw guardada ✓', true);
+        } catch (e) { fb('#pipe_fb2', e.message, false); }
+      };
+    }
+    // ================= ESTRATEGIA DE CLIENTE (P2) =================
+    // Medios (chips multi-add de la casa + campo libre) + funnel. El agente redactor propone
+    // (estrategia_estado='propuesta' → los valores propuestos llegan precargados en
+    // estrategia_medios/estrategia_funnel); Pablo ajusta y Guardar confirma (PATCH con confirmar=true).
+    function renderEstrategia() {
+      const box = $('#estrbox');
+      if (!box) return;
+      const c = S.D.client;
+      let medios = [];
+      try { medios = JSON.parse(c.estrategia_medios || '[]'); } catch (e) {}
+      if (!Array.isArray(medios)) medios = [];
+      if (!S.estr) S.estr = { medios: medios.slice() };
+      const est = c.estrategia_estado || '';
+      const estChip = est === 'confirmada'
+        ? '<span class="tipochip" id="estr_estchip" style="border-color:#2E6B4F;color:#2E6B4F;">CONFIRMADA</span>'
+        : est === 'propuesta'
+          ? '<span class="tipochip" id="estr_estchip" style="border-color:#B07D2B;color:#B07D2B;">PROPUESTA DEL AGENTE</span>'
+          : '<span class="tipochip" id="estr_estchip" style="border-color:var(--gris);color:var(--gris);">SIN ESTRATEGIA</span>';
+      box.innerHTML =
+        '<div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;">' + estChip +
+        (est === 'propuesta' ? '<span class="hint" style="margin:0;">Propuesta del agente precargada — revísala; al guardar queda confirmada.</span>' : '') + '</div>' +
+        '<label style="margin-top:16px;">Medios</label>' +
+        '<div id="estrchips" style="margin:4px 0 10px;"></div>' +
+        '<div class="row c3" style="align-items:end;">' +
+          '<div><label>Añadir otro medio</label><input id="estr_otro" placeholder="p. ej. Podcast, X, Newsletter…"></div>' +
+          '<div><button class="btn sec" id="estr_add">+ Añadir</button></div><div></div></div>' +
+        '<label style="margin-top:16px;">Funnel (cómo convierte)</label>' +
+        '<textarea id="estr_funnel" rows="7" placeholder="Tipo de funnel, CRM, inversión en publicidad, main offer, etapas de conversión, cómo educan / entretienen / convierten…">' + esc(c.estrategia_funnel || '') + '</textarea>' +
+        '<p style="margin-top:12px;"><button class="btn" id="estr_save">Guardar estrategia (confirma)</button></p>' +
+        '<div class="fb" id="estr_fb"></div>';
+      repintaChipsEstr();
+      $('#estr_add').onclick = () => {
+        const v = $('#estr_otro').value.trim();
+        if (!v) return fb('#estr_fb', 'Escribe el medio a añadir', false);
+        if (S.estr.medios.indexOf(v) !== -1) return fb('#estr_fb', 'Ese medio ya está', false);
+        if (S.estr.medios.length >= 12) return fb('#estr_fb', 'Máximo 12 medios', false);
+        S.estr.medios.push(v);
+        $('#estr_otro').value = '';
+        repintaChipsEstr();
+      };
+      $('#estr_save').onclick = async () => {
+        try {
+          await api('/api/admin/client/' + S.cid + '/estrategia', { method: 'PATCH', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ medios: S.estr.medios, funnel: $('#estr_funnel').value, confirmar: true }) });
+          S.D.client.estrategia_estado = 'confirmada';
+          const chip = $('#estr_estchip');
+          if (chip) { chip.textContent = 'CONFIRMADA'; chip.style.borderColor = '#2E6B4F'; chip.style.color = '#2E6B4F'; }
+          fb('#estr_fb', 'Estrategia guardada y confirmada ✓', true);
+        } catch (e) { fb('#estr_fb', e.message, false); }
+      };
+    }
+    function repintaChipsEstr() {
+      const box = $('#estrchips');
+      if (!box) return;
+      box.innerHTML = MEDIOS_BASE.concat(S.estr.medios.filter((m) => MEDIOS_BASE.indexOf(m) === -1)).map((m) => {
+        const on = S.estr.medios.indexOf(m) !== -1;
+        return '<button type="button" data-estrchip="' + esc(m) + '" style="border:1.5px solid ' + (on ? 'var(--tinta)' : 'var(--linea)') + ';background:' + (on ? '#F5EFDF' : '#fff') + ';color:' + (on ? 'var(--tinta)' : 'var(--gris)') + ';border-radius:999px;padding:6px 14px;margin:0 8px 8px 0;font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:12px;cursor:pointer;">' + (on ? '✓ ' : '+ ') + esc(m) + '</button>';
+      }).join('');
+      box.querySelectorAll('[data-estrchip]').forEach((b) => b.onclick = () => {
+        const m = b.dataset.estrchip;
+        const i = S.estr.medios.indexOf(m);
+        if (i !== -1) S.estr.medios.splice(i, 1);
+        else { if (S.estr.medios.length >= 12) return fb('#estr_fb', 'Máximo 12 medios', false); S.estr.medios.push(m); }
+        repintaChipsEstr();
+      });
+    }
     async function cargarSocial() {
       if (!$('#socialbox')) return;
       try { S.social = await api('/api/admin/social/' + S.cid); } catch (e) { S.social = null; }
@@ -951,12 +1094,28 @@ export function adminPage() {
             '<td class="rend">' + (l.clicks || 0) + '</td><td class="rend">' + esc(String(l.created_at).slice(0, 16)) + '</td></tr>').join('') + '</table>'
         : '<p style="color:var(--gris);">Sin links aún — crea el primero arriba.</p>';
       $('#twinners').innerHTML = A.winners.length
-        ? '<table><tr><th>Cliente</th><th>Vídeo</th><th>Kw</th><th>Conversiones</th><th>Revenue</th><th>€/1k vistas</th></tr>' +
+        ? '<table><tr><th>Cliente</th><th>Vídeo</th><th>Kw</th><th>Conversiones</th><th>Revenue</th><th>€/1k vistas</th><th>Nota del gestor</th></tr>' +
           A.winners.map((w) => '<tr><td><b>' + esc(w.client_name) + '</b></td><td class="mono">' + esc(w.video_ref) + '</td>' +
             '<td>' + esc(w.kw || '—') + '</td><td>' + (w.conversions || 0) + '</td><td>' + eur(w.revenue) + '</td>' +
-            '<td class="rend">' + (w.views ? eur((w.revenue / w.views) * 1000) + '<br>' + fmtK(w.views) + ' vistas' : '—') + '</td></tr>').join('') + '</table>' +
-          '<p class="hint">€/1k vistas = revenue ÷ vistas × 1000, con las views de la pieza en Análisis. Sin métricas de la pieza, «—».</p>'
+            '<td class="rend">' + (w.views ? eur((w.revenue / w.views) * 1000) + '<br>' + fmtK(w.views) + ' vistas' : '—') + '</td>' +
+            '<td>' + (w.piece_id
+              ? '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;"><input data-nota="' + w.piece_id + '" value="' + esc(w.gestor_nota || '') + '" placeholder="¿por qué funcionó?" style="min-width:200px;max-width:340px;">' +
+                '<button class="btn sec mini" data-notasave="' + w.piece_id + '" title="Guardar nota">✓</button></div>'
+              : '<span class="rend">— sin pieza vinculada</span>') + '</td></tr>').join('') + '</table>' +
+          '<p class="hint">€/1k vistas = revenue ÷ vistas × 1000, con las views de la pieza en Análisis. Sin métricas de la pieza, «—». La nota del gestor alimenta al agente redactor (contexto de qué funciona).</p>'
         : '<p style="color:var(--gris);">Sin winners aún — los trae el sync de n8n (winners-sync).</p>';
+      // P2: guardado de la nota del gestor (PATCH /api/admin/pieces/:id/gestor-nota)
+      document.querySelectorAll('[data-notasave]').forEach((b) => b.onclick = async () => {
+        const pid = b.dataset.notasave;
+        const inp = document.querySelector('[data-nota="' + pid + '"]');
+        try {
+          await api('/api/admin/pieces/' + pid + '/gestor-nota', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ nota: inp ? inp.value : '' }) });
+          fb('#at_fb', 'Nota del gestor guardada ✓', true);
+        } catch (e) { fb('#at_fb', e.message, false); }
+      });
+      document.querySelectorAll('[data-nota]').forEach((inp) => inp.onkeydown = (ev) => {
+        if (ev.key === 'Enter') { ev.preventDefault(); const b = inp.parentElement.querySelector('[data-notasave]'); if (b) b.click(); }
+      });
     }
 
     // ================= ROUTER =================

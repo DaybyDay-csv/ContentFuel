@@ -1562,6 +1562,10 @@ async function handle(req, env, ctx) {
         `SELECT f.piece_id, f.vote FROM feedback f JOIN pieces p ON p.id = f.piece_id WHERE p.client_id = ?`
       ).bind(c.id).all();
       const onb = await db.prepare("SELECT * FROM onboarding WHERE client_id = ?").bind(c.id).first();
+      // P2: tareas de recolección del pipeline (handle + estado) para la ficha del admin
+      const recol = await db.prepare(
+        "SELECT id, handle, estado, created_at FROM pipeline_recoleccion WHERE client_id = ? ORDER BY id"
+      ).bind(c.id).all();
       return j({
         client: c,
         pieces: pieces.map((p) => ({ ...pieceShape(p), metrics: metrics[p.id] || null })),
@@ -1570,6 +1574,7 @@ async function handle(req, env, ctx) {
         avisos: avPend.results || avPend,
         feedback: fbk.results || fbk,
         onboarding: onb || null,
+        recoleccion: recol.results || [],
       });
     }
     if (mC && method === "PATCH") {
@@ -1684,7 +1689,8 @@ async function handle(req, env, ctx) {
       if (!c) return err("Cliente no encontrado", 404);
       const b = await req.json().catch(() => ({}));
       const tieneDatos = b && ("medios" in b || "funnel" in b);
-      if (!tieneDatos && !b.confirmar) return err("medios o funnel obligatorio (o confirmar=true)");
+      const tieneKw = b && "kw_default" in b;
+      if (!tieneDatos && !b.confirmar && !tieneKw) return err("medios o funnel obligatorio (o confirmar=true / kw_default)");
       const sets = [], vals = [];
       if (tieneDatos) {
         const ne = normEstrategia(b);
@@ -1693,9 +1699,14 @@ async function handle(req, env, ctx) {
         if (ne.ok.funnel !== null) { sets.push("estrategia_funnel = ?"); vals.push(ne.ok.funnel); }
       }
       if (b.confirmar) sets.push("estrategia_estado = 'confirmada'");
+      // P2: kw_default del auto-link UTM se guarda por aquí (mismo PATCH, campo opcional)
+      if (tieneKw) {
+        if (typeof b.kw_default !== "string") return err("kw_default: texto");
+        sets.push("kw_default = ?"); vals.push(b.kw_default.trim().slice(0, 120));
+      }
       await db.prepare(`UPDATE clients SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, id).run();
-      const after = await db.prepare("SELECT estrategia_estado FROM clients WHERE id = ?").bind(id).first();
-      return j({ ok: true, estado: after?.estrategia_estado || "" });
+      const after = await db.prepare("SELECT estrategia_estado, kw_default FROM clients WHERE id = ?").bind(id).first();
+      return j({ ok: true, estado: after?.estrategia_estado || "", kw_default: after?.kw_default || "" });
     }
 
     // P1 — POST /api/admin/client/:id/material {material}: material en bruto (capturas, avisos,
@@ -1968,6 +1979,14 @@ async function handle(req, env, ctx) {
       }
       const metrics = await latestMetrics(db, idsWinners);
       for (const w of winners || []) w.views = w.piece_id && metrics[w.piece_id] ? metrics[w.piece_id].views : null;
+      // P2: la nota del gestor viaja con el winner para precargar el input de la UI
+      if (idsWinners.length) {
+        const ph = idsWinners.map(() => "?").join(",");
+        const { results: notas } = await db.prepare(`SELECT id, gestor_nota FROM pieces WHERE id IN (${ph})`).bind(...idsWinners).all();
+        const notaMap = {};
+        for (const n of notas || []) notaMap[n.id] = n.gestor_nota || "";
+        for (const w of winners || []) w.gestor_nota = w.piece_id ? (notaMap[w.piece_id] || "") : null;
+      }
       const { results: piezas } = await db.prepare(
         `SELECT p.id, p.client_id, p.video_ref, p.title, c.name AS client_name
          FROM pieces p JOIN clients c ON c.id = p.client_id

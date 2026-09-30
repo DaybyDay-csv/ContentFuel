@@ -4,13 +4,18 @@
 //                    /api/admin/pieces/:id /api/admin/metrics /api/admin/drops
 //                    /api/admin/links (nuevo/lista/borrar: kw → vídeo → link con UTM, atribución)
 //                    /api/admin/attribucion (links + winners con views, panel ATRIBUCIÓN)
+//                    P1 pipeline: /api/admin/client/:id/analizar (arranca recolección)
+//                    /api/admin/client/:id/estrategia (PATCH medios/funnel) · /api/admin/client/:id/material
+//                    /api/admin/pieces/:id/gestor-nota (nota del gestor para el redactor)
 // Redirect público:  GET /l/{slug} → +1 click y 301 al final_url (sin auth, antes de rutas protegidas)
 // Hook n8n:          /api/hooks/pending-drops (header X-API-KEY = env.N8N_KEY; con brief T6.7)
 //                    /api/hooks/editing (fuerza «en edición» desde la cadena NAS/ClickUp, T6.8)
 //                    /api/hooks/referentes-propuesta (propuesta de referentes del agente, T3.1)
 //                    /api/hooks/ficha-propuesta (propuesta de ficha del agente, T2.1)
-//                    /api/hooks/approved (toma aprobada NAS → slot L-V + scheduled, T7.1-T7.3)
+//                    /api/hooks/approved (toma aprobada NAS → slot L-V + scheduled, T7.1-T7.3; auto-link kw_default)
 //                    /api/hooks/winners-sync (conversión/revenue por vídeo — totales, UPSERT winners)
+//                    P1 pipeline: /api/hooks/pipeline-queue (contexto completo del cliente en etapa activa)
+//                    /api/hooks/pipeline-result (router de etapas → columnas + siguiente estado)
 
 import { head } from "./brand.js";
 import { loginPage, appPage, landingPage, privacyPage, termsPage } from "./pages-client.js";
@@ -119,6 +124,33 @@ function quincenaInfo(today) {
 
 async function aviso(db, clientId, pieceId, texto) {
   await db.prepare("INSERT INTO avisos (client_id, piece_id, texto) VALUES (?,?,?)").bind(clientId, pieceId, texto).run();
+}
+
+// P1 — upsert de piezas de un plan, compartido por POST /api/admin/pieces y el hook
+// /api/hooks/pipeline-result (stage='pieces'): pieza nueva → INSERT con video_ref nuevo
+// (status inicial 'planned' por el DEFAULT de la tabla); pieza del día existente → UPDATE.
+// Devuelve {ok, inserted} o {error}.
+async function upsertPieces(db, env, ctx, clientId, list) {
+  if (!Array.isArray(list) || !list.length) return { error: "pieces[] obligatorio" };
+  let n = 0;
+  for (const p of list) {
+    if (!p || !p.day || !p.title) return { error: "Pieza sin day/title: " + JSON.stringify(p) };
+    const existe = await db.prepare("SELECT id FROM pieces WHERE client_id = ? AND day = ?").bind(clientId, p.day).first();
+    if (!existe) {
+      const vref = await nextVideoRef(db, clientId);
+      await db.prepare(
+        `INSERT INTO pieces (client_id, day, title, stage, why, bullets, script, format, staging, video_ref)
+         VALUES (?,?,?,?,?,?,?,?,?,?)`
+      ).bind(clientId, p.day, p.title, p.stage || "educar", p.why || "", JSON.stringify(p.bullets || []), p.script || "", p.format || "reel", p.staging || "", vref).run();
+    } else {
+      await db.prepare(
+        `UPDATE pieces SET title=?, stage=?, why=?, bullets=?, script=?, format=?, staging=?, updated_at=datetime('now') WHERE id=?`
+      ).bind(p.title, p.stage || "educar", p.why || "", JSON.stringify(p.bullets || []), p.script || "", p.format || "reel", p.staging || "", existe.id).run();
+    }
+    n++;
+  }
+  resyncCal(db, env, ctx, clientId);
+  return { ok: true, inserted: n };
 }
 
 const htmlAviso = (msg, ok) => `<meta charset='utf-8'><body style='font-family:Helvetica,Arial,sans-serif;background:#FAF8F3;color:#14131A;padding:40px;max-width:560px;margin:0 auto;'><h2>${ok ? "✓ Listo" : "Ups"}</h2><p>${msg}</p><p><a href='/app#funcionalidades'>Volver a ContentFlow</a></p></body>`;
@@ -238,6 +270,32 @@ async function listaLinks(db) {
   return results || [];
 }
 
+// P1 — creación de un link de atribución: slug de 7 base62 con reintentos por colisión contra la
+// UNIQUE y UTM (utm_source / medium=organic / campaign=kw normalizado / content=video_ref).
+// La MISMA lógica antes inline en POST /api/admin/links/new; ahora compartida con el auto-link
+// del hook /api/hooks/approved (kw_default del cliente). El form del admin pasa la URL del funnel
+// en destino; el auto-link usa env.PUBLIC_BASE (única URL determinista sin campo por cliente —
+// la trazabilidad vive en los UTM: campaign=kw, content=video_ref). Devuelve {id,slug,url,final_url} o {error}.
+async function crearLink(db, env, { clientId, videoRef, kw, destino, fuente }) {
+  const kwNorm = String(kw || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const finalUrl = destino + (destino.includes("?") ? "&" : "?") +
+    "utm_source=" + encodeURIComponent(fuente) +
+    "&utm_medium=organic&utm_campaign=" + encodeURIComponent(kwNorm) +
+    "&utm_content=" + encodeURIComponent(videoRef);
+  let linkId = null, slug = "";
+  for (let i = 0; i < 5 && linkId === null; i++) {
+    slug = randSlug();
+    try {
+      const r = await db.prepare(
+        "INSERT INTO links (slug, client_id, video_ref, kw, destino, final_url) VALUES (?,?,?,?,?,?)"
+      ).bind(slug, clientId, videoRef, kw, destino, finalUrl).run();
+      linkId = r.meta?.last_row_id;
+    } catch (_) { /* colisión de slug → reintento */ }
+  }
+  if (!linkId) return { error: "No se pudo generar el slug (colisión repetida)" };
+  return { id: linkId, slug, url: env.PUBLIC_BASE + "/l/" + slug, final_url: finalUrl };
+}
+
 // T3.1/T3.2 — normaliza la propuesta de referentes: { fiables:[{handle,nombre,razon?}] (1-3), mapa:[{handle,nombre}] (0-5) }
 // El handle se normaliza con @ inicial. Devuelve { ok: data } o { error } (→ 400 en los endpoints).
 function normReferentes(b) {
@@ -259,6 +317,26 @@ function normReferentes(b) {
   const mapa = Array.isArray(b.mapa) ? b.mapa.map((x) => persona(x, false)) : [];
   if (mapa.length > 5 || mapa.some((x) => !x)) return { error: "mapa: entre 0 y 5 entradas, cada una con handle y nombre" };
   return { ok: { fiables, mapa } };
+}
+
+// P1 — valida el payload de estrategia {medios:[strings ≤12], funnel ≤20000}. Compartido por
+// PATCH /api/admin/client/:id/estrategia y el hook /api/hooks/pipeline-result (stage='estrategia').
+// Devuelve {ok:{mediosJson, funnel}} (null = campo no enviado) o {error}.
+function normEstrategia(data) {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return { error: "payload inválido (objeto {medios, funnel})" };
+  let mediosJson = null, funnel = null;
+  if (data.medios !== undefined) {
+    if (!Array.isArray(data.medios) || data.medios.length > 12 || data.medios.some((m) => typeof m !== "string")) {
+      return { error: "medios: array de strings, máximo 12" };
+    }
+    mediosJson = JSON.stringify(data.medios.map((m) => m.slice(0, 500)));
+  }
+  if (data.funnel !== undefined) {
+    if (typeof data.funnel !== "string") return { error: "funnel: texto" };
+    funnel = data.funnel.slice(0, 20000);
+  }
+  if (mediosJson === null && funnel === null) return { error: "medios o funnel obligatorio" };
+  return { ok: { mediosJson, funnel } };
 }
 
 // T2.1/T2.2 — columnas de clients que el agente puede proponer en la ficha (whitelist cerrada).
@@ -748,12 +826,12 @@ async function handle(req, env, ctx) {
     const slug = String(b.client_slug || "").trim().toLowerCase();
     const cfId = String(b.cf_id || "").trim().toUpperCase().replace(/-/g, "_");
     if (!slug || !cfId) return err("client_slug y cf_id obligatorios");
-    const c = await db.prepare("SELECT id FROM clients WHERE lower(slug) = ? AND status = 'active'").bind(slug).first();
+    const c = await db.prepare("SELECT id, slug, kw_default FROM clients WHERE lower(slug) = ? AND status = 'active'").bind(slug).first();
     if (!c) return err("Cliente no encontrado", 404);
     // cf_id del watcher = CF_NNNN (piezas de fase F) — se acepta también el CF-NNNN antiguo,
     // normalizando el guión (mismo patrón que /api/hooks/editing)
     const p = await db.prepare(
-      `SELECT id, day, status, title FROM pieces WHERE client_id = ? AND (video_ref = ? OR REPLACE(video_ref, '-', '_') = ?)`
+      `SELECT id, day, status, title, video_ref FROM pieces WHERE client_id = ? AND (video_ref = ? OR REPLACE(video_ref, '-', '_') = ?)`
     ).bind(c.id, cfId, cfId).first();
     if (!p) return err("Pieza no encontrada para ese cf_id", 404);
     const toma = await db.prepare("SELECT id FROM assets WHERE piece_id = ? LIMIT 1").bind(p.id).first();
@@ -784,7 +862,24 @@ async function handle(req, env, ctx) {
     if (!slot) return err("Sin día L-V libre en los próximos 30 días", 409);
     await db.prepare("UPDATE pieces SET day = ?, status = 'scheduled', updated_at = datetime('now') WHERE id = ?").bind(slot, p.id).run();
     resyncCal(db, env, ctx, c.id); // T7.3: el calendario conectado refleja el nuevo día
-    return j({ ok: true, piece_id: p.id, title: p.title, cf_id: cfId, day: slot, status: "scheduled", prev_status: p.status });
+    // P1 auto-link: si el cliente tiene kw_default, se garantiza un link de atribución para el
+    // vídeo programado (dedup por client_id + video_ref: si ya existe se reutiliza, si no se crea
+    // con crearLink — misma lógica que /api/admin/links/new — con kw=kw_default). El destino es
+    // env.PUBLIC_BASE (única URL determinista sin campo por cliente; la trazabilidad vive en los
+    // UTM: campaign=kw normalizado, content=video_ref). Un fallo del link no invalida el scheduling.
+    let link = null;
+    const kwDef = String(c.kw_default || "").trim();
+    if (kwDef) {
+      const vref = p.video_ref || cfId; // el valor real de la pieza (trazable contra pieces)
+      const existe = await db.prepare("SELECT id, slug FROM links WHERE client_id = ? AND video_ref = ? LIMIT 1").bind(c.id, vref).first();
+      if (existe) {
+        link = { slug: existe.slug, url: env.PUBLIC_BASE + "/l/" + existe.slug };
+      } else {
+        const l = await crearLink(db, env, { clientId: c.id, videoRef: vref, kw: kwDef.slice(0, 120), destino: env.PUBLIC_BASE, fuente: "instagram" });
+        if (!l.error) link = { slug: l.slug, url: l.url };
+      }
+    }
+    return j({ ok: true, piece_id: p.id, title: p.title, cf_id: cfId, day: slot, status: "scheduled", prev_status: p.status, link });
   }
 
   // ---------- hook n8n: sync de winners (conversión/revenue por vídeo, atribución) ----------
@@ -821,6 +916,105 @@ async function handle(req, env, ctx) {
       aplicadas++;
     }
     return j({ ok: true, aplicadas, ignoradas });
+  }
+
+  // ---------- P1: pipeline de análisis (máquina de estados en clients.pipeline_status) ----------
+  // '' → 'recoleccion' → 'informe' → 'perfil' → 'playbook' → 'estrategia' → 'redaccion' → 'plan_propuesto'.
+  // El runner (n8n) ejecuta UNA etapa por ciclo: lee /api/hooks/pipeline-queue y postea el resultado
+  // por /api/hooks/pipeline-result. El worker solo guarda estados y sirve material.
+  // GET /api/hooks/pipeline-queue — clientes con etapa activa, con TODO el contexto que cualquier
+  // etapa pueda necesitar (ficha, referentes, material, recolección, onboarding, resultados previos).
+  if (method === "GET" && pathname === "/api/hooks/pipeline-queue") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const { results } = await db.prepare(
+      `SELECT c.id, c.name, c.slug, c.pipeline_status, c.pipeline_note,
+              c.nicho, c.strategy, c.voz, c.diferenciador, c.historia, c.preferencias, c.experiencia,
+              c.referentes_propuestos, c.material_bruto, c.material_ready,
+              c.nicho_informe, c.perfil_cliente, c.playbook,
+              c.estrategia_medios, c.estrategia_funnel, c.estrategia_estado, c.kw_default,
+              o.call_transcript, o.ana_form
+       FROM clients c LEFT JOIN onboarding o ON o.client_id = c.id
+       WHERE c.status = 'active' AND c.pipeline_status IN
+             ('recoleccion','informe','perfil','playbook','estrategia','redaccion')
+       ORDER BY c.id`
+    ).all();
+    const jobs = [];
+    for (const c of results || []) {
+      const rec = await db.prepare(
+        "SELECT id, handle, estado, material, created_at FROM pipeline_recoleccion WHERE client_id = ? ORDER BY id"
+      ).bind(c.id).all();
+      jobs.push({
+        id: c.id, name: c.name, slug: c.slug,
+        pipeline_status: c.pipeline_status, pipeline_note: c.pipeline_note || "",
+        ficha: {
+          nicho: c.nicho || "", strategy: c.strategy || "", voz: c.voz || "",
+          diferenciador: c.diferenciador || "", historia: c.historia || "",
+          preferencias: c.preferencias || "", experiencia: c.experiencia || "",
+        },
+        referentes_propuestos: c.referentes_propuestos || "",
+        material_bruto: c.material_bruto || "", material_ready: c.material_ready || 0,
+        recoleccion: (rec.results || []).map((r) => ({ id: r.id, handle: r.handle, estado: r.estado, material: r.material || "", created_at: r.created_at })),
+        call_transcript: c.call_transcript || "", ana_form: c.ana_form || "",
+        nicho_informe: c.nicho_informe || "", perfil_cliente: c.perfil_cliente || "", playbook: c.playbook || "",
+        estrategia_medios: c.estrategia_medios || "", estrategia_funnel: c.estrategia_funnel || "",
+        estrategia_estado: c.estrategia_estado || "", kw_default: c.kw_default || "",
+      });
+    }
+    return j({ jobs });
+  }
+
+  // POST /api/hooks/pipeline-result {client_id, stage, data} — router de resultados del runner:
+  //   informe|perfil|playbook → JSON a su columna + siguiente estado;
+  //   estrategia → estrategia_medios/funnel + estado='propuesta' + 'redaccion';
+  //   pieces → mismas piezas que POST /api/admin/pieces (upsertPieces, status inicial planned) + 'plan_propuesto';
+  //   error {message} → pipeline_note='ERROR: …' sin cambiar el estado (para reintento).
+  if (method === "POST" && pathname === "/api/hooks/pipeline-result") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const b = await req.json().catch(() => ({}));
+    const clientId = Number(b.client_id);
+    const stage = String(b.stage || "").trim();
+    const VALID = ["informe", "perfil", "playbook", "estrategia", "pieces", "error"];
+    if (!clientId || !VALID.includes(stage)) {
+      return err("client_id y stage (informe|perfil|playbook|estrategia|pieces|error) obligatorios");
+    }
+    const c = await db.prepare("SELECT id, status, pipeline_status FROM clients WHERE id = ?").bind(clientId).first();
+    if (!c) return err("Cliente no encontrado", 404);
+    if (c.status !== "active") return err("Cliente inactivo", 400);
+    const ts = new Date().toISOString().slice(0, 19).replace("T", " ");
+    if (stage === "error") {
+      const msg = String(b.data?.message ?? "").trim().slice(0, 2000);
+      if (!msg) return err("data.message obligatorio en stage=error");
+      await db.prepare("UPDATE clients SET pipeline_note = ? WHERE id = ?")
+        .bind(("ERROR: " + msg).slice(0, 2000), clientId).run();
+      return j({ ok: true, stage, pipeline_status: c.pipeline_status, pipeline_note: "error registrado" });
+    }
+    const data = b.data;
+    if (data === undefined || data === null) return err("data obligatorio");
+    if (stage === "estrategia") {
+      const ne = normEstrategia(data);
+      if (ne.error) return err(ne.error, 400);
+      const sets = ["estrategia_estado = 'propuesta'", "pipeline_status = 'redaccion'", "pipeline_note = ?"];
+      const vals = ["estrategia OK " + ts];
+      if (ne.ok.mediosJson !== null) { sets.unshift("estrategia_medios = ?"); vals.unshift(ne.ok.mediosJson); }
+      if (ne.ok.funnel !== null) { sets.unshift("estrategia_funnel = ?"); vals.unshift(ne.ok.funnel); }
+      await db.prepare(`UPDATE clients SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, clientId).run();
+      return j({ ok: true, stage, pipeline_status: "redaccion" });
+    }
+    if (stage === "pieces") {
+      const list = Array.isArray(data) ? data : (data && Array.isArray(data.pieces) ? data.pieces : null);
+      if (!list) return err("data (array de piezas) obligatorio");
+      const r = await upsertPieces(db, env, ctx, clientId, list);
+      if (r.error) return err(r.error, 400);
+      await db.prepare("UPDATE clients SET pipeline_status = 'plan_propuesto', pipeline_note = ? WHERE id = ?")
+        .bind("pieces OK " + ts, clientId).run();
+      return j({ ok: true, stage, pipeline_status: "plan_propuesto", inserted: r.inserted });
+    }
+    // informe | perfil | playbook → JSON a su columna + etapa siguiente
+    const COL = { informe: "nicho_informe", perfil: "perfil_cliente", playbook: "playbook" };
+    const NEXT = { informe: "perfil", perfil: "playbook", playbook: "estrategia" };
+    await db.prepare(`UPDATE clients SET ${COL[stage]} = ?, pipeline_status = ?, pipeline_note = ? WHERE id = ?`)
+      .bind(JSON.stringify(data).slice(0, 500000), NEXT[stage], stage + " OK " + ts, clientId).run();
+    return j({ ok: true, stage, pipeline_status: NEXT[stage] });
   }
 
   // ---------- endpoints cliente ----------
@@ -1448,6 +1642,77 @@ async function handle(req, env, ctx) {
       return j({ ok: true, estado: "confirmada", aplicadas, conservadas });
     }
 
+    // P1 — POST /api/admin/client/:id/analizar: arranca el pipeline de análisis. Exige referentes
+    // aprobados (el agente recolecta los @handles fiables) y sin pipeline en marcha; crea una tarea
+    // pipeline_recoleccion por handle (sin duplicar las no hechas) y pasa a 'recoleccion'.
+    const mAn = pathname.match(/^\/api\/admin\/client\/(\d+)\/analizar$/);
+    if (mAn && method === "POST") {
+      const id = Number(mAn[1]);
+      const c = await db.prepare(
+        "SELECT id, pipeline_status, referentes_propuestos, referentes_estado FROM clients WHERE id = ?"
+      ).bind(id).first();
+      if (!c) return err("Cliente no encontrado", 404);
+      if (c.referentes_estado !== "aprobada") return err("El pipeline exige referentes aprobados — revisa y aprueba la propuesta del agente", 409);
+      if (c.pipeline_status && c.pipeline_status !== "plan_propuesto") {
+        return err("Ya hay un pipeline en marcha (estado: " + c.pipeline_status + ")", 409);
+      }
+      let refs;
+      try { refs = JSON.parse(c.referentes_propuestos || ""); } catch (_) { refs = null; }
+      const fiables = refs && Array.isArray(refs.fiables) ? refs.fiables : [];
+      const handles = [...new Set(fiables.map((f) => String(f?.handle || "").trim()).filter(Boolean))];
+      if (!handles.length) return err("La propuesta aprobada no tiene referentes fiables con handle", 400);
+      for (const h of handles) {
+        const handle = h.slice(0, 61); // mismo techo que normReferentes
+        const pend = await db.prepare(
+          "SELECT id FROM pipeline_recoleccion WHERE client_id = ? AND handle = ? AND estado != 'hecha'"
+        ).bind(id, handle).first();
+        if (!pend) await db.prepare("INSERT INTO pipeline_recoleccion (client_id, handle) VALUES (?,?)").bind(id, handle).run();
+      }
+      const pendientes = await db.prepare(
+        "SELECT COUNT(*) AS n FROM pipeline_recoleccion WHERE client_id = ? AND estado != 'hecha'"
+      ).bind(id).first();
+      await db.prepare("UPDATE clients SET pipeline_status = 'recoleccion', pipeline_note = '' WHERE id = ?").bind(id).run();
+      return j({ ok: true, status: "recoleccion", tareas: pendientes?.n || 0 });
+    }
+
+    // P1 — PATCH /api/admin/client/:id/estrategia {medios, funnel, confirmar?}: guarda la propuesta
+    // de estrategia (redactor del agente o ajuste de Pablo en /admin); confirmar=true fija el estado.
+    const mEstr = pathname.match(/^\/api\/admin\/client\/(\d+)\/estrategia$/);
+    if (mEstr && method === "PATCH") {
+      const id = Number(mEstr[1]);
+      const c = await db.prepare("SELECT id FROM clients WHERE id = ?").bind(id).first();
+      if (!c) return err("Cliente no encontrado", 404);
+      const b = await req.json().catch(() => ({}));
+      const tieneDatos = b && ("medios" in b || "funnel" in b);
+      if (!tieneDatos && !b.confirmar) return err("medios o funnel obligatorio (o confirmar=true)");
+      const sets = [], vals = [];
+      if (tieneDatos) {
+        const ne = normEstrategia(b);
+        if (ne.error) return err(ne.error);
+        if (ne.ok.mediosJson !== null) { sets.push("estrategia_medios = ?"); vals.push(ne.ok.mediosJson); }
+        if (ne.ok.funnel !== null) { sets.push("estrategia_funnel = ?"); vals.push(ne.ok.funnel); }
+      }
+      if (b.confirmar) sets.push("estrategia_estado = 'confirmada'");
+      await db.prepare(`UPDATE clients SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, id).run();
+      const after = await db.prepare("SELECT estrategia_estado FROM clients WHERE id = ?").bind(id).first();
+      return j({ ok: true, estado: after?.estrategia_estado || "" });
+    }
+
+    // P1 — POST /api/admin/client/:id/material {material}: material en bruto (capturas, avisos,
+    // datos del nicho) que el agente de análisis consume vía pipeline-queue. material_ready=1.
+    const mMat = pathname.match(/^\/api\/admin\/client\/(\d+)\/material$/);
+    if (mMat && method === "POST") {
+      const id = Number(mMat[1]);
+      const c = await db.prepare("SELECT id FROM clients WHERE id = ?").bind(id).first();
+      if (!c) return err("Cliente no encontrado", 404);
+      const b = await req.json().catch(() => ({}));
+      const material = String(b?.material ?? "");
+      if (!material.trim()) return err("material obligatorio");
+      await db.prepare("UPDATE clients SET material_bruto = ?, material_ready = 1 WHERE id = ?")
+        .bind(material.slice(0, 200000), id).run();
+      return j({ ok: true, size: Math.min(material.length, 200000) });
+    }
+
     if (method === "POST" && pathname === "/api/admin/cal-resync") {
       const b = await req.json().catch(() => ({}));
       const cid = Number(b.client_id);
@@ -1460,25 +1725,10 @@ async function handle(req, env, ctx) {
       const list = Array.isArray(b) ? b : b.pieces;
       const clientId = Array.isArray(b) ? null : Number(b.client_id);
       if (!list?.length || !clientId) return err("client_id y pieces[] obligatorios");
-      let n = 0;
-      for (const p of list) {
-        if (!p.day || !p.title) return err(`Pieza sin day/title: ${JSON.stringify(p)}`);
-        const existe = await db.prepare("SELECT id FROM pieces WHERE client_id = ? AND day = ?").bind(clientId, p.day).first();
-        if (!existe) {
-          const vref = await nextVideoRef(db, clientId);
-          await db.prepare(
-            `INSERT INTO pieces (client_id, day, title, stage, why, bullets, script, format, staging, video_ref)
-             VALUES (?,?,?,?,?,?,?,?,?,?)`
-          ).bind(clientId, p.day, p.title, p.stage || "educar", p.why || "", JSON.stringify(p.bullets || []), p.script || "", p.format || "reel", p.staging || "", vref).run();
-        } else {
-          await db.prepare(
-            `UPDATE pieces SET title=?, stage=?, why=?, bullets=?, script=?, format=?, staging=?, updated_at=datetime('now') WHERE id=?`
-          ).bind(p.title, p.stage || "educar", p.why || "", JSON.stringify(p.bullets || []), p.script || "", p.format || "reel", p.staging || "", existe.id).run();
-        }
-        n++;
-      }
-      resyncCal(db, env, ctx, clientId);
-      return j({ ok: true, inserted: n });
+      // P1: la lógica de upsert vive en upsertPieces (compartida con el hook pipeline-result)
+      const r = await upsertPieces(db, env, ctx, clientId, list);
+      if (r.error) return err(r.error);
+      return j({ ok: true, inserted: r.inserted });
     }
 
     const mPatch = pathname.match(/^\/api\/admin\/pieces\/(\d+)$/);
@@ -1513,6 +1763,19 @@ async function handle(req, env, ctx) {
         if (p && textos[b.status]) await aviso(db, p.client_id, id, textos[b.status].split("«T»").join("«" + p.title + "»"));
       }
       return j({ ok: true });
+    }
+
+    // P1 — PATCH /api/admin/pieces/:id/gestor-nota {nota}: nota del gestor sobre la pieza
+    // (contexto para el agente redactor vía pipeline-queue; no se muestra al cliente).
+    const mNota = pathname.match(/^\/api\/admin\/pieces\/(\d+)\/gestor-nota$/);
+    if (mNota && method === "PATCH") {
+      const id = Number(mNota[1]);
+      const p = await db.prepare("SELECT id, client_id FROM pieces WHERE id = ?").bind(id).first();
+      if (!p) return err("Pieza no encontrada", 404);
+      const b = await req.json().catch(() => ({}));
+      const nota = String(b?.nota ?? "").slice(0, 4000);
+      await db.prepare("UPDATE pieces SET gestor_nota = ?, updated_at = datetime('now') WHERE id = ?").bind(nota, id).run();
+      return j({ ok: true, piece_id: id, client_id: p.client_id });
     }
 
     if (method === "POST" && pathname === "/api/admin/metrics") {
@@ -1671,23 +1934,9 @@ async function handle(req, env, ctx) {
       ).bind(videoRef).first();
       if (!pieza) return err("No existe ninguna pieza con ese video_ref", 404);
       const vref = pieza.video_ref || videoRef; // el valor real de la pieza (trazable contra pieces)
-      const kwNorm = kw.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-      const finalUrl = destino + (destino.includes("?") ? "&" : "?") +
-        "utm_source=" + encodeURIComponent(fuente) +
-        "&utm_medium=organic&utm_campaign=" + encodeURIComponent(kwNorm) +
-        "&utm_content=" + encodeURIComponent(vref);
-      let linkId = null, slug = "";
-      for (let i = 0; i < 5 && linkId === null; i++) {
-        slug = randSlug();
-        try {
-          const r = await db.prepare(
-            "INSERT INTO links (slug, client_id, video_ref, kw, destino, final_url) VALUES (?,?,?,?,?,?)"
-          ).bind(slug, pieza.client_id, vref, kw, destino, finalUrl).run();
-          linkId = r.meta?.last_row_id;
-        } catch (_) { /* colisión de slug → reintento */ }
-      }
-      if (!linkId) return err("No se pudo generar el slug (colisión repetida)", 500);
-      return j({ ok: true, id: linkId, slug, url: env.PUBLIC_BASE + "/l/" + slug, final_url: finalUrl });
+      const link = await crearLink(db, env, { clientId: pieza.client_id, videoRef: vref, kw, destino, fuente });
+      if (link.error) return err(link.error, 500);
+      return j({ ok: true, id: link.id, slug: link.slug, url: link.url, final_url: link.final_url });
     }
     if (method === "GET" && pathname === "/api/admin/links") {
       return j({ links: await listaLinks(db) });

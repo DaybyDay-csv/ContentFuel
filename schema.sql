@@ -1,6 +1,9 @@
 -- schema.sql — Portal de contenido DaybyDay (D1/SQLite)
 --
 -- Regenerado desde la D1 remota (portal-contenido, sqlite_master) el 2026-09-29.
+-- Actualizado 2026-09-30 con las ALTER/CREATE del pipeline de análisis (P1):
+-- clients.pipeline_* / estrategia_* / material_* / kw_default, pieces.gestor_nota y
+-- la tabla pipeline_recoleccion.
 -- Orden de columnas, tipos, defaults y constraints son los reales de producción:
 -- las columnas añadidas por ALTER TABLE conservan su posición al final (p.ej.
 -- clients: nicho..notas y luego tier..style_ref_key tras created_at).
@@ -68,7 +71,19 @@ CREATE TABLE IF NOT EXISTS clients (
   referentes_estado TEXT DEFAULT '',              -- '' | 'propuesta' | 'aprobada'
   -- añadidas por ALTER TABLE (2026-09-29, T2.1/T2.2 ficha):
   ficha_propuesta TEXT DEFAULT '',                -- JSON {columna: valor} propuesto por el agente (circuito propuesta→revisión→aplicar)
-  ficha_estado TEXT DEFAULT ''                    -- '' (sin propuesta) | 'propuesta' | 'confirmada'
+  ficha_estado TEXT DEFAULT '',                   -- '' (sin propuesta) | 'propuesta' | 'confirmada'
+  -- añadidas por ALTER TABLE (2026-09-30, P1 pipeline de análisis):
+  pipeline_status TEXT DEFAULT '',                -- '' | recoleccion | informe | perfil | playbook | estrategia | redaccion | plan_propuesto
+  pipeline_note TEXT DEFAULT '',                  -- última anotación del runner (etapa OK + timestamp, o ERROR: mensaje)
+  nicho_informe TEXT DEFAULT '',                  -- JSON del informe de nicho (etapa informe)
+  perfil_cliente TEXT DEFAULT '',                 -- JSON del perfil del cliente (etapa perfil)
+  playbook TEXT DEFAULT '',                       -- JSON del playbook (etapa playbook)
+  estrategia_medios TEXT DEFAULT '',              -- JSON array de strings (máx 12 medios)
+  estrategia_funnel TEXT DEFAULT '',              -- funnel propuesto (≤20000 chars)
+  estrategia_estado TEXT DEFAULT '',              -- '' | propuesta | confirmada
+  material_bruto TEXT DEFAULT '',                 -- material en bruto del cliente (≤200000 chars)
+  material_ready INTEGER DEFAULT 0,               -- 1 cuando hay material servible para el agente
+  kw_default TEXT DEFAULT ''                      -- kw por defecto para el auto-link de atribución en approved
 );
 
 CREATE TABLE IF NOT EXISTS feedback (
@@ -161,9 +176,22 @@ CREATE TABLE IF NOT EXISTS pieces (
   caption TEXT DEFAULT '',                        -- caption IG (opcional; fallback título)
   video_ref TEXT DEFAULT '',                      -- referencia de vídeo elegida por el cliente
   staging TEXT DEFAULT '',                        -- staging de vídeo en curso
+  -- añadida por ALTER TABLE (2026-09-30, P1): nota del gestor para el agente redactor
+  gestor_nota TEXT DEFAULT '',
   UNIQUE(client_id, day)
 );
 CREATE INDEX IF NOT EXISTS idx_pieces_client_day ON pieces(client_id, day);
+
+-- P1 pipeline de análisis (2026-09-30): una fila por referente fiable a recolectar.
+-- El runner marca estado='hecha' al postear material por /api/hooks/pipeline-result.
+CREATE TABLE IF NOT EXISTS pipeline_recoleccion (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  client_id INTEGER NOT NULL REFERENCES clients(id),
+  handle TEXT NOT NULL,                           -- @handle del referente fiable
+  estado TEXT NOT NULL DEFAULT 'pendiente',       -- pendiente | hecha
+  material TEXT DEFAULT '',                       -- material recolectado del handle
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 
 CREATE TABLE IF NOT EXISTS requests (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

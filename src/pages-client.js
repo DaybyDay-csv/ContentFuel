@@ -2291,7 +2291,7 @@ export function landingPage() {
       <div class="opextras">
         <b>Extras</b> — <b>Atribución:</b> set-up 790 € (único) · mantenimiento 270 €/trimestre. &nbsp;·&nbsp; <b>YouTube</b> (guión + thumbnail + SEO de título y descripción): pack 8 — 2.670 €/trimestre (890 €/mes) · pack 4 — 1.470 €/trimestre (490 €/mes) · vídeo suelto 150 €.
       </div>
-      <div class="garantia"><b>Garantía de 30 días:</b> si el motor no está rodando — plan entregado y primeros vídeos publicados — te devuelvo la parte proporcional del primer mes. El compromiso mínimo es de 3 meses porque el motor arranca en el mes 1 y mejora cada mes.</div>
+      <div class="garantia"><b>Garantía de arranque — 7 días:</b> si tú entregas tus tomas en los primeros 7 días y nosotros no te tenemos el plan de contenido hecho, las redes conectadas con la atribución montada y el contenido de la segunda quincena editado y listo para publicar, <b>te devolvemos el trimestre íntegro</b>. Sin letra pequeña: el primer paso lo pones tú, todo lo demás corre de nuestra cuenta.</div>
     </section>
 
     <section class="lpsec">

@@ -963,8 +963,9 @@ export function appPage() {
         '<p class="introf">Todo lo que incluye tu servicio, y por dónde crece. Esto es un producto vivo: lo que ves en el roadmap llegará, y tú decides qué pesa más con tus votos.</p>' +
         '<div class="lblmid">Conexiones</div><div class="fgrid">' +
         tarjetaConexion('Instagram', con.conectada ? '<span class="connline ok">✓ Conectada como @' + esc(con.username || '') + ' · caduca el ' + esc(con.caduca || '?') + '</span>' : '', '<button class="go" data-conex="instagram">' + (con.conectada ? 'Renovar conexión' : 'Conectar Instagram') + '</button>' + (con.conectada ? '<button class="go sec" data-conex="igdis">Desconectar</button>' : '')) +
-        tarjetaConexion('TikTok', '', '<button class="go" data-conex="tiktok">Conectar TikTok</button>') +
-        tarjetaConexion('LinkedIn', '', '<button class="go" data-conex="linkedin">Conectar LinkedIn</button>') +
+        tarjetaConexion('TikTok', '<span class="connline">En preparación — llegamos antes de que arrancuen tus shorts</span>', '<span class="connline" style="color:var(--gris);">Conexión disponible en pocos días</span>') +
+        tarjetaConexion('YouTube', '<span class="connline">En preparación — contenido largo + Shorts</span>', '<span class="connline" style="color:var(--gris);">Conexión disponible en pocos días</span>') +
+        tarjetaConexion('LinkedIn', '<span class="connline">Próximamente</span>', '<span class="connline" style="color:var(--gris);">En el roadmap</span>') +
         tarjetaConexion('Calendario', Object.keys(cal).length ? Object.entries(cal).map(([p, c2]) => '<span class="connline ok">✓ Sincronizado con ' + (p === 'google' ? 'Google' : 'Outlook') + ' (' + esc(c2.email || '') + ')</span>').join('') : '', Object.keys(cal).length ? '<button class="go sec" data-conex="gcal2">Gestionar</button>' : '<button class="go" data-conex="gcal">Conectar Google</button><button class="go" data-conex="mscal">Conectar Outlook</button><button class="go" data-conex="apple">Apple (webcal)</button>') +
         '</div>' +
         '<div class="lblmid">Ahora mismo</div><div class="fgrid">' + construidas.map((f) => card(f, false)).join('') + '</div>' +

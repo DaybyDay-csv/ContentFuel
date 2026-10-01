@@ -2179,8 +2179,8 @@ export function termsPage() {
       <p>Lo concreto de cada encargo (alcance, redes, volumen de piezas, precio y condiciones de pago) queda definido en la propuesta que aceptes. Esa propuesta es el contrato.</p>
 
       <h2>Precios y pagos</h2>
-      <p>El servicio se contrata por suscripción de <b>3.330 €/trimestre</b> (IVA aparte) con un compromiso mínimo de <b>tres meses</b> — o condición de bienvenida del <b>−10 % (2.997 €/trimestre)</b> cuando aplique. El mínimo existe por estrategia, no por capricho: el mes 1 arrancamos el motor (análisis, plan y primeros vídeos), el mes 2 optimizamos con datos reales y el mes 3 escalamos lo que funciona. Antes de eso no hay resultados que juzgar.</p>
-      <p>Si te comprometes a más plazo, el precio baja con pronto pago: <b>seis meses → 5.661 € (−15 %)</b> y <b>doce meses → 10.656 € (−20 %)</b>. Los extras — atribución (set-up 790 € y mantenimiento 270 €/trimestre) y YouTube (pack 8: 2.670 €/trimestre, pack 4: 1.470 €/trimestre, vídeo suelto 150 €) — se facturan según lo pactado en cada caso.</p>
+      <p>El servicio se contrata por suscripción de <b>3.330 €/trimestre</b> (IVA aparte) con un compromiso mínimo de <b>tres meses</b>. El mínimo existe por estrategia, no por capricho: el mes 1 arrancamos el motor (análisis, plan y primeros vídeos), el mes 2 optimizamos con datos reales y el mes 3 escalamos lo que funciona. Antes de eso no hay resultados que juzgar.</p>
+      <p>Si te comprometes a más plazo, el precio baja con pronto pago: <b>seis meses → 5.661 € (−15 %)</b> y <b>doce meses → 10.656 € (−20 %)</b>. Pueden existir condiciones especiales de precio pactadas en cada caso según la vía de captación — se reflejan en el momento del pago. Los extras — atribución (set-up 790 € y mantenimiento 270 €/trimestre) y YouTube (pack 8: 2.670 €/trimestre, pack 4: 1.470 €/trimestre, vídeo suelto 150 €) — se facturan según lo pactado en cada caso.</p>
       <p>El retraso sostenido en un pago permite suspender los servicios en curso hasta regularizarlo, sin perjuicio de los importes devengados hasta esa fecha.</p>
 
       <h2>Lo que aporta cada parte</h2>
@@ -2203,7 +2203,7 @@ export function termsPage() {
       <p>El portal es una herramienta de trabajo del servicio: no hay compra directa desde esta web. El contenido de las páginas públicas es orientación profesional general, no asesoramiento jurídico, fiscal o de inversión para un caso concreto.</p>
 
       <h2>Finalización</h2>
-      <p>El servicio dura lo pactado en la propuesta: suscripción de 3.330 €/trimestre (o 2.997 € con condición de bienvenida) con mínimo de tres meses, o permanencia de seis meses (5.661 €) o doce meses (10.656 €) con descuento según su plazo. En defecto de plazo pactado, cualquiera de las partes puede terminar con un aviso de 30 días, cerrando lo devengado hasta la fecha. Al terminar, se entrega al cliente su material y se cierran sus accesos y cuentas conectadas.</p>
+      <p>El servicio dura lo pactado en la propuesta: suscripción de 3.330 €/trimestre con mínimo de tres meses, o permanencia de seis meses (5.661 €) o doce meses (10.656 €) con descuento según su plazo. En defecto de plazo pactado, cualquiera de las partes puede terminar con un aviso de 30 días, cerrando lo devengado hasta la fecha. Al terminar, se entrega al cliente su material y se cierran sus accesos y cuentas conectadas.</p>
       <p>Si eres consumidor y no profesional, tus derechos legales de desistimiento no quedan afectados por estos términos.</p>
 
       <h2>Cambios en estos términos</h2>
@@ -2269,9 +2269,8 @@ export function landingPage() {
       <div class="opplanes">
         <div class="oplane">
           <div class="opt">Trimestre</div>
-          <div class="opbase">3.330 €</div>
-          <div class="opfinal">2.997 €<small>/trimestre</small></div>
-          <div class="opd">con tu condición de bienvenida (−10 %)</div>
+          <div class="opfinal">3.330 €<small>/trimestre</small></div>
+          <div class="opd">La tarifa completa, sin atajos</div>
           <div class="opn">Compromiso mínimo: 3 meses</div>
         </div>
         <div class="oplane">

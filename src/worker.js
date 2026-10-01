@@ -265,8 +265,8 @@ const STRIPE_API = "https://api.stripe.com";
 // product/recurring/type), así que se lista el producto y se compara el nickname exacto en JS.
 const STRIPE_PRECIOS = {
   "3m":      { nickname: "Trimestral — 2.997€", unit_amount: 299700, interval_count: 3 },
-  "6m":      { nickname: "Semestral — 5.994€ → 5.390€ (−10%)", unit_amount: 539000, interval_count: 6 },
-  "12m":     { nickname: "Anual — 11.988€ → 10.190€ (−15%)", unit_amount: 1019000, interval_count: 12 },
+  "6m":      { nickname: "Semestral — 6.660€ → 5.661€ (−15%)", unit_amount: 566100, interval_count: 6 },
+  "12m":     { nickname: "Anual — 13.320€ → 10.656€ (−20%)", unit_amount: 1065600, interval_count: 12 },
   "monthly": { nickname: "Mensual — 999€/mes (fraccionado, mín. 3 meses)", unit_amount: 99900, interval_count: 1 },
 };
 // stripeCall: devuelve {ok, status, data}; data es SIEMPRE el JSON de Stripe ({error:{message}} si falla).

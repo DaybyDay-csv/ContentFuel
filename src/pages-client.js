@@ -1947,6 +1947,18 @@ const LP_CSS = `
   .ofertaprecio .operma{font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:13.5px;line-height:1.7;border-left:1px solid #3A3944;padding-left:26px;}
   .ofertaprecio .operma b{color:var(--crema);font-weight:600;}
   .ofertaprecio .pt{font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:10px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--gris-suave);margin-bottom:4px;}
+  .opplanes{margin-top:30px;display:grid;grid-template-columns:repeat(3,1fr);gap:14px;}
+  .oplane{border:1px solid var(--linea);border-radius:14px;background:#fff;padding:26px 22px;text-align:center;}
+  .oplane-hero{border:2.5px solid var(--tinta);}
+  .oplane .opt{font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;color:var(--gris);}
+  .oplane .opbase{font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:16px;color:var(--gris-suave);text-decoration:line-through;margin-top:12px;}
+  .oplane .opfinal{font-size:40px;line-height:1.1;margin-top:6px;}
+  .oplane .opfinal small{font-size:16px;color:var(--gris-suave);}
+  .oplane .opd{font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:12.5px;color:var(--gris);margin-top:8px;}
+  .oplane .opn{font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--tinta);margin-top:14px;border-top:1px solid var(--linea);padding-top:12px;}
+  .opextras{margin-top:16px;font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:12.5px;line-height:1.7;color:var(--gris);text-align:center;}
+  .opextras b{color:var(--tinta);}
+  @media(max-width:860px){.opplanes{grid-template-columns:1fr;}}
   .garantia{margin-top:26px;border:1.5px dashed var(--tinta);border-radius:12px;padding:20px 24px;font-size:17px;line-height:1.5;background:#fff;}
   .garantia b{font-weight:600;}
   .faq{margin-top:30px;}
@@ -2167,8 +2179,8 @@ export function termsPage() {
       <p>Lo concreto de cada encargo (alcance, redes, volumen de piezas, precio y condiciones de pago) queda definido en la propuesta que aceptes. Esa propuesta es el contrato.</p>
 
       <h2>Precios y pagos</h2>
-      <p>El servicio se contrata por suscripción de <b>2.997 €/trimestre</b> (IVA aparte) con un compromiso mínimo de <b>tres meses</b> — pago mensual dentro del trimestre. El mínimo existe por estrategia, no por capricho: el mes 1 arrancamos el motor (análisis, plan y primeros vídeos), el mes 2 optimizamos con datos reales y el mes 3 escalamos lo que funciona. Antes de eso no hay resultados que juzgar.</p>
-      <p>Si te comprometes a más plazo, el precio baja con pronto pago: <b>seis meses → −10 % (899 €/mes)</b> y <b>doce meses → −15 % (849 €/mes)</b>. Las piezas adicionales (75 €) y los email flows (290 €/mes) se facturan según lo pactado en cada caso.</p>
+      <p>El servicio se contrata por suscripción de <b>3.330 €/trimestre</b> (IVA aparte) con un compromiso mínimo de <b>tres meses</b> — o condición de bienvenida del <b>−10 % (2.997 €/trimestre)</b> cuando aplique. El mínimo existe por estrategia, no por capricho: el mes 1 arrancamos el motor (análisis, plan y primeros vídeos), el mes 2 optimizamos con datos reales y el mes 3 escalamos lo que funciona. Antes de eso no hay resultados que juzgar.</p>
+      <p>Si te comprometes a más plazo, el precio baja con pronto pago: <b>seis meses → 5.661 € (−15 %)</b> y <b>doce meses → 10.656 € (−20 %)</b>. Los extras — atribución (set-up 790 € y mantenimiento 270 €/trimestre) y YouTube (pack 8: 2.670 €/trimestre, pack 4: 1.470 €/trimestre, vídeo suelto 150 €) — se facturan según lo pactado en cada caso.</p>
       <p>El retraso sostenido en un pago permite suspender los servicios en curso hasta regularizarlo, sin perjuicio de los importes devengados hasta esa fecha.</p>
 
       <h2>Lo que aporta cada parte</h2>
@@ -2191,7 +2203,7 @@ export function termsPage() {
       <p>El portal es una herramienta de trabajo del servicio: no hay compra directa desde esta web. El contenido de las páginas públicas es orientación profesional general, no asesoramiento jurídico, fiscal o de inversión para un caso concreto.</p>
 
       <h2>Finalización</h2>
-      <p>El servicio dura lo pactado en la propuesta: suscripción de 2.997 €/trimestre con mínimo de tres meses, o permanencia de seis o doce meses con descuento según su plazo. En defecto de plazo pactado, cualquiera de las partes puede terminar con un aviso de 30 días, cerrando lo devengado hasta la fecha. Al terminar, se entrega al cliente su material y se cierran sus accesos y cuentas conectadas.</p>
+      <p>El servicio dura lo pactado en la propuesta: suscripción de 3.330 €/trimestre (o 2.997 € con condición de bienvenida) con mínimo de tres meses, o permanencia de seis meses (5.661 €) o doce meses (10.656 €) con descuento según su plazo. En defecto de plazo pactado, cualquiera de las partes puede terminar con un aviso de 30 días, cerrando lo devengado hasta la fecha. Al terminar, se entrega al cliente su material y se cierran sus accesos y cuentas conectadas.</p>
       <p>Si eres consumidor y no profesional, tus derechos legales de desistimiento no quedan afectados por estos términos.</p>
 
       <h2>Cambios en estos términos</h2>
@@ -2241,7 +2253,7 @@ export function landingPage() {
     <section class="lpsec" id="precios">
       <div class="k">La oferta</div>
       <h2>Un solo servicio. <em>Lo tomas o lo dejas.</em></h2>
-      <p class="oferta-sub">Esto es lo que funciona, completo: tú grabas 20 minutos al día y de los 20 vídeos al mes nos encargamos nosotros, de principio a fin.</p>
+      <p class="oferta-sub"><b>Investigación, redacción, edición, calendarización, análisis y optimización.</b> Esto es lo que funciona, completo: tú grabas 20 minutos al día y de los 20 vídeos al mes nos encargamos nosotros, de principio a fin.</p>
       <div class="ofertagrid">
         <div class="ofcol">
           <div class="oitem"><b>Analizamos tu nicho</b> — tus 5 referentes, sus videos top y sus anuncios activos, cada mes.</div>
@@ -2254,14 +2266,31 @@ export function landingPage() {
           <div class="oitem"><b>Vigilamos tu nicho</b> — tendencias y anuncios de tu mercado. Tú no miras hacia fuera.</div>
         </div>
       </div>
-      <div class="ofertaprecio">
-        <div class="op">2.997 €<small>/trimestre</small></div>
-        <div class="od">Compromiso mínimo de 3 meses · pago mensual<br>Pieza adicional 75 € · email flows 290 €/mes</div>
-        <div class="operma">
-          <div class="pt">Pronto pago</div>
-          6 meses → <b>−10 %</b> (899 €/mes)<br>
-          12 meses → <b>−15 %</b> (849 €/mes)
+      <div class="opplanes">
+        <div class="oplane">
+          <div class="opt">Trimestre</div>
+          <div class="opbase">3.330 €</div>
+          <div class="opfinal">2.997 €<small>/trimestre</small></div>
+          <div class="opd">con tu condición de bienvenida (−10 %)</div>
+          <div class="opn">Compromiso mínimo: 3 meses</div>
         </div>
+        <div class="oplane">
+          <div class="opt">Semestre</div>
+          <div class="opbase">6.660 €</div>
+          <div class="opfinal">5.661 €<small>/semestre</small></div>
+          <div class="opd">permanencia 6 meses (−15 %)</div>
+          <div class="opn">Pago único semestral</div>
+        </div>
+        <div class="oplane oplane-hero">
+          <div class="opt">Anual</div>
+          <div class="opbase">13.320 €</div>
+          <div class="opfinal">10.656 €<small>/año</small></div>
+          <div class="opd">permanencia 12 meses (−20 %)</div>
+          <div class="opn">Pago único anual</div>
+        </div>
+      </div>
+      <div class="opextras">
+        <b>Extras</b> — <b>Atribución:</b> set-up 790 € (único) · mantenimiento 270 €/trimestre. &nbsp;·&nbsp; <b>YouTube</b> (guión + thumbnail + SEO de título y descripción): pack 8 — 2.670 €/trimestre (890 €/mes) · pack 4 — 1.470 €/trimestre (490 €/mes) · vídeo suelto 150 €.
       </div>
       <div class="garantia"><b>Garantía de 30 días:</b> si el motor no está rodando — plan entregado y primeros vídeos publicados — te devuelvo la parte proporcional del primer mes. El compromiso mínimo es de 3 meses porque el motor arranca en el mes 1 y mejora cada mes.</div>
     </section>

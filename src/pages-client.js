@@ -380,7 +380,7 @@ const TIER_ANYADE = {
   full: ["Informe mensual narrado + sesión de feedback", "Optimization engine: multiplica lo que funciona", "Vigilancia de competidores de tu nicho", "Email flows y anuncios con tu material"],
 };
 const GARANTIA = "Garantía de 30 días: si el motor no está rodando —plan entregado y primeros vídeos publicados— te devuelvo la parte proporcional del primer mes.";
-const FMT = { reel: "REEL", story: "STORY", short: "SHORT", tiktok: "TIKTOK", linkedin: "LINKEDIN", carrusel: "CARRUSEL" };
+const FMT = { reel: "REEL", story: "STORY", short: "SHORT", tiktok: "TIKTOK", linkedin: "LINKEDIN", carrusel: "CARRUSEL", yt_long: "YT LARGO" };
 const FEATURES = [
   { id: "hoy", nombre: "Tu pieza de hoy", desc: "Qué tocar grabar hoy: etapa del funnel, para quién es, bullets a tu manera o guión palabra por palabra.", tier: "plan", accion: "Abrir", vista: "hoy" },
   { id: "calendario", nombre: "Calendario del plan", desc: "El mes completo de un vistazo: qué toca cada día y en qué estado está.", tier: "plan", accion: "Abrir", vista: "calendario" },
@@ -965,7 +965,7 @@ export function appPage() {
         tarjetaConexion('Instagram', con.conectada ? '<span class="connline ok">✓ Conectada como @' + esc(con.username || '') + ' · caduca el ' + esc(con.caduca || '?') + '</span>' : '', '<button class="go" data-conex="instagram">' + (con.conectada ? 'Renovar conexión' : 'Conectar Instagram') + '</button>' + (con.conectada ? '<button class="go sec" data-conex="igdis">Desconectar</button>' : '')) +
         tarjetaConexion('TikTok',
           (S.ttconn || {}).conectada ? '<span class="connline ok">✓ Conectada como ' + esc(S.ttconn.username || 'tu cuenta') + ' · caduca el ' + esc(S.ttconn.caduca || '?') + '</span>'
-            : ((S.ttconn || {}).disponible ? '' : '<span class="connline">En preparación — llegamos antes de que arrancuen tus shorts</span>'),
+            : ((S.ttconn || {}).disponible ? '' : '<span class="connline">En preparación — llegamos antes de que arranquen tus shorts</span>'),
           (S.ttconn || {}).disponible
             ? ((S.ttconn || {}).conectada ? '<button class="go" data-conex="tt">Renovar conexión</button><button class="go sec" data-conex="ttdis">Desconectar</button>' : '<button class="go" data-conex="tt">Conectar TikTok</button>')
             : '<span class="connline" style="color:var(--gris);">Conexión disponible en pocos días</span>') +

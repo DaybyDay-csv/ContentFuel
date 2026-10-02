@@ -4,10 +4,13 @@
 -- Actualizado 2026-09-30 con las ALTER/CREATE del pipeline de análisis (P1):
 -- clients.pipeline_* / estrategia_* / material_* / kw_default, pieces.gestor_nota y
 -- la tabla pipeline_recoleccion.
+-- Actualizado 2026-10-02 (build YouTube/TikTok): pieces.review_status/razones y la tabla
+-- forense (revisión de piezas, ya en D1 remoto), pieces.titulo_b/capitulos/tags/thumbnail/
+-- shorts/thumb_key (capa long del redactor-YT) y clients.yt_playbook (etapa F1 YT).
 -- Orden de columnas, tipos, defaults y constraints son los reales de producción:
 -- las columnas añadidas por ALTER TABLE conservan su posición al final (p.ej.
 -- clients: nicho..notas y luego tier..style_ref_key tras created_at).
--- Índices: solo los 5 que existen en la D1 remota.
+-- Índices: solo los 7 que existen en la D1 remota.
 -- No se declaran: _cf_KV (interna de D1) ni sqlite_sequence (se crea sola con
 -- AUTOINCREMENT).
 
@@ -94,7 +97,11 @@ CREATE TABLE IF NOT EXISTS clients (
   -- añadidas por ALTER TABLE (2026-10-01, P1 Stripe): registro de pago
   pago_plan TEXT DEFAULT '',                      -- '' | 3m | 6m | 12m | monthly
   pago_status TEXT DEFAULT '',                    -- '' | pendiente | pagado
-  pago_promo TEXT DEFAULT ''                      -- código de promo aplicado (p. ej. ANA)
+  pago_promo TEXT DEFAULT '',                     -- código de promo aplicado (p. ej. ANA)
+  -- añadida por ALTER TABLE (2026-10-02, F1/F2 YouTube): playbook YT del investigador
+  -- (JSON: metricas/temas/titulos/duraciones/retencion/cta_midroll/huecos). La etapa
+  -- yt_recoleccion lo escribe y pasa a yt_redaccion (hooks pipeline-queue/pipeline-result).
+  yt_playbook TEXT DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS feedback (
@@ -105,6 +112,27 @@ CREATE TABLE IF NOT EXISTS feedback (
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE(piece_id, client_id)
 );
+
+-- forense (2026-10-02, ya en la D1 remota): ficha de revisión forense por pieza
+-- (checklist hook/tema/tono/CTA + nota, aprendizaje y estado de revisión).
+CREATE TABLE IF NOT EXISTS forense (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  piece_id INTEGER NOT NULL UNIQUE REFERENCES pieces(id),
+  client_id INTEGER NOT NULL,
+  ciclo TEXT DEFAULT '',
+  hook_ok TEXT DEFAULT '',
+  tema_ok TEXT DEFAULT '',
+  tono_ok TEXT DEFAULT '',
+  cta_ok TEXT DEFAULT '',
+  nota TEXT DEFAULT '',
+  aprendizaje TEXT DEFAULT '',
+  revisada INTEGER NOT NULL DEFAULT 0,
+  revisor TEXT DEFAULT '',
+  aprobada INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_forense_client ON forense(client_id);
 
 CREATE TABLE IF NOT EXISTS leads (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -193,13 +221,25 @@ CREATE TABLE IF NOT EXISTS pieces (
   staging TEXT DEFAULT '',                        -- staging de vídeo en curso
   -- añadida por ALTER TABLE (2026-09-30, P1): nota del gestor para el agente redactor
   gestor_nota TEXT DEFAULT '',
+  -- añadidas por ALTER TABLE (2026-10-02, revisión admin): estado de revisión de la pieza y razones
+  review_status TEXT NOT NULL DEFAULT 'aprobado', -- aprobado | pendiente (índice parcial idx_pieces_pendientes)
+  razones TEXT DEFAULT '',
   -- añadida por ALTER TABLE (2026-10-02, F4 YouTube): videoId del upload resumable (idempotencia yt-queue/yt-run)
   yt_video_id TEXT DEFAULT '',
   -- añadida por ALTER TABLE (2026-10-02, TT): publish_id del borrador TikTok (Content Posting API inbox; idempotencia)
   tt_publish_id TEXT DEFAULT '',
+  -- añadidas por ALTER TABLE (2026-10-02, F2/F4 YouTube): capa long del redactor-YT — las persiste
+  -- upsertPieces (13 claves del contrato: 8 base + estas 5) y las consume ytUpload.
+  titulo_b TEXT DEFAULT '',                       -- título B del A/B (Pablo elige A o B antes de subir)
+  capitulos TEXT DEFAULT '',                      -- capítulos «MM:SS Título» (ytUpload los añade a la descripción; YouTube los detecta)
+  tags TEXT DEFAULT '[]',                         -- JSON array de strings (tags del vídeo; ytUpload las manda en el snippet)
+  thumbnail TEXT DEFAULT '',                      -- brief de thumbnail (idea visual + texto ≤4 palabras) para el diseño de Miguel
+  shorts TEXT DEFAULT '[]',                       -- JSON array [{n,titulo,hook,rango,cta}] — plan de recycling de shorts
+  thumb_key TEXT DEFAULT '',                      -- R2 key del diseño de thumbnail subido (ytUpload → thumbnails.set; ≤2 MB)
   UNIQUE(client_id, day)
 );
 CREATE INDEX IF NOT EXISTS idx_pieces_client_day ON pieces(client_id, day);
+CREATE INDEX IF NOT EXISTS idx_pieces_pendientes ON pieces(client_id) WHERE review_status = 'pendiente';
 
 -- P1 pipeline de análisis (2026-09-30): una fila por referente fiable a recolectar.
 -- El runner marca estado='hecha' al postear material por /api/hooks/pipeline-result.

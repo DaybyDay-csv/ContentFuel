@@ -151,10 +151,11 @@ export function adminPage() {
     const STATUS = ${JSON.stringify(STATUS_LABELS)};
     const TIERS = { plan: 'PLAN', produccion: 'PRODUCCIÓN', full: 'FULL' };
     const LEAD_EST = { recibida: 'RECIBIDA', atendida: 'ATENDIDA', call_venta: 'CALL DE VENTA', confirmado: 'CONFIRMADO', cliente: 'CLIENTE ✓' };
-    const FORMATOS = { reel: 'REEL', story: 'STORY', short: 'SHORT', tiktok: 'TIKTOK', linkedin: 'LINKEDIN', carrusel: 'CARRUSEL' };
+    const FORMATOS = { reel: 'REEL', story: 'STORY', short: 'SHORT', tiktok: 'TIKTOK', linkedin: 'LINKEDIN', carrusel: 'CARRUSEL', yt_long: 'YT LARGO' };
     // P2 pipeline de análisis: etiqueta legible por estado (máquina de estados en clients.pipeline_status)
-    const PIPELINE = { '': 'sin iniciar', recoleccion: 'recolectando material', informe: 'informando nicho', perfil: 'analizando perfil', playbook: 'playbook', estrategia: 'estrategia', redaccion: 'redactando', plan_propuesto: 'plan propuesto — revisar en Plan mensual' };
-    const PIPE_ACTIVO = ['recoleccion', 'informe', 'perfil', 'playbook', 'estrategia', 'redaccion'];
+    // Rama YouTube largo (F1/F2): yt_recoleccion → yt_redaccion → plan_propuesto (mismo runner).
+    const PIPELINE = { '': 'sin iniciar', recoleccion: 'recolectando material', informe: 'informando nicho', perfil: 'analizando perfil', playbook: 'playbook', estrategia: 'estrategia', redaccion: 'redactando', yt_recoleccion: 'investigando YouTube (playbook YT)', yt_redaccion: 'redactando YouTube largo', plan_propuesto: 'plan propuesto — revisar en Plan mensual' };
+    const PIPE_ACTIVO = ['recoleccion', 'informe', 'perfil', 'playbook', 'estrategia', 'redaccion', 'yt_recoleccion', 'yt_redaccion'];
     const MEDIOS_BASE = ['Instagram', 'TikTok', 'YouTube', 'LinkedIn'];
     const FICHA = ${JSON.stringify(FICHA)};
     // P2 Stripe: planes del catálogo (orden de presentación) y etiqueta legible
@@ -470,7 +471,33 @@ export function adminPage() {
         '<td class="c-fmt"><select data-id="' + id + '" data-f="format">' + Object.entries(FORMATOS).map(([k, v]) => '<option value="' + k + '"' + (p.format === k ? ' selected' : '') + '>' + v + '</option>').join('') + '</select></td>' +
         '<td><select class="mini" data-st="' + id + '">' + sel(STATUS, p.status) + '</select></td>' +
         '<td class="rend">' + (p.metrics ? fmtK(p.metrics.views) + ' vistas<br>' + fmtK(p.metrics.likes) + ' likes · ' + fmtK(p.metrics.reach) + ' alc.' : '—') +
-        (v ? '<br><span style="color:var(--gris-suave);">▲' + v.mas + ' ▼' + v.menos + '</span>' : '') + '</td></tr>';
+        (v ? '<br><span style="color:var(--gris-suave);">▲' + v.mas + ' ▼' + v.menos + '</span>' : '') + '</td></tr>' + filaYt(p);
+    }
+    // F2/F4 — sub-fila de la capa long de una pieza yt_long (o con datos YT ya puestos): título B
+    // (A/B — se publica el de la fila de arriba), tags, capítulos, brief de thumbnail + subida del
+    // DISEÑO de thumbnail (ytUpload lo fija con thumbnails.set al publicar) y el plan de recycling
+    // de shorts (lectura). Los inputs llevan data-id/data-f: entran en el guardado de la tabla.
+    function filaYt(p) {
+      const conDatos = p.format === 'yt_long' || p.titulo_b || p.capitulos || (Array.isArray(p.tags) && p.tags.length) || p.thumbnail || p.thumb_key;
+      if (!conDatos || String(p.id).startsWith('new-')) return '';
+      const id = esc(String(p.id));
+      let shorts = [];
+      try { shorts = JSON.parse(p.shorts || '[]'); } catch (_) {}
+      return '<tr data-row="' + id + '" class="ytsub"><td colspan="9" style="background:#FBF8F1;">' +
+        '<div class="fichagrid" style="grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;">' +
+        '<div><label>Título B · A/B (se publica el de arriba)</label><input data-id="' + id + '" data-f="titulo_b" value="' + esc(p.titulo_b || '') + '"></div>' +
+        '<div><label>Tags (una por línea · van al snippet)</label><textarea data-id="' + id + '" data-f="tags" rows="2">' + esc((p.tags || []).join('\\n')) + '</textarea></div>' +
+        '<div><label>Capítulos (MM:SS Título · van a la descripción)</label><textarea data-id="' + id + '" data-f="capitulos" rows="2">' + esc(p.capitulos || '') + '</textarea></div>' +
+        '<div><label>Brief de thumbnail (para diseño)</label><textarea data-id="' + id + '" data-f="thumbnail" rows="2">' + esc(p.thumbnail || '') + '</textarea>' +
+          '<div style="margin-top:6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">' +
+            '<input type="file" id="th_' + id + '" accept=".jpg,.jpeg,.png,.webp" style="font-size:12px;max-width:180px;">' +
+            '<button class="btn sec mini" data-thumb="' + id + '">Subir diseño</button>' +
+            '<span class="rend" id="thfb_' + id + '">' + (p.thumb_key ? '✓ diseño subido' : 'sin diseño — se sube sin thumbnail propia') + '</span>' +
+          '</div></div>' +
+        (shorts.length
+          ? '<div><label>Plan de recycling (shorts)</label><div class="rend">' + shorts.map((s) => esc('[' + ((s && s.n) || '?') + '] ' + ((s && s.rango) || '') + ' — ' + ((s && s.titulo) || ''))).join('<br>') + '</div></div>'
+          : '<div><label>Plan de recycling (shorts)</label><div class="rend">—</div></div>') +
+        '</div></td></tr>';
     }
     function siguienteDia() {
       let max = '';
@@ -615,6 +642,23 @@ export function adminPage() {
           await api('/api/admin/pieces/' + sel.dataset.st, {method:'PATCH', headers:{'content-type':'application/json'}, body: JSON.stringify({status: sel.value})});
           fb('#t_fb', 'Estado actualizado (' + STATUS[sel.value] + ')', true);
         } catch (e) { fb('#t_fb', e.message, false); }
+      });
+      // F4 — subida del DISEÑO de thumbnail de una pieza yt_long (va a R2; ytUpload lo fija con thumbnails.set)
+      document.querySelectorAll('[data-thumb]').forEach((b) => b.onclick = async () => {
+        const id = b.dataset.thumb;
+        const inp = document.getElementById('th_' + id);
+        if (!inp || !inp.files || !inp.files[0]) { fb('#t_fb', 'Elige antes la imagen del diseño (jpg/png/webp, ≤2 MB)', false); return; }
+        const fd = new FormData(); fd.append('file', inp.files[0]);
+        b.disabled = true; b.textContent = 'Subiendo…';
+        try {
+          const r = await fetch('/api/admin/pieces/' + id + '/thumb', { method: 'POST', body: fd });
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(d.error || 'Error');
+          const s = document.getElementById('thfb_' + id);
+          if (s) s.textContent = '✓ diseño subido (' + Math.round((d.size || 0) / 1024) + ' KB)';
+          fb('#t_fb', 'Diseño de thumbnail guardado — el upload lo fija al publicar', true);
+        } catch (e) { fb('#t_fb', e.message, false); }
+        b.disabled = false; b.textContent = 'Subir diseño';
       });
       document.querySelectorAll('[data-f]').forEach((el) => el.addEventListener('input', () => {
         const tr = el.closest('tr'); if (tr) tr.classList.add('dirty');
@@ -846,6 +890,7 @@ export function adminPage() {
           '<span class="tipochip" style="border-color:' + colChip + ';color:' + colChip + ';">' + esc(PIPELINE[estado] || 'sin iniciar') + '</span>' +
           (c.pipeline_note ? '<span class="rend">' + esc(c.pipeline_note) + '</span>' : '') +
           '<button class="btn mini" id="pipe_analizar"' + (puede ? '' : ' disabled') + '>⚡ Analizar</button>' +
+          '<button class="btn sec mini" id="pipe_analizar_yt"' + (puede ? '' : ' disabled') + '>⚡ Analizar (YouTube largo)</button>' +
           (!puede && motivo ? '<span class="hint" style="margin:0;">' + motivo + '</span>' : '') +
         '</div>' +
         (estado === 'recoleccion'
@@ -875,6 +920,15 @@ export function adminPage() {
           const r = await api('/api/admin/client/' + S.cid + '/analizar', { method: 'POST' });
           abrirFicha(S.cid, '⚡ Pipeline arrancado: ' + r.tareas + ' tarea(s) de recolección');
         } catch (e) { fb('#pipe_fb2', e.message, false); pa.disabled = false; pa.textContent = '⚡ Analizar'; }
+      };
+      // rama YouTube largo (F1): mismo gate y tareas; estado inicial yt_recoleccion → yt_redaccion
+      const pay = $('#pipe_analizar_yt');
+      if (pay) pay.onclick = async () => {
+        pay.disabled = true; pay.textContent = 'Arrancando…';
+        try {
+          const r = await api('/api/admin/client/' + S.cid + '/analizar', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rama: 'yt' }) });
+          abrirFicha(S.cid, '⚡ Rama YouTube arrancada: ' + r.tareas + ' tarea(s) de recolección (playbook YT)');
+        } catch (e) { fb('#pipe_fb2', e.message, false); pay.disabled = false; pay.textContent = '⚡ Analizar (YouTube largo)'; }
       };
       const pm = $('#pipe_matready');
       if (pm) pm.onclick = async () => {
@@ -1040,7 +1094,15 @@ export function adminPage() {
           day: val(id, 'day'), title: val(id, 'title'), stage: val(id, 'stage'),
           why: val(id, 'why'), format: val(id, 'format'), script: val(id, 'script'),
           bullets: val(id, 'bullets').split(/\\n+/).map((s) => s.trim()).filter(Boolean),
+          caption: val(id, 'caption'),
         };
+        // capa long (sub-fila YT): viaja si la pieza es yt_long o ya tiene datos YT
+        if (row.format === 'yt_long' || val(id, 'titulo_b') || val(id, 'capitulos') || val(id, 'thumbnail') || val(id, 'tags')) {
+          row.titulo_b = val(id, 'titulo_b');
+          row.capitulos = val(id, 'capitulos');
+          row.thumbnail = val(id, 'thumbnail');
+          row.tags = val(id, 'tags').split(/\\n+/).map((s) => s.trim()).filter(Boolean);
+        }
         if (!row.day || !row.title) { fallos++; continue; }
         try {
           if (String(id).startsWith('new-')) {

@@ -6,9 +6,11 @@
 //                    /api/admin/attribucion (links + winners con views, panel ATRIBUCIÓN)
 //                    Stripe (P1): /api/admin/stripe/setup (producto + 4 prices + 4 payment links,
 //                    idempotente) · /api/admin/stripe/links · PATCH /api/admin/{client,lead}/:id/pago
-//                    P1 pipeline: /api/admin/client/:id/analizar (arranca recolección)
+//                    P1 pipeline: /api/admin/client/:id/analizar (arranca recolección; {rama:"yt"}
+//                    arranca la rama YouTube largo: yt_recoleccion → yt_redaccion)
 //                    /api/admin/client/:id/estrategia (PATCH medios/funnel) · /api/admin/client/:id/material
 //                    /api/admin/pieces/:id/gestor-nota (nota del gestor para el redactor)
+//                    /api/admin/pieces/:id/thumb (POST sube el diseño de thumbnail a R2 · GET lo sirve)
 // Redirect público:  GET /l/{slug} → +1 click y 301 al final_url (sin auth, antes de rutas protegidas)
 // Hook n8n:          /api/hooks/pending-drops (header X-API-KEY = env.N8N_KEY; con brief T6.7)
 //                    /api/hooks/editing (fuerza «en edición» desde la cadena NAS/ClickUp, T6.8)
@@ -17,7 +19,8 @@
 //                    /api/hooks/approved (toma aprobada NAS → slot L-V + scheduled, T7.1-T7.3; auto-link kw_default)
 //                    /api/hooks/winners-sync (conversión/revenue por vídeo — totales, UPSERT winners)
 //                    P1 pipeline: /api/hooks/pipeline-queue (contexto completo del cliente en etapa activa)
-//                    /api/hooks/pipeline-result (router de etapas → columnas + siguiente estado)
+//                    /api/hooks/pipeline-result (router de etapas → columnas + siguiente estado;
+//                    incluye yt_recoleccion → yt_playbook → yt_redaccion)
 // YouTube (F4):      /api/myyt · /api/yt/connect · /api/yt/callback (OAuth client de GCAL, scopes
 //                    youtube.upload + youtube.force-ssl; tokens en social_accounts platform='youtube')
 //                    /api/yt/disconnect · /api/admin/yt/upload/:pieceId (trigger manual)
@@ -25,8 +28,9 @@
 // TikTok (TT):       /api/mytiktok · /api/tiktok/connect · /api/tiktok/callback · /api/tiktok/disconnect
 //                    (Login Kit v2; tokens en social_accounts platform='tiktok'; sin TT_CLIENT_KEY/SECRET
 //                    los endpoints devuelven 503 con instrucción). Borradores vía Content Posting API
-//                    inbox (scope video.upload) + /api/admin/tiktok/draft/:pieceId (trigger manual de
-//                    prueba; el post real se cablea a la cola tipo social-queue cuando pase el audit).
+//                    inbox (scope video.upload): POST /api/tiktok/post {piece_id} (cliente, sus piezas) +
+//                    /api/admin/tiktok/draft/:pieceId (trigger manual de prueba; el post real se cablea
+//                    a la cola tipo social-queue cuando pase el audit).
 
 import { head } from "./brand.js";
 import { loginPage, appPage, landingPage, privacyPage, termsPage } from "./pages-client.js";
@@ -90,6 +94,8 @@ const pieceShape = (p) => p && ({
   bullets: JSON.parse(p.bullets || "[]"), script: p.script, format: p.format, status: p.status,
   caption: p.caption || "", video_ref: p.video_ref || "", staging: p.staging || "",
 });
+// array JSON de una columna TEXT (tags/shorts de la capa long): nunca lanza; [] si está corrupto
+const jsonArr = (s) => { try { const a = JSON.parse(s || "[]"); return Array.isArray(a) ? a : []; } catch (_) { return []; } };
 
 // asigna el siguiente CF_NNNN del contador del cliente (T6.1, fase F: underscores; antes CF-XXXX)
 async function nextVideoRef(db, clientId) {
@@ -159,22 +165,35 @@ async function aviso(db, clientId, pieceId, texto) {
 // /api/hooks/pipeline-result (stage='pieces'): pieza nueva → INSERT con video_ref nuevo
 // (status inicial 'planned' por el DEFAULT de la tabla); pieza del día existente → UPDATE.
 // Devuelve {ok, inserted} o {error}.
+// F2/F4 — capa long del redactor-YT: las 5 claves extra del contrato yt_long (titulo_b,
+// capitulos, tags, thumbnail, shorts) se persisten aquí en columnas propias para que el
+// uploader (ytUpload) las use al publicar (antes se descartaban). tags/shorts llegan como
+// arrays y se guardan JSON (igual que bullets).
+const longFields = (p) => ({
+  titulo_b: String(p.titulo_b ?? "").slice(0, 300),
+  capitulos: String(p.capitulos ?? "").slice(0, 4000),
+  tags: JSON.stringify(Array.isArray(p.tags) ? p.tags.slice(0, 20).map((t) => String(t).slice(0, 100)) : []),
+  thumbnail: String(p.thumbnail ?? "").slice(0, 2000),
+  shorts: JSON.stringify(Array.isArray(p.shorts) ? p.shorts.slice(0, 8) : []),
+  caption: String(p.caption ?? "").slice(0, 5000), // el redactor la manda en el contrato; sin persistir, ytUpload publicaría sin descripción
+});
 async function upsertPieces(db, env, ctx, clientId, list) {
   if (!Array.isArray(list) || !list.length) return { error: "pieces[] obligatorio" };
   let n = 0;
   for (const p of list) {
     if (!p || !p.day || !p.title) return { error: "Pieza sin day/title: " + JSON.stringify(p) };
     const existe = await db.prepare("SELECT id FROM pieces WHERE client_id = ? AND day = ?").bind(clientId, p.day).first();
+    const L = longFields(p);
     if (!existe) {
       const vref = await nextVideoRef(db, clientId);
       await db.prepare(
-        `INSERT INTO pieces (client_id, day, title, stage, why, bullets, script, format, staging, video_ref)
-         VALUES (?,?,?,?,?,?,?,?,?,?)`
-      ).bind(clientId, p.day, p.title, p.stage || "educar", p.why || "", JSON.stringify(p.bullets || []), p.script || "", p.format || "reel", p.staging || "", vref).run();
+        `INSERT INTO pieces (client_id, day, title, stage, why, bullets, script, format, staging, video_ref, caption, titulo_b, capitulos, tags, thumbnail, shorts)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+      ).bind(clientId, p.day, p.title, p.stage || "educar", p.why || "", JSON.stringify(p.bullets || []), p.script || "", p.format || "reel", p.staging || "", vref, L.caption, L.titulo_b, L.capitulos, L.tags, L.thumbnail, L.shorts).run();
     } else {
       await db.prepare(
-        `UPDATE pieces SET title=?, stage=?, why=?, bullets=?, script=?, format=?, staging=?, updated_at=datetime('now') WHERE id=?`
-      ).bind(p.title, p.stage || "educar", p.why || "", JSON.stringify(p.bullets || []), p.script || "", p.format || "reel", p.staging || "", existe.id).run();
+        `UPDATE pieces SET title=?, stage=?, why=?, bullets=?, script=?, format=?, staging=?, caption=?, titulo_b=?, capitulos=?, tags=?, thumbnail=?, shorts=?, updated_at=datetime('now') WHERE id=?`
+      ).bind(p.title, p.stage || "educar", p.why || "", JSON.stringify(p.bullets || []), p.script || "", p.format || "reel", p.staging || "", L.caption, L.titulo_b, L.capitulos, L.tags, L.thumbnail, L.shorts, existe.id).run();
     }
     n++;
   }
@@ -270,8 +289,11 @@ function sfFetch(url, init) {
 // Mismo OAuth client que GCAL (secrets GCAL_CLIENT_ID/SECRET). Tokens del cliente en la
 // mini-tabla social_accounts (platform='youtube', cifrado AES-GCM/SOCIAL_KEY, igual que IG):
 // token_enc = JSON {refresh_token, access_token, exp}. El upload usa resumable (init POST a
-// /upload/... + PUT del body leído de R2 al Location, que vive en upload.googleapis.com) y
-// tras publicar deja el comentario fijado con el link UTM (youtube.force-ssl → commentThreads).
+// /upload/... + PUT del body leído de R2 al Location, que vive en upload.googleapis.com), manda
+// la capa long del redactor-YT (tags al snippet, capítulos a la descripción, thumbnails.set con
+// el diseño subido a la pieza) y tras publicar deja el comentario con el link UTM
+// (youtube.force-ssl → commentThreads; el «fijado»/pin no existe en la API, es manual).
+const LINK_ATRIBUCION = "[LINK-ATRIBUCION]"; // placeholder del redactor-YT: ytUpload lo sustituye por el link real
 async function ytAccessToken(db, env, clientId) {
   if (!env.GCAL_CLIENT_ID || !env.GCAL_CLIENT_SECRET) return null;
   const row = await db.prepare("SELECT id, token_enc FROM social_accounts WHERE client_id = ? AND platform = 'youtube' AND status = 'activa'").bind(clientId).first();
@@ -296,11 +318,11 @@ async function ytAccessToken(db, env, clientId) {
 }
 
 // ytUpload: sube la toma de la pieza a YouTube (resumable), guarda videoId en pieces.yt_video_id
-// y deja el comentario fijado con el link UTM. Idempotente (si ya tiene yt_video_id, no repite).
+// y deja el comentario con el link UTM. Idempotente (si ya tiene yt_video_id, no repite).
 // Vídeos con day futuro: se suben como private con publishAt = día de la pieza a las 08:00 UTC
 // (YouTube los hace públicos solos a esa hora). Devuelve {ok,...} o {error, status}.
 async function ytUpload(db, env, clientId, pieceId) {
-  const p = await db.prepare("SELECT id, title, caption, day, status, format, video_ref, yt_video_id FROM pieces WHERE id = ? AND client_id = ?").bind(pieceId, clientId).first();
+  const p = await db.prepare("SELECT id, title, titulo_b, caption, capitulos, tags, thumb_key, day, status, format, video_ref, yt_video_id FROM pieces WHERE id = ? AND client_id = ?").bind(pieceId, clientId).first();
   if (!p) return { error: "Pieza no encontrada", status: 404 };
   if (p.format !== "yt_long") return { error: "La pieza no es yt_long (format: " + p.format + ")", status: 400 };
   if (!["scheduled", "published"].includes(p.status)) return { error: "La pieza no está scheduled/published (status: " + p.status + ")", status: 400 };
@@ -311,23 +333,49 @@ async function ytUpload(db, env, clientId, pieceId) {
   if (!obj) return { error: "Objeto R2 no encontrado: " + toma.r2_key, status: 404 };
   const token = await ytAccessToken(db, env, clientId);
   if (!token) return { error: "El cliente no tiene YouTube conectado (o su token está caducado — reconectar en Conexiones)", status: 400 };
-  // link UTM de atribución: el mismo que crea el auto-link del hook approved (client_id + video_ref)
+  // F5 — link UTM de atribución: se reutiliza el de la pieza (lo crea el auto-link del hook
+  // approved) y, si no existe, se crea AQUÍ con el kw_default del cliente (misma lógica): antes
+  // solo se buscaba, y una pieza que no pasó por approved publicaba sin link y sin avisar.
   let linkUrl = null;
+  const cli = await db.prepare("SELECT kw_default FROM clients WHERE id = ?").bind(clientId).first();
+  const kw = String((cli && cli.kw_default) || "").trim();
   if (p.video_ref) {
     const l = await db.prepare("SELECT slug FROM links WHERE client_id = ? AND video_ref = ? LIMIT 1").bind(clientId, p.video_ref).first();
-    if (l) linkUrl = env.PUBLIC_BASE + "/l/" + l.slug;
+    if (l) {
+      linkUrl = env.PUBLIC_BASE + "/l/" + l.slug;
+    } else if (kw) {
+      const nl = await crearLink(db, env, { clientId, videoRef: p.video_ref, kw: kw.slice(0, 120), destino: env.PUBLIC_BASE, fuente: "youtube" });
+      if (!nl.error) linkUrl = nl.url;
+    }
   }
   const publicarYa = !p.day || p.day <= madridToday();
   const status = { privacyStatus: publicarYa ? "public" : "private", selfDeclaredMadeForKids: false };
   if (!publicarYa) status.publishAt = p.day + "T08:00:00Z"; // ~09:00-10:00 Madrid según horario
+  // Descripción: caption del redactor-YT con el placeholder [LINK-ATRIBUCION] SUSTITUIDO por el
+  // link real (el prompt lo deja como placeholder — si no se sustituye, viaja literal a YouTube)
+  // + capítulos (líneas «MM:SS Título»; YouTube los detecta en la descripción, el 1º debe ser 00:00).
+  let desc = String(p.caption || p.title || "");
+  if (linkUrl) {
+    desc = desc.includes(LINK_ATRIBUCION) ? desc.split(LINK_ATRIBUCION).join(linkUrl) : desc + "\n\n" + linkUrl;
+  } else {
+    // sin link (sin kw_default o sin video_ref): se quita el placeholder para no publicarlo literal
+    desc = desc.split(LINK_ATRIBUCION).join("").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  }
+  const caps = String(p.capitulos || "").trim();
+  if (caps) desc += (desc ? "\n\n" : "") + caps;
   const snippet = {
     title: String(p.title || "Vídeo").slice(0, 100),
-    description: (String(p.caption || p.title || "") + (linkUrl ? "\n\n" + linkUrl : "")).slice(0, 5000),
+    description: desc.slice(0, 5000),
     categoryId: "17", // Sports
   };
-  const cli = await db.prepare("SELECT kw_default FROM clients WHERE id = ?").bind(clientId).first();
-  const kw = String((cli && cli.kw_default) || "").trim();
-  if (kw) snippet.tags = [kw.slice(0, 100)]; // tags completas: pendiente persistir las del redactor-YT (hueco conocido F2)
+  // Tags: las del redactor-YT persistidas (columna tags) + kw_default; YouTube limita el total a
+  // 500 caracteres (~15 visibles) — se recorta con margen.
+  const tags = [];
+  try { for (const t of JSON.parse(p.tags || "[]")) { const s = String(t).trim().slice(0, 100); if (s && !tags.includes(s)) tags.push(s); } } catch (_) {}
+  if (kw && !tags.includes(kw)) tags.unshift(kw.slice(0, 100));
+  const tagsFinal = []; let tagsLen = 0;
+  for (const t of tags) { if (tagsLen + t.length + 1 > 450) break; tagsFinal.push(t); tagsLen += t.length + 1; }
+  if (tagsFinal.length) snippet.tags = tagsFinal;
   const contentType = /\.webm$/i.test(toma.filename) ? "video/webm" : "video/mp4";
   const init = await sfFetch("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status", {
     method: "POST",
@@ -346,6 +394,23 @@ async function ytUpload(db, env, clientId, pieceId) {
   const vid = await put.json().catch(() => ({}));
   if (!vid || !vid.id) return { error: "El upload terminó sin video id", status: 502 };
   await db.prepare("UPDATE pieces SET yt_video_id = ?, updated_at = datetime('now') WHERE id = ?").bind(vid.id, pieceId).run();
+  // Thumbnail por API (F4): si el diseño está subido a la pieza (thumb_key en R2, ≤2 MB — límite
+  // de YouTube) se fija con thumbnails.set. Sin diseño, se omite (el brief de la pieza es la entrada).
+  let thumb = null;
+  if (p.thumb_key) {
+    const img = await env.DROPS.get(p.thumb_key);
+    if (!img) {
+      thumb = "omitida (objeto R2 no encontrado: " + p.thumb_key + ")";
+    } else if (img.size > 2 * 1024 * 1024) {
+      thumb = "omitida (la imagen supera los 2 MB que acepta YouTube)";
+    } else {
+      const ct = /\.png$/i.test(p.thumb_key) ? "image/png" : /\.webp$/i.test(p.thumb_key) ? "image/webp" : "image/jpeg";
+      const tr = await sfFetch("https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=" + encodeURIComponent(vid.id) + "&uploadType=media", {
+        method: "POST", headers: { authorization: "Bearer " + token, "content-type": ct }, body: img.body,
+      }).catch((e) => ({ ok: false, _err: e }));
+      thumb = tr.ok ? "puesta" : "error (HTTP " + (tr.status || "?") + (typeof tr.text === "function" ? " — " + (await tr.text().catch(() => "")).slice(0, 200) : tr._err ? " " + tr._err.message : "") + ")";
+    }
+  }
   let comentario = null;
   if (linkUrl) {
     const cm = await sfFetch("https://www.googleapis.com/youtube/v3/commentThreads?part=snippet", {
@@ -353,8 +418,10 @@ async function ytUpload(db, env, clientId, pieceId) {
       body: JSON.stringify({ snippet: { videoId: vid.id, topLevelComment: { snippet: { textOriginal: "El link que menciono en el vídeo: " + linkUrl } } } }),
     }).then((r) => r.ok).catch(() => false);
     comentario = cm ? "creado" : "error (se puede repetir el comentario desde un reintento de ytUpload, el videoId ya está guardado)";
+  } else {
+    comentario = "sin link de atribución (la pieza no tiene video_ref o el cliente no tiene kw_default): descripción y comentario publicados sin UTM";
   }
-  return { ok: true, video_id: vid.id, privacy: status.privacyStatus, publish_at: status.publishAt || null, comentario };
+  return { ok: true, video_id: vid.id, privacy: status.privacyStatus, publish_at: status.publishAt || null, comentario, link: linkUrl, thumbnail: thumb, tags: tagsFinal.length };
 }
 
 // ---------- TikTok Content Posting API (TT-BUILD) ----------
@@ -1341,6 +1408,8 @@ async function handle(req, env, ctx) {
 
   // ---------- P1: pipeline de análisis (máquina de estados en clients.pipeline_status) ----------
   // '' → 'recoleccion' → 'informe' → 'perfil' → 'playbook' → 'estrategia' → 'redaccion' → 'plan_propuesto'.
+  // Rama YouTube largo (F1/F2): 'yt_recoleccion' → 'yt_redaccion' → 'plan_propuesto' (mismo runner,
+  // arrancada desde /api/admin/client/:id/analizar {rama:"yt"}).
   // El runner (n8n) ejecuta UNA etapa por ciclo: lee /api/hooks/pipeline-queue y postea el resultado
   // por /api/hooks/pipeline-result. El worker solo guarda estados y sirve material.
   // GET /api/hooks/pipeline-queue — clientes con etapa activa, con TODO el contexto que cualquier
@@ -1351,12 +1420,12 @@ async function handle(req, env, ctx) {
       `SELECT c.id, c.name, c.slug, c.pipeline_status, c.pipeline_note,
               c.nicho, c.strategy, c.voz, c.diferenciador, c.historia, c.preferencias, c.experiencia,
               c.referentes_propuestos, c.material_bruto, c.material_ready, c.style_proposal,
-              c.nicho_informe, c.perfil_cliente, c.playbook,
+              c.nicho_informe, c.perfil_cliente, c.playbook, c.yt_playbook,
               c.estrategia_medios, c.estrategia_funnel, c.estrategia_estado, c.kw_default,
               o.call_transcript, o.ana_form
        FROM clients c LEFT JOIN onboarding o ON o.client_id = c.id
        WHERE c.status = 'active' AND c.pipeline_status IN
-             ('recoleccion','informe','perfil','playbook','estrategia','redaccion')
+             ('recoleccion','informe','perfil','playbook','estrategia','redaccion','yt_recoleccion','yt_redaccion')
        ORDER BY c.id`
     ).all();
     const jobs = [];
@@ -1378,6 +1447,7 @@ async function handle(req, env, ctx) {
         recoleccion: (rec.results || []).map((r) => ({ id: r.id, handle: r.handle, estado: r.estado, material: r.material || "", created_at: r.created_at })),
         call_transcript: c.call_transcript || "", ana_form: c.ana_form || "",
         nicho_informe: c.nicho_informe || "", perfil_cliente: c.perfil_cliente || "", playbook: c.playbook || "",
+        yt_playbook: c.yt_playbook || "", // F1/F2: playbook YT (entrada de la etapa yt_redaccion)
         estrategia_medios: c.estrategia_medios || "", estrategia_funnel: c.estrategia_funnel || "",
         estrategia_estado: c.estrategia_estado || "", kw_default: c.kw_default || "",
       });
@@ -1387,17 +1457,19 @@ async function handle(req, env, ctx) {
 
   // POST /api/hooks/pipeline-result {client_id, stage, data} — router de resultados del runner:
   //   informe|perfil|playbook → JSON a su columna + siguiente estado;
+  //   yt_recoleccion → yt_playbook (rama YT F1) + 'yt_redaccion';
   //   estrategia → estrategia_medios/funnel + estado='propuesta' + 'redaccion';
-  //   pieces → mismas piezas que POST /api/admin/pieces (upsertPieces, status inicial planned) + 'plan_propuesto';
+  //   pieces → mismas piezas que POST /api/admin/pieces (upsertPieces, status inicial planned) + 'plan_propuesto'
+  //            (también las yt_long de yt_redaccion: el runner postea stage='pieces');
   //   error {message} → pipeline_note='ERROR: …' sin cambiar el estado (para reintento).
   if (method === "POST" && pathname === "/api/hooks/pipeline-result") {
     if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
     const b = await req.json().catch(() => ({}));
     const clientId = Number(b.client_id);
     const stage = String(b.stage || "").trim();
-    const VALID = ["informe", "perfil", "playbook", "estrategia", "pieces", "error"];
+    const VALID = ["informe", "perfil", "playbook", "estrategia", "pieces", "yt_recoleccion", "error"];
     if (!clientId || !VALID.includes(stage)) {
-      return err("client_id y stage (informe|perfil|playbook|estrategia|pieces|error) obligatorios");
+      return err("client_id y stage (informe|perfil|playbook|estrategia|pieces|yt_recoleccion|error) obligatorios");
     }
     const c = await db.prepare("SELECT id, status, pipeline_status FROM clients WHERE id = ?").bind(clientId).first();
     if (!c) return err("Cliente no encontrado", 404);
@@ -1431,9 +1503,9 @@ async function handle(req, env, ctx) {
         .bind("pieces OK " + ts, clientId).run();
       return j({ ok: true, stage, pipeline_status: "plan_propuesto", inserted: r.inserted });
     }
-    // informe | perfil | playbook → JSON a su columna + etapa siguiente
-    const COL = { informe: "nicho_informe", perfil: "perfil_cliente", playbook: "playbook" };
-    const NEXT = { informe: "perfil", perfil: "playbook", playbook: "estrategia" };
+    // informe | perfil | playbook | yt_recoleccion → JSON a su columna + etapa siguiente
+    const COL = { informe: "nicho_informe", perfil: "perfil_cliente", playbook: "playbook", yt_recoleccion: "yt_playbook" };
+    const NEXT = { informe: "perfil", perfil: "playbook", playbook: "estrategia", yt_recoleccion: "yt_redaccion" };
     await db.prepare(`UPDATE clients SET ${COL[stage]} = ?, pipeline_status = ?, pipeline_note = ? WHERE id = ?`)
       .bind(JSON.stringify(data).slice(0, 500000), NEXT[stage], stage + " OK " + ts, clientId).run();
     return j({ ok: true, stage, pipeline_status: NEXT[stage] });
@@ -1782,6 +1854,23 @@ async function handle(req, env, ctx) {
       await db.prepare("DELETE FROM social_accounts WHERE client_id = ? AND platform = 'tiktok'").bind(me.id).run();
       return j({ ok: true });
     }
+    // POST /api/tiktok/post {piece_id}: manda una pieza PROPIA a la bandeja de TikTok como borrador
+    // (ttPostDraft). Es el endpoint de publicación al que apunta la comprobación del smoke: sin
+    // secrets responde 503 con la instrucción (TT_FALTA) ANTES de validar la pieza; con sesión de un
+    // cliente solo puede tocar sus piezas. El trigger admin (/api/admin/tiktok/draft/:pieceId) sigue
+    // para pruebas con cualquier pieza; el post real (Direct Post audited) se cablea a la cola
+    // social-queue cuando la app pase el audit.
+    if (method === "POST" && pathname === "/api/tiktok/post") {
+      if (!ttConfigurado(env)) return err(TT_FALTA, 503);
+      const b = await req.json().catch(() => ({}));
+      const pieceId = Number(b.piece_id);
+      if (!pieceId) return err("piece_id obligatorio");
+      const p = await db.prepare("SELECT id FROM pieces WHERE id = ? AND client_id = ?").bind(pieceId, me.id).first();
+      if (!p) return err("Pieza no encontrada", 404);
+      const r = await ttPostDraft(db, env, me.id, pieceId);
+      if (r.error) return err(r.error, r.status || 502);
+      return j(r);
+    }
 
     // ---------- notas de estudio del cliente ----------
     const mNote = pathname.match(/^\/api\/mynote\/(\d+)$/);
@@ -2053,7 +2142,12 @@ async function handle(req, env, ctx) {
       ).bind(c.id).all();
       return j({
         client: c,
-        pieces: pieces.map((p) => ({ ...pieceShape(p), metrics: metrics[p.id] || null })),
+        pieces: pieces.map((p) => ({
+          ...pieceShape(p), metrics: metrics[p.id] || null,
+          // capa long del redactor-YT (F2/F4) para la sub-fila YT del editor de /admin
+          titulo_b: p.titulo_b || "", capitulos: p.capitulos || "", tags: jsonArr(p.tags),
+          thumbnail: p.thumbnail || "", shorts: jsonArr(p.shorts), thumb_key: p.thumb_key || "",
+        })),
         totales, top,
         requests: reqs.results || reqs,
         avisos: avPend.results || avPend,
@@ -2188,12 +2282,16 @@ async function handle(req, env, ctx) {
       return j({ ok: true, estado: "confirmada", aplicadas, conservadas });
     }
 
-    // P1 — POST /api/admin/client/:id/analizar: arranca el pipeline de análisis. Exige referentes
-    // aprobados (el agente recolecta los @handles fiables) y sin pipeline en marcha; crea una tarea
-    // pipeline_recoleccion por handle (sin duplicar las no hechas) y pasa a 'recoleccion'.
+    // P1 — POST /api/admin/client/:id/analizar {rama?:"yt"}: arranca el pipeline de análisis. Exige
+    // referentes aprobados (el agente recolecta los @handles fiables) y sin pipeline en marcha; crea
+    // una tarea pipeline_recoleccion por handle (sin duplicar las no hechas) y pasa a 'recoleccion'.
+    // rama="yt" arranca la rama YouTube largo (F1): mismo gate y mismas tareas de recolección, estado
+    // inicial 'yt_recoleccion' (el runner la sirve por pipeline-queue y avanza a yt_redaccion).
     const mAn = pathname.match(/^\/api\/admin\/client\/(\d+)\/analizar$/);
     if (mAn && method === "POST") {
       const id = Number(mAn[1]);
+      const bAn = await req.json().catch(() => ({}));
+      const ramaYt = bAn && bAn.rama === "yt";
       const c = await db.prepare(
         "SELECT id, pipeline_status, referentes_propuestos, referentes_estado FROM clients WHERE id = ?"
       ).bind(id).first();
@@ -2217,8 +2315,8 @@ async function handle(req, env, ctx) {
       const pendientes = await db.prepare(
         "SELECT COUNT(*) AS n FROM pipeline_recoleccion WHERE client_id = ? AND estado != 'hecha'"
       ).bind(id).first();
-      await db.prepare("UPDATE clients SET pipeline_status = 'recoleccion', pipeline_note = '' WHERE id = ?").bind(id).run();
-      return j({ ok: true, status: "recoleccion", tareas: pendientes?.n || 0 });
+      await db.prepare("UPDATE clients SET pipeline_status = ?, pipeline_note = '' WHERE id = ?").bind(ramaYt ? "yt_recoleccion" : "recoleccion", id).run();
+      return j({ ok: true, status: ramaYt ? "yt_recoleccion" : "recoleccion", tareas: pendientes?.n || 0 });
     }
 
     // P1 — PATCH /api/admin/client/:id/estrategia {medios, funnel, confirmar?}: guarda la propuesta
@@ -2293,10 +2391,13 @@ async function handle(req, env, ctx) {
         if (!valid.includes(b.status)) return err("Estado no válido");
         sets.push("status = ?"); vals.push(b.status);
       }
-      for (const f of ["day", "title", "stage", "why", "script", "format", "caption", "staging"]) {
+      // titulo_b/capitulos/thumbnail: capa long del redactor-YT (editables desde /admin antes de subir)
+      for (const f of ["day", "title", "stage", "why", "script", "format", "caption", "staging", "titulo_b", "capitulos", "thumbnail"]) {
         if (f in b) { sets.push(`${f} = ?`); vals.push(String(b[f] ?? "")); }
       }
       if (Array.isArray(b.bullets)) { sets.push("bullets = ?"); vals.push(JSON.stringify(b.bullets)); }
+      if (Array.isArray(b.tags)) { sets.push("tags = ?"); vals.push(JSON.stringify(b.tags.map((t) => String(t)).slice(0, 20))); }
+      if (Array.isArray(b.shorts)) { sets.push("shorts = ?"); vals.push(JSON.stringify(b.shorts.slice(0, 8))); }
       if (sets.length) {
         sets.push("updated_at = datetime('now')");
         try {
@@ -2328,6 +2429,38 @@ async function handle(req, env, ctx) {
       const nota = String(b?.nota ?? "").slice(0, 4000);
       await db.prepare("UPDATE pieces SET gestor_nota = ?, updated_at = datetime('now') WHERE id = ?").bind(nota, id).run();
       return j({ ok: true, piece_id: id, client_id: p.client_id });
+    }
+
+    // F4 — POST /api/admin/pieces/:id/thumb: sube el DISEÑO de thumbnail de una pieza yt_long a R2
+    // (pieces.thumb_key). ytUpload lo fija en YouTube con thumbnails.set al publicar. Límites de
+    // YouTube: jpg/png/webp, ≤2 MB. GET sirve la imagen para revisarla en /admin.
+    const mThumb = pathname.match(/^\/api\/admin\/pieces\/(\d+)\/thumb$/);
+    if (mThumb) {
+      const id = Number(mThumb[1]);
+      const p = await db.prepare("SELECT id, client_id, thumb_key FROM pieces WHERE id = ?").bind(id).first();
+      if (!p) return err("Pieza no encontrada", 404);
+      if (method === "GET") {
+        if (!p.thumb_key || !env.DROPS) return err("Sin thumbnail subido", 404);
+        const o = await env.DROPS.get(p.thumb_key);
+        if (!o) return err("No encontrado", 404);
+        return new Response(o.body, { headers: { "content-type": (o.httpMetadata && o.httpMetadata.contentType) || "image/jpeg", "cache-control": "no-store" } });
+      }
+      if (method === "POST") {
+        if (!env.DROPS) return err("R2 no disponible", 503);
+        const form = await req.formData();
+        const file = form.get("file");
+        if (!file || typeof file === "string") return err("Archivo obligatorio");
+        if (file.size > 2 * 1024 * 1024) return err("La imagen supera los 2 MB que acepta YouTube (thumbnails.set)");
+        const ext = (file.name.match(/\.(jpe?g|png|webp)$/i) || [])[1];
+        if (!ext) return err("Formato no soportado: jpg, png o webp");
+        const extL = ext.toLowerCase() === "jpeg" ? "jpg" : ext.toLowerCase();
+        const slug = (await db.prepare("SELECT slug FROM clients WHERE id = ?").bind(p.client_id).first()).slug;
+        const key = `${slug}/thumb/CF_${id}.${extL}`;
+        const ct = { jpg: "image/jpeg", png: "image/png", webp: "image/webp" }[extL];
+        await env.DROPS.put(key, file.stream(), { httpMetadata: { contentType: ct } });
+        await db.prepare("UPDATE pieces SET thumb_key = ?, updated_at = datetime('now') WHERE id = ?").bind(key, id).run();
+        return j({ ok: true, thumb_key: key, size: file.size });
+      }
     }
 
     // F4 — POST /api/admin/yt/upload/:pieceId: trigger manual del upload YouTube (prueba con

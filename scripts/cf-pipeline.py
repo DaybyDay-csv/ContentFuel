@@ -28,6 +28,24 @@ Ciclo por estado:
                  estrategia (+ skill-copy-<slug>.md si existe en PROMPT_DIR) →
                  valida {client_id, pieces[]} (8 campos por pieza) → POST
                  stage='pieces' (el worker hace el mismo upsert que /admin).
+· yt_recoleccion → PROMPT-AGENTE-INVESTIGADOR-YT.md (PLAN-YOUTUBE-LARGO F1/F2) con
+                 ficha + referentes + material (filas [Y*] de YouTube por la
+                 recolección F1 o captura manual) → valida el playbook YT
+                 {metricas, temas, titulos, duraciones, retencion, cta_midroll,
+                 huecos} → POST stage='yt_recoleccion'.
+· yt_redaccion  → PROMPT-AGENTE-REDACCION-YT.md con ficha + playbook-yt + informe +
+                 skill-copy → valida pieces yt_long (8 claves base + titulo_b,
+                 capitulos, tags, thumbnail, shorts[]) → POST stage='pieces' (ruta
+                 existente del worker: upsertPieces con format='yt_long').
+
+DEPENDENCIA de la rama YT (documentada, no simulada): hoy el worker NO sirve los
+estados 'yt_recoleccion'/'yt_redaccion' en pipeline-queue (WHERE limitado a los 6
+estados reels) ni acepta stage='yt_recoleccion' en pipeline-result (VALID). La rama
+queda lista en el runner; se activa cuando el worker añada: los 2 estados al WHERE de
+pipeline-queue, la columna yt_playbook al SELECT del job y la ruta
+yt_recoleccion→(columna yt_playbook, siguiente estado 'yt_redaccion') en
+pipeline-result. Hasta entonces en --apply esta rama simplemente no dispara (la cola
+nunca trae esos estados) y en --dry-run recorre el ciclo completo con fixture.
 
 LLM: 1 llamada por etapa contra AGENT_API_BASE (OpenAI-compatible
 /chat/completions), temperatura moderada, parseo JSON tolerante (extrae el primer
@@ -39,8 +57,9 @@ estado ya avanzó respecto a la lectura inicial, NO postea — otra pasada o ins
 ya lo hizo). Cero secretos hardcodeados: todo por env.
 
 Modo --dry-run POR DEFECTO: fixture demo integrado (job completo + respuestas LLM
-simuladas) que recorre las 5 etapas encadenadas y muestra qué haría SIN llamar a
-nada (ni portal ni LLM). --apply es el modo real.
+simuladas) que recorre las 5 etapas reels encadenadas + el ciclo YT (yt_recoleccion,
+yt_redaccion) y muestra qué haría SIN llamar a nada (ni portal ni LLM). --apply es el
+modo real.
 
 Env: CF_BASE_URL (defecto https://contentflow.daybydayconsulting.com), CF_API_KEY,
 AGENT_API_BASE (URL base OpenAI-compatible del agent-api, p. ej.
@@ -70,6 +89,8 @@ HTTP_TIMEOUT = 30
 LLM_REINTENTOS = 2  # 1 intento + 1 reintento
 
 ETAPAS_LLM = ["informe", "perfil", "playbook", "estrategia", "redaccion"]
+# PLAN-YOUTUBE-LARGO F2: etapas long — requieren estados yt_* en el worker (ver docstring)
+ETAPAS_YT = ["yt_recoleccion", "yt_redaccion"]
 
 
 def log(msg: str) -> None:
@@ -201,11 +222,60 @@ def valida_redaccion(d: dict, client_id: int) -> str | None:
     return None
 
 
+def valida_yt_recoleccion(d: dict) -> str | None:
+    """Contrato del playbook YT (PROMPT-AGENTE-INVESTIGADOR-YT.md): 7 claves exactas."""
+    claves = ["metricas", "temas", "titulos", "duraciones", "retencion", "cta_midroll", "huecos"]
+    faltan = [k for k in claves if k not in d]
+    if faltan:
+        return f"yt_recoleccion sin las 7 claves del playbook YT — faltan: {', '.join(faltan)}"
+    if not isinstance(d.get("metricas"), dict):
+        return "yt_recoleccion: metricas debe ser un objeto"
+    malos = [k for k in claves[1:] if not isinstance(d.get(k), list)]
+    if malos:
+        return f"yt_recoleccion: {', '.join(malos)} deben ser arrays"
+    return None
+
+
+def valida_yt_redaccion(d: dict, client_id: int) -> str | None:
+    """Contrato del redactor long (PROMPT-AGENTE-REDACCION-YT.md): 8 claves base + 5 de long."""
+    piezas = d.get("pieces")
+    if not isinstance(piezas, list) or not piezas:
+        return "yt_redaccion: falta pieces[] (array no vacío)"
+    if not isinstance(d.get("client_id"), int):
+        return "yt_redaccion: falta client_id (int)"
+    for i, p in enumerate(piezas):
+        if not isinstance(p, dict):
+            return f"pieces[{i}] no es un objeto"
+        if not p.get("day") or not p.get("title"):
+            return f"pieces[{i}] sin day/title"
+        if not re.match(r"^\d{4}-\d{2}-\d{2}$", str(p["day"])):
+            return f"pieces[{i}] day no es YYYY-MM-DD: {p['day']!r}"
+        if p.get("format") != "yt_long":
+            return f"pieces[{i}] format debe ser 'yt_long'"
+        if not isinstance(p.get("bullets", []), list):
+            return f"pieces[{i}] bullets debe ser un array"
+        for k in ("titulo_b", "capitulos", "thumbnail"):
+            if not str(p.get(k) or "").strip():
+                return f"pieces[{i}] sin {k} (contrato long)"
+        if not isinstance(p.get("tags"), list) or not p.get("tags"):
+            return f"pieces[{i}] tags debe ser un array no vacío"
+        shorts = p.get("shorts")
+        if not isinstance(shorts, list) or not (1 <= len(shorts) <= 5):
+            return f"pieces[{i}] shorts debe ser un array de 1-5 momentos (contrato: 3-5)"
+        for s in shorts:
+            if not isinstance(s, dict) or not all(str(s.get(k) or "").strip() for k in ("titulo", "hook", "rango", "cta")):
+                return f"pieces[{i}] short sin titulo/hook/rango/cta"
+    if d["client_id"] != client_id:
+        log(f"[WARN] el LLM devolvió client_id={d['client_id']} ≠ job {client_id} — el worker manda: se postea el del job")
+    return None
+
+
 VALIDADORES = {
     "informe": valida_informe,
     "perfil": valida_perfil,
     "playbook": valida_playbook,
     "estrategia": valida_estrategia,
+    "yt_recoleccion": valida_yt_recoleccion,
 }
 
 
@@ -275,6 +345,28 @@ def compone_usuario(stage: str, job: dict) -> str:
         if skill:
             partes.insert(2, f'<INPUT tipo="skill-copy">{skill}</INPUT>')
         return "\n\n".join(partes)
+    if stage == "yt_recoleccion":
+        # misma materia prima que el informe reels: filas de recolección + material bruto;
+        # el material de YouTube viaja como filas [Y*] (recolección F1 / captura manual / JEV)
+        return "\n\n".join([
+            bloque_ficha(job),
+            bloque_material(job),
+            "[CONTEXTO] Etapa YouTube long (PLAN-YOUTUBE-LARGO F1/F2): el material de YouTube viaja como "
+            "filas [Y*] — fecha, duracion, vistas, edad_semanas, vistas_semana, likes, comentarios | "
+            '"título" @canal. Sin filas [Y*] ni material de YouTube en esta ejecución, la regla de oro del '
+            "prompt manda playbook vacío + huecos: no rellenar con conocimiento general.",
+        ])
+    if stage == "yt_redaccion":
+        partes = [
+            f'<INPUT tipo="ficha">{bloque_ficha(job)}</INPUT>',
+            f'<INPUT tipo="playbook-yt">{job.get("yt_playbook") or ""}</INPUT>',
+            f'<INPUT tipo="informe-exito">{job.get("nicho_informe") or ""}</INPUT>',
+            f'<INPUT tipo="logistica">client_id {job.get("id")} · cliente {job.get("name")} (slug {job.get("slug")}) · kw_default {job.get("kw_default") or "NO CONSTA"} · pack: cuántos longs y días, ver logística del cliente</INPUT>',
+        ]
+        skill = job.get("_skill_copy")  # relleno por el llamador si existe el fichero
+        if skill:
+            partes.insert(3, f'<INPUT tipo="skill-copy">{skill}</INPUT>')
+        return "\n\n".join(partes)
     return ""
 
 
@@ -284,6 +376,8 @@ PROMPT_FICHEROS = {
     "playbook": "PROMPT-ETAPA-PLAYBOOK.md",
     "estrategia": "PROMPT-ETAPA-ESTRATEGIA.md",
     "redaccion": "PROMPT-AGENTE-REDACCTOR.md",
+    "yt_recoleccion": "PROMPT-AGENTE-INVESTIGADOR-YT.md",
+    "yt_redaccion": "PROMPT-AGENTE-REDACCION-YT.md",
 }
 
 
@@ -432,6 +526,36 @@ FIXTURE_LLM = {
                       {"day": "2026-10-02", "title": "El ejercicio que tus rodillas agradecen a los 50", "stage": "educar",
                        "why": "Mecanismo propio (diferenciador).", "bullets": ["rodillas y edad", "el ejercicio", "progresión"], "script": "Tus rodillas no fallan por la edad…", "format": "reel", "caption": "Rodillas fuertes sin milagros."},
                   ]},
+    "yt_recoleccion": {
+        "metricas": {"universo_videos": 2,
+                     "piso_nicho": "mediana vistas/semana = 17.750 (2 longs [Y1] [Y2] — universo pequeño: provisional)",
+                     "por_referente": [{"handle": "@fuerza40real", "videos_analizados": 2,
+                                        "p90_vistas_semana": "p75 = 30.833 (solo 2 longs: percentil frágil)"}],
+                     "criterio": "top = vistas/semana ≥ max(p90 del referente, mediana del nicho); con universo de 2, top = ≥ mediana y se marca provisional"},
+        "temas": [{"tema": "Entrenamiento guiado follow-along para 40+", "por_que": "el long con mejor ritmo de vistas/semana del universo es un follow-along", "fuente": "[Y1] @fuerza40real"}],
+        "titulos": [{"formato": "promesa + duración explícita", "regla": "40-55 caracteres, número concreto de minutos, cero clickbait genérico",
+                     "ejemplos_verbatim": ["Entrenamiento de fuerza completo para mujeres 40+ (síguelo conmigo)"], "fuente": "[Y1]"}],
+        "duraciones": [{"rango": "8-12 min", "senyal": "el long de 11:42 rinde 6,6× más vistas/semana que el de 18:05 ([Y1] vs [Y2]) — señal débil con 2 vídeos, provisional", "fuente": "[Y1] [Y2]"}],
+        "retencion": [{"estructura": "follow-along por bloques cronometrados", "detalle": "duración declarada en el título; retención real sin medir", "fuente": "[Y1] @fuerza40real", "confianza": "hipótesis"}],
+        "cta_midroll": [],
+        "huecos": ["Universo de 2 longs: pedir la recolección F1 con 20-30 longs por referente antes de cerrar el playbook",
+                   "cta_midroll vacío: sin descripciones ni comentarios capturados (scraping JEV pendiente)"]},
+    "yt_redaccion": {
+        "diagnostico": "awareness 3 · sofisticación 3 · jugada: follow-along propio · duración objetivo: 8-12 min (playbook) · avisos: ninguno",
+        "client_id": 1,
+        "pieces": [
+            {"day": "2026-10-05", "title": "La rutina de 12 minutos que arregló mis rodillas a los 45", "stage": "educar",
+             "why": "Tema follow-along del playbook YT ([Y1]); apertura de pack sin conversión dura.",
+             "bullets": ["por qué duelen las rodillas a los 40", "la rutina de 12 minutos", "progresar sin dolor la semana que viene"],
+             "script": "[BLOQUE 0 · HOOK 0:00-0:30 — palabra por palabra]\nSi tus rodillas llevan meses pidiéndote tregua cada vez que bajas las escaleras, esto es para ti…\n[BLOQUE 1 · Por qué duelen las rodillas a los 40 (~0:30-2:30)]\n- la edad no es la causa: carga sin fuerza que la sostenga\n[CTA blando 1 · ~2:00] Guarda esto para el jueves.\n[SHORT 1 · 2:10-2:45]\nMomento «no es la edad» con la demo de la escalera.\n[BLOQUE final · CTA final]\n- el link de la descripción lleva al plan completo",
+             "format": "yt_long",
+             "caption": "Rutina de rodillas para mujeres de 40 y 50 años sin equipo\n\nDoce minutos, cuatro movimientos y una progresión semanal.\n\n[LINK-ATRIBUCION] Aquí tienes el plan completo.",
+             "titulo_b": "A los 45 tus rodillas no fallan por la edad. Fallan por esto.",
+             "capitulos": "00:00 Gancho\n00:30 Por qué duelen las rodillas a los 40\n02:30 La rutina de 12 minutos",
+             "tags": ["rodillas 40", "dolor rodillas mujeres", "entrenamiento menopausia", "rutina rodillas sin equipo"],
+             "thumbnail": "señalando la rodilla, gesto «aquí está el problema»; texto: «NO ES LA EDAD»",
+             "shorts": [{"n": 1, "titulo": "No es la edad: es esto", "hook": "Bajas las escaleras y te duelen las rodillas. Todos te dicen que es la edad. Mienten.", "rango": "2:10-2:45", "cta": "Guarda esto para tu próxima subida de escaleras."}]},
+        ]},
 }
 
 
@@ -448,7 +572,7 @@ def ejecutar_etapa(stage: str, job: dict, cfg: dict, prompt_dir: str, simulada_l
             return None  # skip esperando material (no es error)
         stage = "informe"
     system = cargar_prompt(prompt_dir, stage)
-    if stage == "redaccion":
+    if stage in ("redaccion", "yt_redaccion"):
         job = dict(job)
         job["_skill_copy"] = skill_copy_si_existe(prompt_dir, job.get("slug", ""))
         if job["_skill_copy"]:
@@ -465,13 +589,15 @@ def ejecutar_etapa(stage: str, job: dict, cfg: dict, prompt_dir: str, simulada_l
             raise RuntimeError("la respuesta del LLM no contiene un objeto JSON parseable")
     if stage == "redaccion":
         fallo = valida_redaccion(data, cliente)
+    elif stage == "yt_redaccion":
+        fallo = valida_yt_redaccion(data, cliente)
     else:
         fallo = VALIDADORES[stage](data)
     if fallo:
         raise RuntimeError(f"JSON fuera de contrato: {fallo}")
     log(f"[JSON] contrato de {stage} OK ({len(json.dumps(data))} bytes)")
-    stage_post = "pieces" if stage == "redaccion" else stage
-    data_out = {"pieces": data["pieces"]} if stage == "redaccion" else data
+    stage_post = "pieces" if stage in ("redaccion", "yt_redaccion") else stage
+    data_out = {"pieces": data["pieces"]} if stage in ("redaccion", "yt_redaccion") else data
     return {"client_id": cliente, "stage": stage_post, "data": data_out}
 
 
@@ -557,6 +683,34 @@ def main() -> int:
                 job["estrategia_funnel"] = body["data"]["funnel"]
             elif body["stage"] == "pieces":
                 log(f"  [EFECTO] el worker haría el upsert de {len(body['data']['pieces'])} pieza(s) (mismo código que POST /api/admin/pieces) y pasaría a plan_propuesto")
+
+        # ciclo YT (PLAN-YOUTUBE-LARGO F2): mismo patrón una-etapa-por-ciclo sobre los estados
+        # yt_* — el worker aún no los sirve ni los acepta (ver docstring); aquí el fixture
+        # demuestra el ciclo completo. Filas [Y*] demo añadidas SOLO para este ciclo.
+        job["recoleccion"] = list(job["recoleccion"]) + [
+            {"id": 3, "handle": "@fuerza40real", "estado": "hecha", "created_at": "2026-10-01 09:00",
+             "material": '[Y1] fecha=2026-08-20, duracion=11:42, vistas=185000, edad_semanas=6, vistas_semana≈30833, likes=9800, comentarios=610 | "Entrenamiento de fuerza completo para mujeres 40+ (síguelo conmigo)"'},
+            {"id": 4, "handle": "@fuerza40real", "estado": "hecha", "created_at": "2026-10-01 09:05",
+             "material": '[Y2] fecha=2026-07-30, duracion=18:05, vistas=42000, edad_semanas=9, vistas_semana≈4667, likes=2100, comentarios=310 | "La rutina que salvó mis rodillas a los 50 — 18 minutos, sin equipo"'},
+        ]
+        for estado in ETAPAS_YT:
+            job["pipeline_status"] = estado
+            log(f"\n[CICLO-YT] pipeline_status={estado}")
+            try:
+                body = ejecutar_etapa(estado, job, {"base": agent_base, "key": agent_key, "model": model},
+                                      prompt_dir, simulada_llm=FIXTURE_LLM)
+            except (RuntimeError, OSError) as e:
+                log(f"  [ERROR] {e}")
+                log(f'  [POST] POST {cf_base}/api/hooks/pipeline-result {{"client_id": 1, "stage": "error", "data": {{"message": "…"}}}} (el estado NO avanza)')
+                continue
+            total_post += 1
+            resumen = json.dumps(body["data"], ensure_ascii=False)
+            log(f"  [VALIDA] contrato de {body['stage']} OK")
+            log(f"  [POST] POST {cf_base}/api/hooks/pipeline-result {{client_id: {body['client_id']}, stage: '{body['stage']}'}} · data={resumen[:180]}{'…' if len(resumen) > 180 else ''}")
+            if body["stage"] == "yt_recoleccion":
+                job["yt_playbook"] = json.dumps(body["data"], ensure_ascii=False)  # como haría el worker (columna yt_playbook)
+            elif body["stage"] == "pieces":
+                log(f"  [EFECTO] el worker haría el upsert de {len(body['data']['pieces'])} pieza(s) yt_long (mismo código que POST /api/admin/pieces) y pasaría a plan_propuesto")
         log(f"\n[RESUMEN] etapas ejecutadas en el ciclo={total_post} modo=DRY-RUN (usa --apply con las env del portal y del agent-api)")
         return 0
 

@@ -204,8 +204,8 @@ export function adminPage() {
     const FORMATOS = { reel: 'REEL', story: 'STORY', short: 'SHORT', tiktok: 'TIKTOK', linkedin: 'LINKEDIN', carrusel: 'CARRUSEL', yt_long: 'YT LARGO' };
     // P2 pipeline de análisis: etiqueta legible por estado (máquina de estados en clients.pipeline_status)
     // Rama YouTube largo (F1/F2): yt_recoleccion → yt_redaccion → plan_propuesto (mismo runner).
-    const PIPELINE = { '': 'sin iniciar', recoleccion: 'recolectando material', informe: 'informando nicho', perfil: 'analizando perfil', playbook: 'playbook', estrategia: 'estrategia', redaccion: 'redactando', yt_recoleccion: 'investigando YouTube (playbook YT)', yt_redaccion: 'redactando YouTube largo', plan_propuesto: 'plan propuesto — revisar en Plan mensual' };
-    const PIPE_ACTIVO = ['recoleccion', 'informe', 'perfil', 'playbook', 'estrategia', 'redaccion', 'yt_recoleccion', 'yt_redaccion'];
+    const PIPELINE = { '': 'sin iniciar', ficha: 'completando ficha (agente)', referentes: 'buscando referentes (agente)', recoleccion: 'recolectando material', informe: 'informando nicho', perfil: 'analizando perfil', playbook: 'playbook', estrategia: 'estrategia', redaccion: 'redactando', yt_recoleccion: 'investigando YouTube (playbook YT)', yt_redaccion: 'redactando YouTube largo', plan_propuesto: 'plan propuesto — revisar en Plan mensual' };
+    const PIPE_ACTIVO = ['ficha', 'referentes', 'recoleccion', 'informe', 'perfil', 'playbook', 'estrategia', 'redaccion', 'yt_recoleccion', 'yt_redaccion'];
     const MEDIOS_BASE = ['Instagram', 'TikTok', 'YouTube', 'LinkedIn'];
     const FICHA = ${JSON.stringify(FICHA)};
     // P2 Stripe: planes del catálogo (orden de presentación) y etiqueta legible
@@ -590,16 +590,20 @@ export function adminPage() {
         '<section><h2>Ficha de onboarding</h2>' + formFicha() + '</section>' +
         '<section><h2>Onboarding · llamada, dossier de Ana e investigación</h2>' +
           '<div class="fichagrid" style="grid-template-columns:1fr;">' +
-          '<div><label>Call transcript — call de venta (Meet)</label><textarea id="onb_call" rows="10">' + esc((S.D.onboarding || {}).call_transcript || '') + '</textarea></div>' +
+          '<div><label>Web de la marca (URL) — el agente la lee para el análisis de presencia</label><input id="onb_web" value="' + esc((S.D.onboarding || {}).web || '') + '" placeholder="https://..."></div>' +
+          '<div><label>Call transcript — call de venta (Meet)</label>' +
+          '<div id="onb_drop" style="border:1.5px dashed var(--linea);border-radius:10px;padding:14px;text-align:center;color:var(--gris);font-size:13.5px;cursor:pointer;margin-bottom:8px;">' + ico('flecha') + ' Arrastra aquí el fichero de la transcripción (.txt · .md · .vtt · .srt) o pícalo para elegirlo — o pega el texto directamente abajo.</div>' +
+          '<input type="file" id="onb_file" accept=".txt,.md,.vtt,.srt,.csv" style="display:none;">' +
+          '<textarea id="onb_call" rows="10">' + esc((S.D.onboarding || {}).call_transcript || '') + '</textarea>' +
+          '<div class="fb" id="onb_dropfb"></div></div>' +
           '<div><label>Info que pasa Ana de antemano (dossier)</label><textarea id="onb_ana" rows="8">' + esc((S.D.onboarding || {}).ana_brief || '') + '</textarea></div>' +
           '<div><label>Form de Ana (captación)</label><textarea id="onb_anaform" rows="6">' + esc((S.D.onboarding || {}).ana_form || '') + '</textarea></div>' +
           '<div><label>Investigación (nicho, referentes, ganchos que funcionan)</label><textarea id="onb_inv" rows="8">' + esc((S.D.onboarding || {}).investigacion || '') + '</textarea></div>' +
           '<div><label>Notas de redacción y plan de contenido</label><textarea id="onb_notas" rows="6">' + esc((S.D.onboarding || {}).notas || '') + '</textarea></div>' +
           '</div>' +
           '<p style="margin-top:12px;"><button class="btn" id="onb_save">Guardar onboarding</button>' +
-          (S.D.onboarding
-            ? '<span class="hint" style="margin-left:14px;">Último guardado: ' + esc(String(S.D.onboarding.updated_at)) + '</span>'
-            : '<span class="hint" style="margin-left:14px;">Aquí vive todo lo que entra antes de redactar el primer plan: transcript de la llamada, dossier de Ana, investigación del nicho.</span>') +
+          '<button class="btn sec" id="ficha_run" style="margin-left:10px;">' + ico('rayo') + ' Completar ficha</button>' +
+          '<span class="hint" style="margin-left:12px;">Guarda el material y lanza al agente: completa y ordena la ficha (redes, presencia, web) y te llega como propuesta para aprobar. El runner lo ejecuta en ≤5 min.</span>' +
           '</p><div class="fb" id="onb_fb"></div></section>' +
         // P2 Stripe — pago: mismo patrón que en la ficha de solicitud (PATCH /pago del cliente)
         '<section><h2>Pago</h2><div id="pagobox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
@@ -679,13 +683,49 @@ export function adminPage() {
       };
       $('#f_accsave').onclick = () => accSave(false);
       $('#f_accgen').onclick = () => accSave(true);
+      const guardarOnboarding = async () => {
+        return await api('/api/admin/onboarding/' + S.cid, {method:'PATCH', headers:{'content-type':'application/json'},
+          body: JSON.stringify({call_transcript: $('#onb_call').value, ana_brief: $('#onb_ana').value, ana_form: $('#onb_anaform').value, investigacion: $('#onb_inv').value, notas: $('#onb_notas').value, web: $('#onb_web') ? $('#onb_web').value : ''})});
+      };
       $('#onb_save').onclick = async () => {
         try {
-          const r = await api('/api/admin/onboarding/' + S.cid, {method:'PATCH', headers:{'content-type':'application/json'},
-            body: JSON.stringify({call_transcript: $('#onb_call').value, ana_brief: $('#onb_ana').value, ana_form: $('#onb_anaform').value, investigacion: $('#onb_inv').value, notas: $('#onb_notas').value})});
+          const r = await guardarOnboarding();
           fb('#onb_fb', 'Onboarding guardado (' + r.updated_at + ' UTC)', true);
         } catch (e) { fb('#onb_fb', e.message, false); }
       };
+      // Dropbox del transcript (circuito de arranque 2026-10-02): lee texto plano en el navegador
+      // y lo vuelca al textarea — no sube nada al servidor, el material se guarda con el PATCH.
+      const onbDrop = $('#onb_drop'), onbFile = $('#onb_file');
+      const cargaTranscript = (f) => {
+        if (!f) return;
+        if (!/\\.(txt|md|vtt|srt|csv)$/i.test(f.name)) { fb('#onb_dropfb', 'Solo texto plano (.txt · .md · .vtt · .srt) — para PDF o Word, abre el fichero y pega el texto abajo.', false); return; }
+        const rd = new FileReader();
+        rd.onload = () => {
+          const ta = $('#onb_call');
+          const txt = String(rd.result || '');
+          ta.value = ta.value.trim() ? ta.value.replace(/\\s+$/, '') + '\\n\\n' + txt : txt;
+          fb('#onb_dropfb', f.name + ' cargado (' + txt.length + ' caracteres) — revisa y guarda', true);
+        };
+        rd.readAsText(f);
+      };
+      if (onbDrop && onbFile) {
+        onbDrop.onclick = () => onbFile.click();
+        onbFile.onchange = () => { cargaTranscript(onbFile.files && onbFile.files[0]); onbFile.value = ''; };
+        onbDrop.ondragover = (e) => { e.preventDefault(); onbDrop.style.borderColor = 'var(--tinta)'; };
+        onbDrop.ondragleave = () => { onbDrop.style.borderColor = ''; };
+        onbDrop.ondrop = (e) => { e.preventDefault(); onbDrop.style.borderColor = ''; cargaTranscript(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]); };
+      }
+      // «Completar ficha»: guarda el onboarding (incluida la web) y arranca al agente; la propuesta
+      // llega a clients.ficha_propuesta y el runner la produce en el siguiente ciclo (cron */5).
+      const completarFicha = async (btn) => {
+        if (btn) btn.disabled = true;
+        try {
+          await guardarOnboarding();
+          await api('/api/admin/client/' + S.cid + '/completar-ficha', { method: 'POST' });
+          abrirFicha(S.cid, 'Agente en marcha: propuesta de ficha en ≤5 min (runner cada 5 min) — aparecerá arriba para aplicar');
+        } catch (e) { fb('#onb_fb', e.message, false); if (btn) btn.disabled = false; }
+      };
+      if ($('#ficha_run')) $('#ficha_run').onclick = (e) => completarFicha(e.currentTarget);
       renderReferentes();
       renderPropuestaFicha();
       renderMandos();
@@ -822,7 +862,7 @@ export function adminPage() {
       if (!box) return;
       const estado = S.D.client.referentes_estado || '';
       if (estado === '' || !S.D.client.referentes_propuestos) {
-        box.innerHTML = '<p style="color:var(--gris);">Sin propuesta aún. La propone el agente investigador (3 fiables que van a análisis profundo + mapa de hasta 5 del nicho) y se valida aquí.</p>';
+        box.innerHTML = '<p style="color:var(--gris);">Sin propuesta aún. Circuito de arranque: «Completar ficha» (en Onboarding o en el centro de mandos) → aplica la ficha → «Buscar referentes» — el agente investigador propone 3 fiables que van a análisis profundo + mapa de hasta 5 del nicho, y se valida aquí.</p>';
         return;
       }
       if (!S.ref.data) S.ref.data = parseReferentes(S.D.client.referentes_propuestos);
@@ -936,7 +976,7 @@ export function adminPage() {
       bloqueada: { col: 'var(--gris)', icono: 'candado', lbl: 'BLOQUEADA' },
       error: { col: 'var(--rojo)', icono: 'alerta', lbl: 'ERROR' },
     };
-    const ACCION_ICO = { analizar: 'rayo', reintentar: 'refresco', autorizar: 'check', enviar: 'flecha', mesa: 'ojo', referentes: 'usuario', forense: 'ojo' };
+    const ACCION_ICO = { analizar: 'rayo', reintentar: 'refresco', autorizar: 'check', enviar: 'flecha', mesa: 'ojo', referentes: 'usuario', forense: 'ojo', 'completar-ficha': 'rayo', 'buscar-referentes': 'usuario', ficha: 'ojo' };
     const irA = (sel) => { const el = $(sel); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
     async function renderMandos() {
       const box = $('#mandosbox');
@@ -1018,6 +1058,24 @@ export function adminPage() {
         }
         if (tipo === 'autorizar') { irA('#estrbox'); fb('#mnd_fb', 'Revisa y confirma la estrategia en «Estrategia de cliente» para autorizar la redacción.', true); return; }
         if (tipo === 'referentes') { irA('#refbox'); fb('#mnd_fb', 'Revisa y aprueba los referentes en «Referentes del nicho».', true); return; }
+        // circuito de arranque (2026-10-02): completar ficha → aplicar → buscar referentes → aprobar → Analizar
+        if (tipo === 'completar-ficha') {
+          ba.disabled = true;
+          try {
+            await api('/api/admin/client/' + S.cid + '/completar-ficha', { method: 'POST' });
+            abrirFicha(S.cid, 'Agente en marcha: propuesta de ficha en ≤5 min — llegará arriba para aplicar (si quieres adjuntar el transcript antes, usa el dropbox de «Onboarding»)');
+          } catch (e) { fb('#mnd_fb', e.message, false); ba.disabled = false; }
+          return;
+        }
+        if (tipo === 'buscar-referentes') {
+          ba.disabled = true;
+          try {
+            await api('/api/admin/client/' + S.cid + '/buscar-referentes', { method: 'POST' });
+            abrirFicha(S.cid, 'Agente investigador en marcha: propuesta de referentes en ≤5 min — se aprueba en «Referentes del nicho»');
+          } catch (e) { fb('#mnd_fb', e.message, false); ba.disabled = false; }
+          return;
+        }
+        if (tipo === 'ficha') { irA('#fpropbox'); fb('#mnd_fb', 'Revisa la propuesta de ficha de arriba: Aplicar o Descartar.', true); return; }
         if (tipo === 'mesa') { location.hash = 'mesa/' + S.cid; return; }
         if (tipo === 'enviar') {
           const q2 = (S.mandos && S.mandos.mesa && S.mandos.mesa.quincena) || null;

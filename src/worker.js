@@ -1571,10 +1571,11 @@ async function handle(req, env, ctx) {
               c.referentes_propuestos, c.material_bruto, c.material_ready, c.style_proposal,
               c.nicho_informe, c.perfil_cliente, c.playbook, c.yt_playbook,
               c.estrategia_medios, c.estrategia_funnel, c.estrategia_estado, c.kw_default,
-              o.call_transcript, o.ana_form
+              c.ficha_estado, c.referentes_estado,
+              o.call_transcript, o.ana_form, o.investigacion, o.notas, o.web
        FROM clients c LEFT JOIN onboarding o ON o.client_id = c.id
        WHERE c.status = 'active' AND c.pipeline_status IN
-             ('recoleccion','informe','perfil','playbook','estrategia','redaccion','yt_recoleccion','yt_redaccion')
+             ('ficha','referentes','recoleccion','informe','perfil','playbook','estrategia','redaccion','yt_recoleccion','yt_redaccion')
        ORDER BY c.id`
     ).all();
     const jobs = [];
@@ -1591,10 +1592,12 @@ async function handle(req, env, ctx) {
           preferencias: c.preferencias || "", experiencia: c.experiencia || "",
         },
         referentes_propuestos: c.referentes_propuestos || "",
+        ficha_estado: c.ficha_estado || "", referentes_estado: c.referentes_estado || "",
         material_bruto: c.material_bruto || "", material_ready: c.material_ready || 0,
         style_proposal: c.style_proposal || "", // P3: para la etapa perfil (voz/estilo del cliente)
         recoleccion: (rec.results || []).map((r) => ({ id: r.id, handle: r.handle, estado: r.estado, material: r.material || "", created_at: r.created_at })),
         call_transcript: c.call_transcript || "", ana_form: c.ana_form || "",
+        investigacion: c.investigacion || "", onb_notas: c.notas || "", web: c.web || "",
         nicho_informe: c.nicho_informe || "", perfil_cliente: c.perfil_cliente || "", playbook: c.playbook || "",
         yt_playbook: c.yt_playbook || "", // F1/F2: playbook YT (entrada de la etapa yt_redaccion)
         estrategia_medios: c.estrategia_medios || "", estrategia_funnel: c.estrategia_funnel || "",
@@ -1616,9 +1619,9 @@ async function handle(req, env, ctx) {
     const b = await req.json().catch(() => ({}));
     const clientId = Number(b.client_id);
     const stage = String(b.stage || "").trim();
-    const VALID = ["informe", "perfil", "playbook", "estrategia", "pieces", "yt_recoleccion", "error"];
+    const VALID = ["informe", "perfil", "playbook", "estrategia", "pieces", "yt_recoleccion", "ficha", "referentes", "error"];
     if (!clientId || !VALID.includes(stage)) {
-      return err("client_id y stage (informe|perfil|playbook|estrategia|pieces|yt_recoleccion|error) obligatorios");
+      return err("client_id y stage (informe|perfil|playbook|estrategia|pieces|yt_recoleccion|ficha|referentes|error) obligatorios");
     }
     const c = await db.prepare("SELECT id, status, pipeline_status FROM clients WHERE id = ?").bind(clientId).first();
     if (!c) return err("Cliente no encontrado", 404);
@@ -1642,6 +1645,30 @@ async function handle(req, env, ctx) {
       if (ne.ok.funnel !== null) { sets.unshift("estrategia_funnel = ?"); vals.unshift(ne.ok.funnel); }
       await db.prepare(`UPDATE clients SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, clientId).run();
       return j({ ok: true, stage, pipeline_status: "redaccion" });
+    }
+    if (stage === "ficha") {
+      // circuito de arranque (2026-10-02): la propuesta del agente «Completar ficha» queda en
+      // clients.ficha_propuesta (misma forma y whitelist FICHA_COLS que el hook ficha-propuesta);
+      // Pablo la aplica/descarta en /admin y el aplicar encadena la máquina a 'referentes'.
+      if (!data || typeof data !== "object" || Array.isArray(data)) return err("data (objeto {columna: valor}) obligatorio");
+      const clavesF = Object.keys(data).filter((k) => FICHA_COLS.includes(k));
+      if (!clavesF.length) return err("ficha: ninguna columna válida en la propuesta");
+      const limpiaF = {};
+      for (const k of clavesF) limpiaF[k] = String(data[k] ?? "").slice(0, 100000);
+      const jsonF = JSON.stringify({ ...limpiaF, updated_at: ts });
+      await db.prepare("UPDATE clients SET ficha_propuesta = ?, ficha_estado = 'propuesta', pipeline_note = ? WHERE id = ?")
+        .bind(jsonF.slice(0, 500000), "ficha propuesta " + ts, clientId).run();
+      return j({ ok: true, stage, pipeline_status: "ficha", columnas: clavesF.length });
+    }
+    if (stage === "referentes") {
+      // la propuesta del agente investigador queda en clients.referentes_propuestos (mismo circuito
+      // que el hook /api/hooks/referentes-propuesta) y espera aprobación de Pablo en /admin.
+      const nr = normReferentes(data);
+      if (nr.error) return err(nr.error);
+      const jsonR = JSON.stringify({ ...nr.ok, updated_at: ts });
+      await db.prepare("UPDATE clients SET referentes_propuestos = ?, referentes_estado = 'propuesta', pipeline_note = ? WHERE id = ?")
+        .bind(jsonR.slice(0, 100000), "referentes propuestos " + ts, clientId).run();
+      return j({ ok: true, stage, pipeline_status: "referentes", fiables: nr.ok.fiables.length });
     }
     if (stage === "pieces") {
       const list = Array.isArray(data) ? data : (data && Array.isArray(data.pieces) ? data.pieces : null);
@@ -2218,14 +2245,15 @@ async function handle(req, env, ctx) {
       const anaForm = String(b.ana_form ?? "").slice(0, 200000);
       const inv = String(b.investigacion ?? "").slice(0, 200000);
       const notas = String(b.notas ?? "").slice(0, 200000);
+      const web = String(b.web ?? "").slice(0, 2000);
       await db.prepare(
-        `INSERT INTO onboarding (client_id, call_transcript, ana_brief, ana_form, investigacion, notas, updated_at)
-         VALUES (?,?,?,?,?,?, datetime('now'))
+        `INSERT INTO onboarding (client_id, call_transcript, ana_brief, ana_form, investigacion, notas, web, updated_at)
+         VALUES (?,?,?,?,?,?,?, datetime('now'))
          ON CONFLICT(client_id) DO UPDATE SET call_transcript = excluded.call_transcript,
            ana_brief = excluded.ana_brief, ana_form = excluded.ana_form,
            investigacion = excluded.investigacion,
-           notas = excluded.notas, updated_at = datetime('now')`
-      ).bind(Number(mOnb[1]), call, ana, anaForm, inv, notas).run();
+           notas = excluded.notas, web = excluded.web, updated_at = datetime('now')`
+      ).bind(Number(mOnb[1]), call, ana, anaForm, inv, notas, web).run();
       return j({ ok: true, updated_at: new Date().toISOString().slice(0, 19).replace("T", " ") });
     }
 
@@ -2388,7 +2416,7 @@ async function handle(req, env, ctx) {
     const mRef = pathname.match(/^\/api\/admin\/client\/(\d+)\/referentes\/(aprobar|descartar)$/);
     if (mRef && method === "POST") {
       const id = Number(mRef[1]);
-      const c = await db.prepare("SELECT id FROM clients WHERE id = ?").bind(id).first();
+      const c = await db.prepare("SELECT id, pipeline_status FROM clients WHERE id = ?").bind(id).first();
       if (!c) return err("Cliente no encontrado", 404);
       if (mRef[2] === "descartar") {
         await db.prepare("UPDATE clients SET referentes_propuestos = '', referentes_estado = '' WHERE id = ?").bind(id).run();
@@ -2409,7 +2437,15 @@ async function handle(req, env, ctx) {
       const json = JSON.stringify({ ...data, updated_at: new Date().toISOString().slice(0, 19).replace("T", " ") });
       await db.prepare("UPDATE clients SET referentes_propuestos = ?, referentes_estado = 'aprobada' WHERE id = ?")
         .bind(json.slice(0, 100000), id).run();
-      return j({ ok: true, estado: "aprobada", referentes: data });
+      // circuito de arranque (2026-10-02): si la máquina estaba en 'referentes' esperando esta
+      // aprobación, vuelve a '' — el botón «Analizar» del centro de mandos queda disponible.
+      let chain = null;
+      if ((c.pipeline_status || "") === "referentes") {
+        chain = "";
+        await db.prepare("UPDATE clients SET pipeline_status = '', pipeline_note = ? WHERE id = ?")
+          .bind("referentes aprobados " + new Date().toISOString().slice(0, 19).replace("T", " ") + " — listo para Analizar", id).run();
+      }
+      return j({ ok: true, estado: "aprobada", referentes: data, chain });
     }
 
     // T2.1/T2.2 — circuito de ficha: la propuesta del agente (clients.ficha_propuesta) se aplica
@@ -2419,7 +2455,7 @@ async function handle(req, env, ctx) {
     const mFicha = pathname.match(/^\/api\/admin\/client\/(\d+)\/ficha\/(aplicar|descartar)$/);
     if (mFicha && method === "POST") {
       const id = Number(mFicha[1]);
-      const c = await db.prepare("SELECT id, ficha_propuesta FROM clients WHERE id = ?").bind(id).first();
+      const c = await db.prepare("SELECT id, ficha_propuesta, pipeline_status, referentes_estado FROM clients WHERE id = ?").bind(id).first();
       if (!c) return err("Cliente no encontrado", 404);
       if (mFicha[2] === "descartar") {
         await db.prepare("UPDATE clients SET ficha_propuesta = '', ficha_estado = '' WHERE id = ?").bind(id).run();
@@ -2438,7 +2474,23 @@ async function handle(req, env, ctx) {
       const sets = cols.map((k) => `${k} = COALESCE(NULLIF(TRIM(${k}, ' ' || char(9) || char(10) || char(13)), ''), ?)`);
       await db.prepare(`UPDATE clients SET ${sets.join(", ")}, ficha_estado = 'confirmada', ficha_propuesta = '' WHERE id = ?`)
         .bind(...cols.map((k) => String(prop[k] ?? "").slice(0, 100000)), id).run();
-      return j({ ok: true, estado: "confirmada", aplicadas, conservadas });
+      // circuito de arranque (2026-10-02): ficha aplicada → si los referentes aún no están
+      // aprobados, la máquina encadena sola a 'referentes' (el agente investigador los propone
+      // en el siguiente ciclo del runner); si ya lo estaban, vuelve a '' (Analizar disponible).
+      const tsF = new Date().toISOString().slice(0, 19).replace("T", " ");
+      let chain = null;
+      if ((c.pipeline_status || "") === "ficha") {
+        if (c.referentes_estado === "aprobada") {
+          chain = "";
+          await db.prepare("UPDATE clients SET pipeline_status = '', pipeline_note = ? WHERE id = ?")
+            .bind("ficha aplicada " + tsF + " — listo para Analizar", id).run();
+        } else {
+          chain = "referentes";
+          await db.prepare("UPDATE clients SET pipeline_status = 'referentes', pipeline_note = ? WHERE id = ?")
+            .bind("ficha aplicada " + tsF + " — buscando referentes", id).run();
+        }
+      }
+      return j({ ok: true, estado: "confirmada", aplicadas, conservadas, chain });
     }
 
     // P1 — POST /api/admin/client/:id/analizar {rama?:"yt"}: arranca el pipeline de análisis. Exige
@@ -2522,6 +2574,39 @@ async function handle(req, env, ctx) {
       return j({ ok: true, size: Math.min(material.length, 200000) });
     }
 
+    // Circuito de arranque (2026-10-02): «Completar ficha» (el agente de ficha completa/ordena la
+    // ficha desde el onboarding + presencia digital → propuesta para aprobar) y «Buscar referentes»
+    // (el agente investigador propone fiables + mapa). Ambos mueven la máquina de estados; el runner
+    // (cron */5) ejecuta la etapa en el siguiente ciclo y postea a pipeline-result.
+    const mCF = pathname.match(/^\/api\/admin\/client\/(\d+)\/completar-ficha$/);
+    if (mCF && method === "POST") {
+      const id = Number(mCF[1]);
+      const c = await db.prepare("SELECT id, pipeline_status, ficha_estado FROM clients WHERE id = ?").bind(id).first();
+      if (!c) return err("Cliente no encontrado", 404);
+      const ps = c.pipeline_status || "";
+      if (ps && ps !== "ficha") return err("Hay un pipeline en marcha (estado: " + ps + ") — termínalo antes de completar la ficha", 409);
+      if (ps === "ficha" && c.ficha_estado === "propuesta") return err("Ya hay una propuesta de ficha pendiente — aplícala o descártala antes de relanzar", 409);
+      const tsCF = new Date().toISOString().slice(0, 19).replace("T", " ");
+      await db.prepare("UPDATE clients SET pipeline_status = 'ficha', pipeline_note = ?, ficha_propuesta = '', ficha_estado = '' WHERE id = ?")
+        .bind("ficha: solicitada " + tsCF, id).run();
+      return j({ ok: true, pipeline_status: "ficha" });
+    }
+    const mBR = pathname.match(/^\/api\/admin\/client\/(\d+)\/buscar-referentes$/);
+    if (mBR && method === "POST") {
+      const id = Number(mBR[1]);
+      const c = await db.prepare("SELECT id, pipeline_status, ficha_estado, referentes_estado FROM clients WHERE id = ?").bind(id).first();
+      if (!c) return err("Cliente no encontrado", 404);
+      if (c.referentes_estado === "aprobada") return err("Los referentes ya están aprobados", 409);
+      if (c.referentes_estado === "propuesta") return err("Ya hay una propuesta de referentes pendiente — apruébala o descártala antes de relanzar", 409);
+      const ps = c.pipeline_status || "";
+      if (ps && ps !== "referentes" && ps !== "ficha") return err("Hay un pipeline en marcha (estado: " + ps + ")", 409);
+      if (ps === "ficha" && c.ficha_estado === "propuesta") return err("Aplica o descarta primero la propuesta de ficha pendiente", 409);
+      const tsBR = new Date().toISOString().slice(0, 19).replace("T", " ");
+      await db.prepare("UPDATE clients SET pipeline_status = 'referentes', pipeline_note = ?, referentes_propuestos = '', referentes_estado = '' WHERE id = ?")
+        .bind("referentes: solicitados " + tsBR, id).run();
+      return j({ ok: true, pipeline_status: "referentes" });
+    }
+
     // ---------- gates de guiones (2026-10-02): centro de mandos, mesa y plan-enviar ----------
     // GET /api/admin/client/:id/mandos — estado consolidado del journey (13 etapas con estado real
     // hecha/en_curso/pendiente/bloqueada/error + note), contadores de la mesa de guiones (quincena
@@ -2532,7 +2617,7 @@ async function handle(req, env, ctx) {
       const c = await db.prepare(
         `SELECT id, name, slug, status, pipeline_status, pipeline_note, nicho_informe, perfil_cliente, playbook,
                 estrategia_estado, estrategia_medios, estrategia_funnel, material_ready, material_bruto, kw_default,
-                referentes_estado
+                referentes_estado, ficha_estado
          FROM clients WHERE id = ?`
       ).bind(id).first();
       if (!c) return err("Cliente no encontrado", 404);
@@ -2543,7 +2628,7 @@ async function handle(req, env, ctx) {
       ).bind(id).first();
       const recolTotal = (recol && recol.total) || 0, recolHechas = Number(recol && recol.hechas) || 0;
       const ps = c.pipeline_status || "";
-      const ORDER_PS = ["recoleccion", "informe", "perfil", "playbook", "estrategia", "redaccion", "plan_propuesto", "plan_enviado", "forense"];
+      const ORDER_PS = ["ficha", "referentes", "recoleccion", "informe", "perfil", "playbook", "estrategia", "redaccion", "plan_propuesto", "plan_enviado", "forense"];
       const idxPs = ORDER_PS.indexOf(ps); // -1 si '' (ciclo cerrado o sin arrancar)
       // piezas de la quincena en curso (hoy); si no hay, las de la quincena propuesta (mesa)
       const qHoy = quincenaKeyOf(madridToday());
@@ -2562,6 +2647,8 @@ async function handle(req, env, ctx) {
       const publicadas = cuenta((p) => p.status === "published");
       const chip = (hechas, total) => (total === 0 ? "pendiente" : hechas === total ? "hecha" : hechas > 0 ? "en_curso" : "pendiente");
       const etapas = [
+        { id: "ficha", label: "Ficha", estado: c.ficha_estado === "confirmada" ? "hecha" : ps === "ficha" ? "en_curso" : "pendiente", note: ps === "ficha" ? (c.ficha_estado === "propuesta" ? "propuesta del agente pendiente de tu aprobación" : "agente completando la ficha…") : (c.ficha_estado === "confirmada" ? "" : "sin completar — «Completar ficha»") },
+        { id: "referentes", label: "Referentes", estado: c.referentes_estado === "aprobada" ? "hecha" : ps === "referentes" ? "en_curso" : (c.referentes_estado === "propuesta" ? "en_curso" : "pendiente"), note: ps === "referentes" ? (c.referentes_estado === "propuesta" ? "propuesta del agente pendiente de tu aprobación" : "agente buscando referentes…") : (c.referentes_estado === "propuesta" ? "propuesta por revisar" : "") },
         { id: "recoleccion", label: "Recolección", estado: ps === "recoleccion" ? "en_curso" : idxPs > ORDER_PS.indexOf("recoleccion") ? "hecha" : "pendiente", note: recolTotal ? recolHechas + "/" + recolTotal + " referentes recolectados" : "" },
         { id: "informe", label: "Informe de nicho", estado: c.nicho_informe ? "hecha" : ps === "informe" ? "en_curso" : "pendiente", note: "" },
         { id: "perfil", label: "Perfil del cliente", estado: c.perfil_cliente ? "hecha" : ps === "perfil" ? "en_curso" : "pendiente", note: "" },
@@ -2586,16 +2673,24 @@ async function handle(req, env, ctx) {
       // acción contextual de la etapa activa (el frontend solo pinta el botón que toque)
       let accion = null;
       if (notaErr) accion = { tipo: "reintentar", label: "Reintentar", note: "el runner reintenta solo (cron */5)" };
+      else if (ps === "ficha") accion = c.ficha_estado === "propuesta"
+        ? { tipo: "ficha", label: "Revisar propuesta de ficha", note: "aplícala o descártala" }
+        : null;
+      else if (ps === "referentes") accion = c.referentes_estado === "propuesta"
+        ? { tipo: "referentes", label: "Aprobar referentes", note: "propuesta del agente pendiente" }
+        : null;
       else if (ps === "plan_propuesto") accion = mesa.sin_aprobar
         ? { tipo: "mesa", label: "Abrir mesa de guiones", note: mesa.sin_aprobar + " piezas por revisar" }
         : { tipo: "enviar", label: "Enviar quincena al cliente", note: mesa.quincena ? mesa.quincena.label : "" };
       else if (c.estrategia_estado === "propuesta") accion = { tipo: "autorizar", label: "Autorizar redacción", note: "confirma la estrategia propuesta" };
       else if (ps === "forense") accion = { tipo: "forense", label: "Abrir forense", note: forense.pendientes + " análisis pendientes" };
       else if (!ps) {
+        // circuito de arranque (2026-10-02): ficha → referentes → Analizar
         const hayPiezas = nP > 0 || mesa.total > 0;
-        accion = c.referentes_estado === "aprobada"
-          ? { tipo: "analizar", label: hayPiezas ? "Volver a correr" : "Analizar", note: "" }
-          : { tipo: "referentes", label: "Aprobar referentes", note: "el pipeline exige referentes aprobados" };
+        if (c.referentes_estado === "aprobada") accion = { tipo: "analizar", label: hayPiezas ? "Volver a correr" : "Analizar", note: "" };
+        else if (c.referentes_estado === "propuesta") accion = { tipo: "referentes", label: "Aprobar referentes", note: "propuesta del agente pendiente" };
+        else if (c.ficha_estado === "confirmada") accion = { tipo: "buscar-referentes", label: "Buscar referentes", note: "el agente propone el nicho" };
+        else accion = { tipo: "completar-ficha", label: "Completar ficha", note: "el agente completa la ficha desde el onboarding" };
       }
       return j({
         client: { id: c.id, name: c.name, slug: c.slug, status: c.status, pipeline_status: ps, pipeline_note: c.pipeline_note || "" },

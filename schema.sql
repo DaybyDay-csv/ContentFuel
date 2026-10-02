@@ -192,7 +192,8 @@ CREATE TABLE IF NOT EXISTS onboarding (
   notas TEXT DEFAULT '',            -- redacción y plan de contenido
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-  ana_form TEXT DEFAULT ''          -- añadida por ALTER TABLE (2026-09-29): form de Ana heredado del lead
+  ana_form TEXT DEFAULT '',         -- añadida por ALTER TABLE (2026-09-29): form de Ana heredado del lead
+  web TEXT DEFAULT ''               -- añadida por ALTER TABLE (2026-10-02): web de la marca (análisis de presencia del agente de ficha)
 );
 
 CREATE TABLE IF NOT EXISTS piece_notes (

@@ -4,11 +4,18 @@
 Ejecuta UNA etapa por pasada para el PRIMER cliente de la cola del pipeline:
 GET /api/hooks/pipeline-queue (X-API-KEY) → ejecuta la etapa que indica
 clients.pipeline_status → POST /api/hooks/pipeline-result. La máquina de estados
-vive en D1 (worker): '' → recoleccion → informe → perfil → playbook → estrategia
-→ redaccion → plan_propuesto. El runner NUNCA borra datos y en fallo postea
-stage='error' (pipeline_note) sin avanzar el estado.
+vive en D1 (worker): '' → ficha → referentes → recoleccion → informe → perfil →
+playbook → estrategia → redaccion → plan_propuesto. El runner NUNCA borra datos y
+en fallo postea stage='error' (pipeline_note) sin avanzar el estado.
 
 Ciclo por estado:
+· ficha        → PROMPT-AGENTE-FICHA.md con el onboarding (transcript, form de Ana,
+                 web del cliente) + material del equipo → limpia la propuesta (fuera
+                 NO CONSTA) → POST stage='ficha' (clients.ficha_propuesta; espera tu
+                 aprobación en /admin → aplicar encadena a referentes).
+· referentes   → PROMPT-AGENTE-INVESTIGADOR.md con la ficha → valida {fiables 1-3,
+                 mapa ≤5} → POST stage='referentes' (espera aprobación; MODO SIN
+                 BÚSQUEDA: candidatos marcados «por verificar» — JEV llega al pilotaje).
 · recoleccion  → si JEV_ENABLED: stub documentado (el lanzador JEV real llega con
                  el pilotaje; aquí solo se registra la intención). Sin JEV:
                  - sin material listo → SKIP (se espera material; no es error).
@@ -56,9 +63,9 @@ estado ya avanzó respecto a la lectura inicial, NO postea — otra pasada o ins
 ya lo hizo). Cero secretos hardcodeados: todo por env.
 
 Modo --dry-run POR DEFECTO: fixture demo integrado (job completo + respuestas LLM
-simuladas) que recorre las 5 etapas reels encadenadas + el ciclo YT (yt_recoleccion,
-yt_redaccion) y muestra qué haría SIN llamar a nada (ni portal ni LLM). --apply es el
-modo real.
+simuladas) que recorre el arranque (ficha → referentes), las 5 etapas reels encadenadas
+y el ciclo YT (yt_recoleccion, yt_redaccion), y muestra qué haría SIN llamar a nada
+(ni portal ni LLM). --apply es el modo real.
 
 Env: CF_BASE_URL (defecto https://contentflow.daybydayconsulting.com), CF_API_KEY,
 AGENT_API_BASE (URL base OpenAI-compatible del agent-api, p. ej.
@@ -287,12 +294,79 @@ def valida_yt_redaccion(d: dict, client_id: int) -> str | None:
     return None
 
 
+# ---------- circuito de arranque (2026-10-02): ficha y referentes ----------
+# La whitelist espeja FICHA_COLS del worker (el hook ficha-propuesta valida lo mismo).
+FICHA_COLS_RUNNER = ["nicho", "voz", "diferenciador", "historia", "preferencias", "experiencia", "strategy", "contacto", "notas"]
+
+
+def limpia_ficha(d: dict) -> dict:
+    """Fuera las cajas «NO CONSTA»/vacías: a /admin solo viaja lo que el agente SÍ propone
+    (el aplicar del worker rellena solo cajas vacías — un NO CONSTA literal las ensuciaría)."""
+    out = {}
+    for k, v in (d or {}).items():
+        s = str(v if v is not None else "").strip()
+        if k in FICHA_COLS_RUNNER and s and s.upper() != "NO CONSTA":
+            out[k] = s
+    return out
+
+
+def valida_ficha(d: dict) -> str | None:
+    if not isinstance(d, dict) or not d:
+        return "ficha: el agente no encontró datos utilizables (todo NO CONSTA o vacío)"
+    malos = [k for k in d if k not in FICHA_COLS_RUNNER]
+    if malos:
+        return "ficha: columnas fuera de la whitelist — " + ", ".join(malos)
+    return None
+
+
+def valida_referentes(d: dict) -> str | None:
+    """Contrato espejo de normReferentes del worker: fiables 1-3 (handle+nombre), mapa ≤5."""
+    if not isinstance(d, dict):
+        return "referentes: la respuesta no es un objeto"
+    fiables = d.get("fiables")
+    if not isinstance(fiables, list) or not (1 <= len(fiables) <= 3):
+        return "referentes: fiables debe ser una lista de 1 a 3"
+    for f in fiables:
+        if not isinstance(f, dict) or not str(f.get("handle") or "").strip() or not str(f.get("nombre") or "").strip():
+            return "referentes: cada fiable necesita handle y nombre"
+    mapa = d.get("mapa") or []
+    if not isinstance(mapa, list) or len(mapa) > 5:
+        return "referentes: mapa debe ser una lista de hasta 5"
+    for m in mapa:
+        if not isinstance(m, dict) or not str(m.get("handle") or "").strip() or not str(m.get("nombre") or "").strip():
+            return "referentes: cada entrada del mapa necesita handle y nombre"
+    return None
+
+
+def fetch_web_texto(url: str) -> str:
+    """Texto visible de la web del cliente (best-effort, para el análisis de presencia del
+    agente de ficha). Fallo, URL vacía o red caída → '' (el agente sigue sin ese material)."""
+    u = (url or "").strip()
+    if not u:
+        return ""
+    if not re.match(r"^https?://", u, flags=re.IGNORECASE):
+        u = "https://" + u
+    try:
+        req = urllib.request.Request(u, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            raw = r.read(300000).decode("utf-8", "ignore")
+    except Exception as e:
+        log(f"[WARN] web del cliente no legible ({u}): {e}")
+        return ""
+    raw = re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>", " ", raw)
+    txt = re.sub(r"(?s)<[^>]+>", " ", raw)
+    txt = re.sub(r"\s+", " ", txt).strip()
+    return txt[:20000]
+
+
 VALIDADORES = {
     "informe": valida_informe,
     "perfil": valida_perfil,
     "playbook": valida_playbook,
     "estrategia": valida_estrategia,
     "yt_recoleccion": valida_yt_recoleccion,
+    "ficha": valida_ficha,
+    "referentes": valida_referentes,
 }
 
 
@@ -384,6 +458,41 @@ def compone_usuario(stage: str, job: dict) -> str:
         if skill:
             partes.insert(3, f'<INPUT tipo="skill-copy">{skill}</INPUT>')
         return "\n\n".join(partes)
+    if stage == "ficha":
+        # circuito de arranque: el onboarding (venta/form/web/equipo) + la ficha actual como
+        # contexto; el prompt exige la regla de oro (NO CONSTA cuando no conste).
+        f = job.get("ficha") or {}
+        partes = ["<MATERIAL tipo=\"ficha_actual\">" + "\n".join(
+            f"{k}: {f.get(k, '')}" for k in ["nicho", "strategy", "voz", "diferenciador", "historia", "preferencias", "experiencia"]
+        ) + "</MATERIAL>"]
+        if job.get("call_transcript"):
+            partes.append(f'<MATERIAL tipo="venta">{job.get("call_transcript")}</MATERIAL>')
+        if job.get("ana_form"):
+            partes.append(f'<MATERIAL tipo="ana_form">{job.get("ana_form")}</MATERIAL>')
+        if job.get("investigacion"):
+            partes.append(f'<MATERIAL tipo="equipo">investigación/notas aportadas por el equipo — {job.get("investigacion")}</MATERIAL>')
+        if job.get("onb_notas"):
+            partes.append(f'<MATERIAL tipo="equipo">notas de redacción — {job.get("onb_notas")}</MATERIAL>')
+        if job.get("web"):
+            partes.append(f'<MATERIAL tipo="web">URL de la marca: {job.get("web")}</MATERIAL>')
+        if job.get("_web_fetch"):
+            partes.append(f'<MATERIAL tipo="web_fetch">texto leído de la web de la marca:\n{job.get("_web_fetch")}</MATERIAL>')
+        partes.append("[CONTEXTO] Propón valor para las cajas vacías/débiles y NO CONSTA en las que no consten: el aplicar del equipo solo rellena cajas vacías. Esta ejecución no tiene herramientas de búsqueda: rige la regla de oro.")
+        return "\n\n".join(partes)
+    if stage == "referentes":
+        # el investigador espera su bloque <FICHA> con los campos de su contrato.
+        f = job.get("ficha") or {}
+        partes = ["<FICHA>\n" + "\n".join([
+            "nicho: " + str(f.get("nicho") or ""),
+            "que_vende: " + str(f.get("diferenciador") or ""),
+            "a_quien_ayuda: " + str(f.get("preferencias") or ""),
+            "estrategia: " + str(f.get("strategy") or ""),
+            "referentes_cliente: " + str(job.get("investigacion") or "")[:3000],
+        ]) + "\n</FICHA>"]
+        if job.get("web"):
+            partes.append(f'<MATERIAL tipo="web">URL de la marca: {job.get("web")}</MATERIAL>')
+        partes.append("[CONTEXTO] Esta ejecución NO dispone de herramientas de búsqueda web: aplica el MODO SIN BÚSQUEDA (candidatos marcados «candidato por verificar — sin búsqueda» en `razon` y declarado en `nota`); el equipo edita y aprueba antes de usar.")
+        return "\n\n".join(partes)
     return ""
 
 
@@ -395,6 +504,8 @@ PROMPT_FICHEROS = {
     "redaccion": "PROMPT-AGENTE-REDACCTOR.md",
     "yt_recoleccion": "PROMPT-AGENTE-INVESTIGADOR-YT.md",
     "yt_redaccion": "PROMPT-AGENTE-REDACCION-YT.md",
+    "ficha": "PROMPT-AGENTE-FICHA.md",
+    "referentes": "PROMPT-AGENTE-INVESTIGADOR.md",
 }
 
 
@@ -505,10 +616,21 @@ FIXTURE_JOB = {
     "style_proposal": "Reel cara a cámara, luz natural, energía alta sin gritar; cortes secos.",
     "nicho_informe": "", "perfil_cliente": "", "playbook": "",
     "estrategia_medios": "", "estrategia_funnel": "", "estrategia_estado": "", "kw_default": "entrenamiento menopausia",
+    "ficha_estado": "", "referentes_estado": "", "web": "https://ejemplo-laura.demo", "investigacion": "", "onb_notas": "",
 }
 
 # respuestas LLM simuladas por etapa (lo mínimo para recorrer el ciclo del fixture)
 FIXTURE_LLM = {
+    "ficha": {"nicho": "Fuerza y movilidad para mujeres 40-55 — plan de 12 semanas (fixture)",
+              "voz": "Directa, de tú, imperativos cortos; «sin humo ni milagros» (dicho en la call)",
+              "diferenciador": "NO CONSTA", "historia": "NO CONSTA", "preferencias": "NO CONSTA",
+              "experiencia": "NO CONSTA", "strategy": "NO CONSTA", "contacto": "NO CONSTA", "notas": "NO CONSTA"},
+    "referentes": {"fiables": [
+        {"handle": "@fuerza40real", "nombre": "Fuerza 40+", "razon": "ya citado en el material del nicho; candidato por verificar — sin búsqueda en esta ejecución"},
+        {"handle": "@menopausiaenforma", "nombre": "Menopausia en forma", "razon": "candidato por verificar — sin búsqueda en esta ejecución"},
+        {"handle": "@entrenafuerte50", "nombre": "Entrena Fuerte 50", "razon": "candidato por verificar — sin búsqueda en esta ejecución"}],
+        "mapa": [{"handle": "@fuerza40real", "nombre": "Fuerza 40+"}, {"handle": "@menopausiaenforma", "nombre": "Menopausia en forma"}],
+        "nota": "Candidatos de conocimiento general — esta ejecución no dispone de búsqueda; verificar en recolección (fixture demo)."},
     "informe": {"material": {"captura": "Save2Skill manual, 2026-09-30", "avisos": ""},
                 "diagnostico": {"deseo_dominante": "fuerza sin lesionarse", "awareness": "3 de 5 — comparan soluciones [O2]",
                                 "sofisticacion": "3 de 5 — mecanismo gana a claim plana [O1]", "evidencia": "[O1] [O2]"},
@@ -588,6 +710,16 @@ def ejecutar_etapa(stage: str, job: dict, cfg: dict, prompt_dir: str, simulada_l
         if not listo:
             return None  # skip esperando material (no es error)
         stage = "informe"
+    # circuito de arranque (2026-10-02): con propuesta ya pendiente de aprobación en /admin,
+    # la etapa NO se repite (el estado se queda hasta que se aplique o descarte).
+    if stage == "ficha" and (job.get("ficha_estado") or "") == "propuesta":
+        return None
+    if stage == "referentes" and (job.get("referentes_estado") or "") == "propuesta":
+        return None
+    if stage == "ficha" and not simulada_llm:
+        # presencia digital: si el onboarding trae URL, se lee la web (best-effort) como material
+        job = dict(job)
+        job["_web_fetch"] = fetch_web_texto(job.get("web") or "")
     system = cargar_prompt(prompt_dir, stage)
     if stage in ("redaccion", "yt_redaccion"):
         job = dict(job)
@@ -604,6 +736,8 @@ def ejecutar_etapa(stage: str, job: dict, cfg: dict, prompt_dir: str, simulada_l
         data = extraer_json(texto)
         if data is None or not isinstance(data, dict):
             raise RuntimeError("la respuesta del LLM no contiene un objeto JSON parseable")
+    if stage == "ficha":
+        data = limpia_ficha(data)  # fuera NO CONSTA/vacíos antes de validar y postear
     if stage == "redaccion":
         fallo = valida_redaccion(data, cliente)
     elif stage == "yt_redaccion":
@@ -665,7 +799,7 @@ def main() -> int:
             log(f"[FIXTURE] demo integrado: job Laura (id 1) + respuestas LLM simuladas — sin portal ni LLM")
             log(f"[WARN] PROMPT_DIR no existe ({prompt_dir}) ni fallback local: el ciclo fallará en cargar_prompt (así se ve el fallo)")
         job = dict(FIXTURE_JOB)
-        estados = ["recoleccion", "informe", "perfil", "playbook", "estrategia", "redaccion"]
+        estados = ["ficha", "referentes", "recoleccion", "informe", "perfil", "playbook", "estrategia", "redaccion"]
         total_post = 0
         for estado in estados:
             job["pipeline_status"] = estado
@@ -698,6 +832,13 @@ def main() -> int:
             elif body["stage"] == "estrategia":
                 job["estrategia_medios"] = json.dumps(body["data"]["medios"], ensure_ascii=False)
                 job["estrategia_funnel"] = body["data"]["funnel"]
+            elif body["stage"] == "ficha":
+                job["ficha_estado"] = "propuesta"
+                log("  [GATE] en real: clients.ficha_propuesta pendiente de tu aprobación en /admin — al aplicarla el worker encadena a 'referentes' (simulado: aplicada)")
+                job["ficha_estado"] = "confirmada"
+            elif body["stage"] == "referentes":
+                job["referentes_estado"] = "propuesta"
+                log("  [GATE] en real: Referentes en /admin pendientes de aprobación — al aprobarlos la máquina vuelve a '' y «Analizar» queda disponible")
             elif body["stage"] == "pieces":
                 log(f"  [EFECTO] el worker haría el upsert de {len(body['data']['pieces'])} pieza(s) (mismo código que POST /api/admin/pieces) y pasaría a plan_propuesto")
 

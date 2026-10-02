@@ -1,6 +1,6 @@
 // pages-admin.js — Panel interno: clientes · ficha editable · plan mensual en tabla editable · métricas · drops
 //                    · atribución (form crear link con UTM del vídeo + tablas LINKS/WINNERS)
-import { head, LOGO_SVG, STAGE_LABELS, STATUS_LABELS } from "./brand.js";
+import { head, LOGO_SVG, STAGE_LABELS, STATUS_LABELS, ico, ICO_RUNTIME } from "./brand.js";
 
 const ADMIN_CSS = `
   body{min-height:100vh;}
@@ -74,6 +74,39 @@ const ADMIN_CSS = `
   .tabla-c tr.dirty{background:#F5EFDF;}
   .tabla-c tr.nueva{background:#EDF2EC;}
   .tabla-c td.vacia{padding:16px;color:var(--gris);text-align:center;font-style:italic;}
+  /* ---- centro de mandos: journey de etapas ---- */
+  .journey{display:grid;grid-template-columns:repeat(auto-fit,minmax(148px,1fr));gap:8px;margin-top:14px;}
+  .etapa{border:1px solid var(--linea);border-radius:10px;padding:9px 11px;background:#fff;}
+  .etapa.hecha{border-color:#2E6B4F;}
+  .etapa.en_curso{border-color:#B07D2B;}
+  .etapa.bloqueada{border-style:dashed;border-color:var(--gris);}
+  .etapa.error{border-color:var(--rojo);background:#FBF1EF;}
+  .etapa .et-top{display:flex;align-items:center;gap:7px;}
+  .etapa .et-dot{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;color:#fff;flex:none;}
+  .etapa .et-dot:empty{width:7px;height:7px;}
+  .etapa .et-lbl{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--tinta);}
+  .etapa.pendiente .et-lbl{color:var(--gris);}
+  .etapa .et-note{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10.5px;color:var(--gris);margin-top:5px;line-height:1.35;}
+  .mesaline{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;}
+  .mesaline .resumen{display:inline-flex;align-items:center;gap:7px;background:#fff;border:1px solid var(--linea);border-radius:999px;padding:6px 13px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11.5px;color:var(--tinta);}
+  .mesaline .resumen b{font-weight:700;}
+  /* ---- mesa de guiones: calendario quincenal (espejo del del cliente) ---- */
+  .mesnav{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;}
+  .mesnav .m{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:13px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;}
+  .mesnav button{background:none;border:1px solid var(--linea);border-radius:8px;padding:10px 16px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:13px;cursor:pointer;}
+  .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:7px;}
+  .cal .dow{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:9.5px;letter-spacing:.12em;color:var(--gris);text-transform:uppercase;text-align:center;padding-bottom:2px;}
+  .cal .dia{min-height:96px;border:1px solid var(--linea);border-radius:8px;padding:8px;background:#fff;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;color:var(--gris);}
+  .cal .dia.q2{background:transparent;border-style:dashed;opacity:.75;}
+  .cal .dia.out{background:transparent;border-style:dashed;color:var(--gris-suave);}
+  .cal .dia.hoy{border:1.5px solid var(--rojo);}
+  .cal .pieza{margin-top:6px;font-size:12px;line-height:1.35;color:var(--tinta);border-top:2px solid var(--linea);padding-top:5px;cursor:pointer;}
+  .cal .pieza:hover{background:var(--crema);}
+  .cal .pieza.sel{background:#F5EFDF;outline:1.5px solid var(--tinta);outline-offset:1px;}
+  .cal .pieza .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:1px;}
+  .cal .pieza .st{display:block;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:8.5px;letter-spacing:.1em;margin-top:3px;text-transform:uppercase;}
+  .leyenda{display:flex;gap:18px;flex-wrap:wrap;margin-top:16px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--gris);}
+  .leyenda .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;}
   /* ---- móvil: una columna, secciones con scroll-x para tablas anchas, inputs 16px (sin zoom iOS) ---- */
   @media (max-width:720px){
     .fichagrid{grid-template-columns:1fr;}
@@ -98,6 +131,11 @@ const ADMIN_CSS = `
     th{white-space:normal;}
     td{font-size:14px;}
     .rend{white-space:normal;}
+    .journey{grid-template-columns:1fr 1fr;}
+    .cal{gap:4px;grid-template-columns:repeat(7,minmax(0,1fr));}
+    .cal .dia{min-height:58px;padding:5px;font-size:9.5px;}
+    .cal .pieza{font-size:10.5px;overflow:hidden;}
+    .cal .pieza .st{display:none;}
   }
 `;
 
@@ -147,10 +185,11 @@ export function adminPage() {
   (function(){
     const $ = (s) => document.querySelector(s);
     const esc = ${esc.toString()};
+    ${ICO_RUNTIME}
     const STAGE = ${JSON.stringify(STAGE_LABELS)};
     const STATUS = ${JSON.stringify(STATUS_LABELS)};
     const TIERS = { plan: 'PLAN', produccion: 'PRODUCCIÓN', full: 'FULL' };
-    const LEAD_EST = { recibida: 'RECIBIDA', atendida: 'ATENDIDA', call_venta: 'CALL DE VENTA', confirmado: 'CONFIRMADO', cliente: 'CLIENTE ✓' };
+    const LEAD_EST = { recibida: 'RECIBIDA', atendida: 'ATENDIDA', call_venta: 'CALL DE VENTA', confirmado: 'CONFIRMADO', cliente: 'CLIENTE' };
     const FORMATOS = { reel: 'REEL', story: 'STORY', short: 'SHORT', tiktok: 'TIKTOK', linkedin: 'LINKEDIN', carrusel: 'CARRUSEL', yt_long: 'YT LARGO' };
     // P2 pipeline de análisis: etiqueta legible por estado (máquina de estados en clients.pipeline_status)
     // Rama YouTube largo (F1/F2): yt_recoleccion → yt_redaccion → plan_propuesto (mismo runner).
@@ -163,7 +202,7 @@ export function adminPage() {
     const PLAN_LBL = { '3m': 'Trimestral — 2.997 €', '6m': 'Semestral — 5.390 €', '12m': 'Anual — 10.190 €', monthly: 'Mensual — 999 €/mes' };
     const fmtK = (n) => n >= 1000 ? (n/1000).toFixed(1).replace('.', ',') + 'k' : String(n ?? 0);
     const mb = (b) => b ? (b / 1048576).toFixed(1) + ' MB' : '—';
-    const S = { view: 'panel', cid: null, D: null, clients: [], drops: [], dirty: {}, newRows: [], nid: 0, lid: null, lead: null, verConvertidas: false, attr: null, stripe: null };
+    const S = { view: 'panel', cid: null, D: null, clients: [], drops: [], dirty: {}, newRows: [], nid: 0, lid: null, lead: null, verConvertidas: false, attr: null, stripe: null, mesa: null, mandos: null };
 
     async function api(path, opts) {
       if (typeof path !== 'string' || path.charAt(0) !== '/' || path.indexOf('//') !== -1) throw new Error('Ruta no permitida');
@@ -185,8 +224,10 @@ export function adminPage() {
     function renderPanel() {
       $('#view').innerHTML =
         '<h1>Operación diaria</h1><div class="sub">clientes · fichas · planes · estados · métricas · drops</div>' +
-        '<div class="sub" style="margin-top:12px;"><button class="linkbtn" id="navattr" style="font-size:11px;letter-spacing:.12em;">⚡ Atribución — links con UTM · winners</button>' +
-        ' <button class="linkbtn" id="navstripe" style="font-size:11px;letter-spacing:.12em;">💳 Stripe — ejecutar setup / ver links</button></div>' +
+        '<div class="sub" style="margin-top:12px;">' +
+        '<button class="linkbtn" id="navmesa" style="font-size:11px;letter-spacing:.12em;margin-right:18px;">' + ico('check') + ' Mesa de guiones — la quincena propuesta, pieza a pieza</button>' +
+        '<button class="linkbtn" id="navattr" style="font-size:11px;letter-spacing:.12em;margin-right:18px;">' + ico('rayo') + ' Atribución — links con UTM · winners</button>' +
+        '<button class="linkbtn" id="navstripe" style="font-size:11px;letter-spacing:.12em;">' + ico('tarjeta') + ' Stripe — ejecutar setup / ver links</button></div>' +
         '<section><h2>Buzón de feedback</h2><div id="tbuzon"></div></section>' +
         '<section><h2>Solicitudes de llamada (formulario + manual)</h2>' +
           '<div style="margin-bottom:14px;"><button class="btn sec mini" id="l_new">+ Nueva solicitud (manual)</button>' +
@@ -225,6 +266,7 @@ export function adminPage() {
       $('#tdrops').innerHTML = S.drops.length ? '<table><tr><th>Fecha</th><th>Cliente</th><th>Pieza</th><th>Fichero</th><th>Tamaño</th></tr>' +
         S.drops.map((a) => '<tr><td>' + esc(a.uploaded_at) + '</td><td>' + esc(a.client_name) + '</td><td>' + esc(a.day) + ' — ' + esc(a.title) + '</td><td class="mono">' + esc(a.filename) + '</td><td>' + mb(a.size) + '</td></tr>').join('') + '</table>'
         : '<p style="color:var(--gris);">Sin vídeos recibidos aún.</p>';
+      $('#navmesa').onclick = () => abrirMesa();
       $('#navattr').onclick = () => abrirAtribucion();
       $('#navstripe').onclick = () => abrirStripe();
       const TIPO_LBL = { bug: ['BUG', 'var(--rojo)'], feature: ['PROPUESTA', 'var(--tinta)'], otro: ['OTRO', 'var(--gris)'], gancho: ['GANCHO', 'var(--gris)'], pieza: ['PIEZA', 'var(--gris)'], voto: ['VOTO', 'var(--gris)'] };
@@ -244,9 +286,9 @@ export function adminPage() {
               nota = nota.split(String.fromCharCode(10))[0];
               return '<tr><td><span class="tipochip" style="border-color:' + col + ';color:' + col + ';">' + lbl + '</span></td>' +
                 '<td><b>' + esc(r.client_name) + '</b></td><td class="rend">' + esc(donde || '—') + '</td>' +
-                '<td>' + esc(nota.slice(0, 90)) + (r.status === 'hecho' ? ' <span style="color:#2E6B4F;">✓</span>' : '') + '</td>' +
+                '<td>' + esc(nota.slice(0, 90)) + (r.status === 'hecho' ? ' <span style="color:#2E6B4F;">' + ico('check') + '</span>' : '') + '</td>' +
                 '<td class="rend">' + esc(String(r.created_at).slice(5, 10)) + '</td>' +
-                '<td>' + (r.status === 'nuevo' ? '<button class="btn sec mini" data-visto="' + r.id + '">Visto ✓</button>' : '') + '</td></tr>';
+                '<td>' + (r.status === 'nuevo' ? '<button class="btn sec mini" data-visto="' + r.id + '">Visto ' + ico('check') + '</button>' : '') + '</td></tr>';
             }).join('') + '</table>'
           : '<p style="color:var(--gris);">Sin feedback pendiente. Buen síntoma.</p>');
       document.querySelectorAll('[data-visto]').forEach((b) => b.onclick = async () => {
@@ -263,7 +305,7 @@ export function adminPage() {
         ? '<table><tr><th>Fecha</th><th>Nombre</th><th>Estado</th><th>Contacto</th><th>Marca / nicho</th><th>Mensaje</th><th></th></tr>' + leads.map((l) =>
             '<tr><td class="rend">' + esc(String(l.created_at).slice(5, 10)) + '</td>' +
             '<td><button class="linkbtn" data-lid="' + l.id + '"><b>' + esc(l.nombre) + '</b></button></td>' +
-            '<td><span class="tipochip" style="border-color:' + (chipLead[l.status] || 'var(--gris)') + ';color:' + (chipLead[l.status] || 'var(--gris)') + ';">' + esc((LEAD_EST[l.status] || l.status).toUpperCase()) + '</span></td>' +
+            '<td><span class="tipochip" style="border-color:' + (chipLead[l.status] || 'var(--gris)') + ';color:' + (chipLead[l.status] || 'var(--gris)') + ';">' + esc((LEAD_EST[l.status] || l.status).toUpperCase()) + (l.status === 'cliente' ? ' ' + ico('check') : '') + '</span></td>' +
             '<td>' + esc(l.email) + (l.telefono ? '<br><span class="rend">' + esc(l.telefono) + '</span>' : '') + '</td>' +
             '<td>' + esc(l.marca) + (l.instagram ? '<br><span class="rend">' + esc(l.instagram) + '</span>' : '') + '</td>' +
             '<td>' + esc((l.mensaje || '—').slice(0, 80)) + '</td>' +
@@ -343,7 +385,7 @@ export function adminPage() {
           '<div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:16px;">' +
             '<select class="mini" id="lestado" style="width:auto;min-width:170px;">' +
               estados.map(([k, v]) => '<option value="' + k + '"' + (l.status === k ? ' selected' : '') + '>' + v + '</option>').join('') + '</select>' +
-            '<span class="tipochip" style="border-color:' + (chipCol[l.status] || 'var(--gris)') + ';color:' + (chipCol[l.status] || 'var(--gris)') + ';">' + esc(LEAD_EST[l.status] || l.status) + '</span>' +
+            '<span class="tipochip" style="border-color:' + (chipCol[l.status] || 'var(--gris)') + ';color:' + (chipCol[l.status] || 'var(--gris)') + ';">' + esc(LEAD_EST[l.status] || l.status) + (l.status === 'cliente' ? ' ' + ico('check') : '') + '</span>' +
             (l.status === 'confirmado' ? '<button class="btn" id="convertir">Crear cliente e iniciar onboarding →</button>' : '') +
             (l.status === 'cliente' ? '<button class="btn sec" id="irficha">Abrir ficha del cliente →</button>' : '') +
           '</div><div class="fb" id="l_fb"></div>' +
@@ -492,7 +534,7 @@ export function adminPage() {
           '<div style="margin-top:6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">' +
             '<input type="file" id="th_' + id + '" accept=".jpg,.jpeg,.png,.webp" style="font-size:12px;max-width:180px;">' +
             '<button class="btn sec mini" data-thumb="' + id + '">Subir diseño</button>' +
-            '<span class="rend" id="thfb_' + id + '">' + (p.thumb_key ? '✓ diseño subido' : 'sin diseño — se sube sin thumbnail propia') + '</span>' +
+            '<span class="rend" id="thfb_' + id + '">' + (p.thumb_key ? ico('check') + ' diseño subido' : 'sin diseño — se sube sin thumbnail propia') + '</span>' +
           '</div></div>' +
         (shorts.length
           ? '<div><label>Plan de recycling (shorts)</label><div class="rend">' + shorts.map((s) => esc('[' + ((s && s.n) || '?') + '] ' + ((s && s.rango) || '') + ' — ' + ((s && s.titulo) || ''))).join('<br>') + '</div></div>'
@@ -516,7 +558,7 @@ export function adminPage() {
           '<button class="btn" id="guardar" disabled>Guardar cambios</button>' +
           '<button class="btn sec" id="descartar" disabled>Descartar</button>' +
           '<button class="btn sec" id="nueva">+ Nueva pieza</button>' +
-          '<button class="btn" id="propose" style="background:var(--rojo);border-color:var(--rojo);">⚡ Proponer mes siguiente</button>' +
+          '<button class="btn" id="propose" style="background:var(--rojo);border-color:var(--rojo);">' + ico('rayo') + ' Proponer mes siguiente</button>' +
           '<span class="spacer">edita en la tabla · lo tocado queda en ámbar</span></div>' +
           '<div class="fb" id="t_fb"></div>' +
           '<div class="scrollx"><table class="tabla-c">' +
@@ -549,7 +591,7 @@ export function adminPage() {
         // P2 Stripe — pago: mismo patrón que en la ficha de solicitud (PATCH /pago del cliente)
         '<section><h2>Pago</h2><div id="pagobox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
         '<section><h2>Referentes del nicho</h2><div id="refbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
-        '<section><h2>Pipeline de análisis</h2><div id="pipelinebox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
+        '<section><h2>Centro de mandos</h2><div id="mandosbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
         '<section><h2>Estrategia de cliente</h2><div id="estrbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
         '<section><h2>Estilo predefinido (pre-onboarding)</h2>' +
           '<div id="stylebox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
@@ -575,7 +617,7 @@ export function adminPage() {
                 const link = esWa ? c.contacto + '?text=' + encodeURIComponent(a.texto) : '#';
                 return '<tr><td>' + esc(a.created_at.slice(0, 10)) + '</td><td>' + esc(a.texto) + '</td>' +
                 '<td style="white-space:nowrap;">' + (esWa ? '<a class="btn sec mini" style="text-decoration:none;" target="_blank" rel="noopener" href="' + esc(link) + '">WhatsApp</a> ' : '') +
-                '<button class="btn mini" data-av="' + a.id + '">Enviado ✓</button></td></tr>';
+                '<button class="btn mini" data-av="' + a.id + '">Enviado ' + ico('check') + '</button></td></tr>';
               }).join('') + '</table>'
             : '<p style="color:var(--gris);">Sin avisos pendientes.</p>') + '</section>' +
         '<section><h2>Conexión Instagram (publicar como cliente)</h2><div id="socialbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
@@ -633,7 +675,7 @@ export function adminPage() {
       };
       renderReferentes();
       renderPropuestaFicha();
-      renderPipeline();
+      renderMandos();
       renderEstrategia();
       renderPago(); // P2 Stripe: sección Pago (async, no bloquea el resto de la ficha)
       cargarSocial();
@@ -655,7 +697,7 @@ export function adminPage() {
           const d = await r.json().catch(() => ({}));
           if (!r.ok) throw new Error(d.error || 'Error');
           const s = document.getElementById('thfb_' + id);
-          if (s) s.textContent = '✓ diseño subido (' + Math.round((d.size || 0) / 1024) + ' KB)';
+          if (s) s.innerHTML = ico('check') + ' diseño subido (' + Math.round((d.size || 0) / 1024) + ' KB)';
           fb('#t_fb', 'Diseño de thumbnail guardado — el upload lo fija al publicar', true);
         } catch (e) { fb('#t_fb', e.message, false); }
         b.disabled = false; b.textContent = 'Subir diseño';
@@ -669,9 +711,9 @@ export function adminPage() {
         prop.disabled = true; prop.textContent = 'Generando…';
         try {
           const r = await api('/api/admin/propose/' + S.cid, {method:'POST'});
-          fb('#t_fb', '⚡ ' + r.propuestas + ' propuestas para ' + r.mes + ' (basadas en: ' + r.ganadoras.join(' / ') + ') — revísalas en la tabla', true);
+          fb('#t_fb', r.propuestas + ' propuestas para ' + r.mes + ' (basadas en: ' + r.ganadoras.join(' / ') + ') — revísalas en la tabla', true);
           const d = await api('/api/admin/client/' + S.cid); S.D = d; renderCliente();
-        } catch (e) { fb('#t_fb', e.message, false); prop.disabled = false; prop.textContent = '⚡ Proponer mes siguiente'; }
+        } catch (e) { fb('#t_fb', e.message, false); prop.disabled = false; prop.innerHTML = ico('rayo') + ' Proponer mes siguiente'; }
       };
       const nueva = $('#nueva'); if (nueva) nueva.onclick = () => {
         S.newRows.push({ id: 'new-' + (++S.nid), day: siguienteDia(), title: '', stage: 'educar', why: '', bullets: [], script: '', format: 'reel', metrics: null });
@@ -706,7 +748,7 @@ export function adminPage() {
       try { prop = JSON.parse(c.ficha_propuesta || ''); } catch (e) {}
       if (!prop || typeof prop !== 'object' || Array.isArray(prop)) {
         box.innerHTML = '<p style="color:var(--rojo);">Propuesta ilegible — descártala y pide una nueva al agente.</p>' +
-          '<p style="margin-top:10px;"><button class="btn sec mini" id="fp_descartar" style="color:var(--rojo);border-color:var(--rojo);">✕ Descartar propuesta</button></p>';
+          '<p style="margin-top:10px;"><button class="btn sec mini" id="fp_descartar" style="color:var(--rojo);border-color:var(--rojo);">' + ico('x') + ' Descartar propuesta</button></p>';
         $('#fp_descartar').onclick = () => decidirPropuestaFicha('descartar');
         return;
       }
@@ -720,8 +762,8 @@ export function adminPage() {
         (prop.updated_at ? '<p class="hint" style="margin-top:0;">Recibida el ' + esc(String(prop.updated_at)) + ' (UTC)</p>' : '') +
         filas +
         '<div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap;">' +
-        '<button class="btn" id="fp_aplicar">✓ Aplicar propuesta</button>' +
-        '<button class="btn sec" id="fp_descartar" style="color:var(--rojo);border-color:var(--rojo);">✕ Descartar propuesta</button></div>' +
+        '<button class="btn" id="fp_aplicar">' + ico('check') + ' Aplicar propuesta</button>' +
+        '<button class="btn sec" id="fp_descartar" style="color:var(--rojo);border-color:var(--rojo);">' + ico('x') + ' Descartar propuesta</button></div>' +
         '<div class="fb" id="fp_fb"></div>';
       $('#fp_aplicar').onclick = () => decidirPropuestaFicha('aplicar');
       $('#fp_descartar').onclick = () => decidirPropuestaFicha('descartar');
@@ -774,14 +816,14 @@ export function adminPage() {
       const d = S.ref.data;
       if (!d) {
         box.innerHTML = '<p style="color:var(--rojo);">Propuesta ilegible — descártala y pide una nueva al agente.</p>' +
-          '<p style="margin-top:10px;"><button class="btn sec mini" id="ref_descartar" style="color:var(--rojo);border-color:var(--rojo);">✕ Descartar propuesta</button></p>';
+          '<p style="margin-top:10px;"><button class="btn sec mini" id="ref_descartar" style="color:var(--rojo);border-color:var(--rojo);">' + ico('x') + ' Descartar propuesta</button></p>';
         const rd = $('#ref_descartar'); if (rd) rd.onclick = descartarReferentes;
         return;
       }
       const editable = estado === 'propuesta' || S.ref.edit;
       if (!editable) {
         box.innerHTML =
-          '<p style="font-size:15px;color:#2E6B4F;">✓ Referentes aprobados — fijados para el análisis de guiones y la skill del nicho.</p>' +
+          '<p style="font-size:15px;color:#2E6B4F;">' + ico('check') + ' Referentes aprobados — fijados para el análisis de guiones y la skill del nicho.</p>' +
           '<label style="margin-top:12px;">Fiables (van a análisis profundo)</label>' +
           d.fiables.map((f) => '<div class="refitem"><span class="tipochip">FIABLE</span>' +
             '<a class="reflink" target="_blank" rel="noopener" href="https://instagram.com/' + esc(String(f.handle || '').replace(/^@/, '')) + '">' + esc(f.handle) + '</a> — ' + esc(f.nombre) +
@@ -798,7 +840,7 @@ export function adminPage() {
         '<span class="tipochip">FIABLE</span>' +
         '<input id="ref_f_h_' + i + '" value="' + esc(f.handle || '') + '" placeholder="@handle">' +
         '<input id="ref_f_n_' + i + '" value="' + esc(f.nombre || '') + '" placeholder="Nombre">' +
-        '<button class="refdel" data-refdel="f' + i + '" title="Quitar fiable">✕</button>' +
+        '<button class="refdel" data-refdel="f' + i + '" title="Quitar fiable">' + ico('x') + '</button>' +
         '<input id="ref_f_r_' + i + '" class="refrazon" value="' + esc(f.razon || '') + '" placeholder="Por qué es fiable (opcional)">' +
         '</div>';
       const cardM = (m, i) =>
@@ -806,7 +848,7 @@ export function adminPage() {
         '<span class="tipochip" style="border-color:var(--linea);color:var(--gris);">MAPA</span>' +
         '<input id="ref_m_h_' + i + '" value="' + esc(m.handle || '') + '" placeholder="@handle">' +
         '<input id="ref_m_n_' + i + '" value="' + esc(m.nombre || '') + '" placeholder="Nombre">' +
-        '<button class="refdel" data-refdel="m' + i + '" title="Quitar del mapa">✕</button>' +
+        '<button class="refdel" data-refdel="m' + i + '" title="Quitar del mapa">' + ico('x') + '</button>' +
         '</div>';
       box.innerHTML =
         (estado === 'propuesta'
@@ -819,9 +861,9 @@ export function adminPage() {
         (d.mapa.length ? d.mapa.map(cardM).join('') : '<p style="color:var(--gris);font-size:14px;">Vacío.</p>') +
         (d.mapa.length < 5 ? '<p style="margin-top:6px;"><button class="btn sec mini" id="ref_addm">+ Añadir al mapa</button></p>' : '') +
         '<div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap;">' +
-        '<button class="btn" id="ref_aprobar">' + (estado === 'propuesta' ? '✓ Aprobar referentes' : 'Guardar referentes') + '</button>' +
+        '<button class="btn" id="ref_aprobar">' + (estado === 'propuesta' ? ico('check') + ' Aprobar referentes' : 'Guardar referentes') + '</button>' +
         (estado === 'propuesta'
-          ? '<button class="btn sec" id="ref_descartar" style="color:var(--rojo);border-color:var(--rojo);">✕ Descartar propuesta</button>'
+          ? '<button class="btn sec" id="ref_descartar" style="color:var(--rojo);border-color:var(--rojo);">' + ico('x') + ' Descartar propuesta</button>'
           : '<button class="btn sec" id="ref_cancelar">Cancelar edición</button>') +
         '</div><p class="hint">Al aprobar quedan fijados para el análisis (top 10 % orgánico de cada cuenta, ads de Meta Ad Library) y la skill del nicho.</p>' +
         '<div class="fb" id="ref_fb"></div>';
@@ -847,7 +889,7 @@ export function adminPage() {
           S.D.client.referentes_propuestos = JSON.stringify({ fiables: r.referentes.fiables, mapa: r.referentes.mapa });
           S.ref.edit = false;
           renderReferentes();
-          fb('#ref_fb', 'Referentes aprobados ✓', true);
+          fb('#ref_fb', 'Referentes aprobados', true);
         } catch (e) { fb('#ref_fb', e.message, false); }
       };
       const rd = $('#ref_descartar');
@@ -867,37 +909,69 @@ export function adminPage() {
         fb('#f_fb', 'Propuesta de referentes descartada', true);
       } catch (e) { fb('#ref_fb', e.message, false); }
     }
-    // ================= PIPELINE DE ANÁLISIS (P2) =================
-    // Máquina de estados en clients.pipeline_status: '' → recoleccion → informe → perfil →
-    // playbook → estrategia → redaccion → plan_propuesto. El runner (n8n) hace el trabajo por
-    // hooks (pipeline-queue/pipeline-result); aquí Pablo arranca el análisis (⚡ Analizar, que
-    // exige referentes aprobados), sirve material manual mientras JEV no corre y fija la kw
-    // del auto-link UTM (kw_default → cada toma aprobada genera/reutiliza su link).
-    function renderPipeline() {
-      const box = $('#pipelinebox');
+    // ================= CENTRO DE MANDOS (2026-10-02) =================
+    // Absorbe el antiguo renderPipeline: barra del journey con las etapas REALES del cliente
+    // (GET /api/admin/client/:id/mandos → estado + note por etapa), contadores de la mesa de
+    // guiones y de la forense, acción contextual de la etapa activa y el material manual + kw
+    // del auto-link UTM que ya existían.
+    // Máquina de estados: '' → recoleccion → informe → perfil → playbook → estrategia →
+    // redaccion → plan_propuesto → plan_enviado → forense (vuelve a '' al cerrar el ciclo).
+    const ETAPA_EST = {
+      hecha: { col: '#2E6B4F', icono: 'check', lbl: 'HECHA' },
+      en_curso: { col: '#B07D2B', icono: 'refresco', lbl: 'EN CURSO' },
+      pendiente: { col: 'var(--gris-suave)', icono: '', lbl: 'PENDIENTE' },
+      bloqueada: { col: 'var(--gris)', icono: 'candado', lbl: 'BLOQUEADA' },
+      error: { col: 'var(--rojo)', icono: 'alerta', lbl: 'ERROR' },
+    };
+    const ACCION_ICO = { analizar: 'rayo', reintentar: 'refresco', autorizar: 'check', enviar: 'flecha', mesa: 'ojo', referentes: 'usuario', forense: 'ojo' };
+    const irA = (sel) => { const el = $(sel); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+    async function renderMandos() {
+      const box = $('#mandosbox');
       if (!box) return;
+      let M;
+      try { M = await api('/api/admin/client/' + S.cid + '/mandos'); }
+      catch (e) { box.innerHTML = '<div class="fb bad">No se pudo cargar el centro de mandos: ' + esc(e.message) + '</div>'; return; }
+      if (!document.body.contains(box)) return; // la ficha se cerró mientras cargaba
+      S.mandos = M;
       const c = S.D.client;
-      const estado = c.pipeline_status || '';
-      const activo = PIPE_ACTIVO.indexOf(estado) !== -1;
-      const refsOk = c.referentes_estado === 'aprobada';
-      let motivo = '';
-      if (!refsOk) motivo = 'requiere referentes aprobados — revísalos y apruébalos en «Referentes del nicho»';
-      else if (activo) motivo = 'pipeline en marcha (' + (PIPELINE[estado] || estado) + ')';
-      const puede = refsOk && !activo;
-      const colChip = estado === 'plan_propuesto' ? '#2E6B4F' : (activo ? '#B07D2B' : 'var(--gris)');
+      const estado = M.client.pipeline_status || '';
+      const esError = (M.client.pipeline_note || '').indexOf('ERROR:') === 0;
+      const colChip = esError ? 'var(--rojo)' : (['plan_enviado', 'forense'].indexOf(estado) !== -1 ? '#2E6B4F' : (estado ? '#B07D2B' : 'var(--gris)'));
+      const etapas = (M.etapas || []).map((e) => {
+        const d = ETAPA_EST[e.estado] || ETAPA_EST.pendiente;
+        return '<div class="etapa ' + esc(e.estado) + '"' + (e.note ? ' title="' + esc(e.note) + '"' : '') + '>' +
+          '<div class="et-top"><span class="et-dot" style="background:' + d.col + '">' + (d.icono ? ico(d.icono, 10) : '') + '</span>' +
+          '<span class="et-lbl">' + esc(e.label) + '</span></div>' +
+          (e.note ? '<div class="et-note">' + esc(e.note) + '</div>' : '') + '</div>';
+      }).join('');
+      const acc = M.accion || null;
+      const botonAcc = acc && acc.tipo !== 'forense'
+        ? '<button class="btn" id="mnd_accion" data-tipo="' + esc(acc.tipo) + '">' + ico(ACCION_ICO[acc.tipo] || 'flecha') + ' ' + esc(acc.label) + '</button>' +
+          (acc.note ? '<span class="hint" style="margin:0;">' + esc(acc.note) + '</span>' : '')
+        : (acc && acc.tipo === 'forense' ? '<span class="hint" style="margin:0;">Ciclo en revisión forense — se cierra al aprobar todos los análisis.</span>' : '');
+      const puedeArrancar = !!(acc && acc.tipo === 'analizar');
+      const mesa = M.mesa || {}, fore = M.forense || {}, q = mesa.quincena;
       box.innerHTML =
         '<div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;">' +
           '<span class="tipochip" style="border-color:' + colChip + ';color:' + colChip + ';">' + esc(PIPELINE[estado] || 'sin iniciar') + '</span>' +
-          (c.pipeline_note ? '<span class="rend">' + esc(c.pipeline_note) + '</span>' : '') +
-          '<button class="btn mini" id="pipe_analizar"' + (puede ? '' : ' disabled') + '>⚡ Analizar</button>' +
-          '<button class="btn sec mini" id="pipe_analizar_yt"' + (puede ? '' : ' disabled') + '>⚡ Analizar (YouTube largo)</button>' +
-          (!puede && motivo ? '<span class="hint" style="margin:0;">' + motivo + '</span>' : '') +
+          (M.client.pipeline_note ? '<span class="rend">' + esc(M.client.pipeline_note) + '</span>' : '') +
+        '</div>' +
+        '<div class="journey">' + etapas + '</div>' +
+        '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px;">' + botonAcc +
+          '<button class="btn sec mini" id="pipe_analizar_yt"' + (puedeArrancar ? '' : ' disabled') + '>' + ico('rayo') + ' Analizar (YouTube largo)</button>' +
+          (acc && acc.tipo === 'mesa' ? '' : '<button class="btn sec mini" id="mnd_irmesa">' + ico('ojo') + ' Mesa de guiones</button>') +
+        '</div>' +
+        '<div class="mesaline">' +
+          '<span class="resumen">' + ico('calendario') + ' ' + (q ? esc(q.label) + ' · <b>' + mesa.aprobadas + '/' + mesa.total + '</b> aprobadas' + (mesa.pendientes ? ' · ' + mesa.pendientes + ' pendientes' : '') + (mesa.rechazadas ? ' · ' + mesa.rechazadas + ' rechazadas' : '') : 'sin quincena propuesta') + '</span>' +
+          '<span class="resumen">' + ico('ojo') + ' forense: <b>' + fore.aprobadas + '/' + fore.total + '</b> aprobadas' + (fore.pendientes ? ' · ' + fore.pendientes + ' pendientes' : '') + '</span>' +
+          '<span class="resumen">' + ico('usuario') + ' referentes: ' + (M.referentes.estado === 'aprobada' ? 'aprobados' : (M.referentes.estado === 'propuesta' ? 'propuesta por revisar' : 'sin propuesta')) + '</span>' +
+          '<span class="resumen">' + ico('grafico') + ' material: ' + (M.material.ready ? 'listo (' + M.material.size + ' car.)' : 'sin material manual') + '</span>' +
         '</div>' +
         (estado === 'recoleccion'
           ? '<div style="margin-top:16px;border:1px dashed var(--linea);border-radius:10px;padding:16px;">' +
             '<label>Material manual (fallback mientras JEV no corre)</label>' +
             '<textarea id="pipe_material" rows="8" placeholder="Pega capturas en texto, comentarios, avisos, datos del nicho… lo que alimente al agente de análisis.">' + esc(c.material_bruto || '') + '</textarea>' +
-            '<p style="margin-top:10px;"><button class="btn" id="pipe_matready">Material listo ✓</button>' +
+            '<p style="margin-top:10px;"><button class="btn" id="pipe_matready">Material listo ' + ico('check') + '</button>' +
             '<span class="hint" style="margin-left:12px;">Se guarda y queda servible en la cola del pipeline.</span></p>' +
             ((S.D.recoleccion || []).length
               ? '<label style="margin-top:16px;">Tareas de recolección</label>' +
@@ -912,36 +986,60 @@ export function adminPage() {
           '<div><label>Palabra clave para auto-link UTM</label><input id="pipe_kw" value="' + esc(c.kw_default || '') + '" placeholder="p. ej. mentoría madrid"></div>' +
           '<div><button class="btn sec" id="pipe_kwsave">Guardar kw</button></div><div></div></div>' +
         '<p class="hint">Si hay kw definida, cada toma aprobada genera/reutiliza automáticamente su link /l/{slug} con UTM (campaign=kw · content=video_ref) — ver panel Atribución.</p>' +
-        '<div class="fb" id="pipe_fb2"></div>';
-      const pa = $('#pipe_analizar');
-      if (pa) pa.onclick = async () => {
-        pa.disabled = true; pa.textContent = 'Arrancando…';
-        try {
-          const r = await api('/api/admin/client/' + S.cid + '/analizar', { method: 'POST' });
-          abrirFicha(S.cid, '⚡ Pipeline arrancado: ' + r.tareas + ' tarea(s) de recolección');
-        } catch (e) { fb('#pipe_fb2', e.message, false); pa.disabled = false; pa.textContent = '⚡ Analizar'; }
+        '<div class="fb" id="mnd_fb"></div><div class="fb" id="pipe_fb2"></div>';
+      const ba = $('#mnd_accion');
+      if (ba) ba.onclick = async () => {
+        const tipo = ba.dataset.tipo;
+        if (tipo === 'analizar') {
+          ba.disabled = true; ba.textContent = 'Arrancando…';
+          try {
+            const r = await api('/api/admin/client/' + S.cid + '/analizar', { method: 'POST' });
+            abrirFicha(S.cid, 'Pipeline arrancado: ' + r.tareas + ' tarea(s) de recolección');
+          } catch (e) { fb('#mnd_fb', e.message, false); ba.disabled = false; ba.innerHTML = ico('rayo') + ' Analizar'; }
+          return;
+        }
+        if (tipo === 'reintentar') {
+          await renderMandos();
+          fb('#mnd_fb', 'Estado actualizado — el runner reintenta la etapa solo (cron */5).', true);
+          return;
+        }
+        if (tipo === 'autorizar') { irA('#estrbox'); fb('#mnd_fb', 'Revisa y confirma la estrategia en «Estrategia de cliente» para autorizar la redacción.', true); return; }
+        if (tipo === 'referentes') { irA('#refbox'); fb('#mnd_fb', 'Revisa y aprueba los referentes en «Referentes del nicho».', true); return; }
+        if (tipo === 'mesa') { location.hash = 'mesa/' + S.cid; return; }
+        if (tipo === 'enviar') {
+          const q2 = (S.mandos && S.mandos.mesa && S.mandos.mesa.quincena) || null;
+          if (!confirm('¿Enviar ' + (q2 ? q2.label : 'la quincena') + ' al cliente? Aparecerá completa en su calendario.')) return;
+          ba.disabled = true;
+          try {
+            const r = await api('/api/admin/client/' + S.cid + '/plan-enviar', { method: 'POST' });
+            abrirFicha(S.cid, 'Quincena enviada al cliente: ' + r.piezas + ' piezas (' + r.quincena.label + ')');
+          } catch (e) { fb('#mnd_fb', e.message, false); ba.disabled = false; }
+          return;
+        }
       };
+      const irm = $('#mnd_irmesa');
+      if (irm) irm.onclick = () => { location.hash = 'mesa/' + S.cid; };
       // rama YouTube largo (F1): mismo gate y tareas; estado inicial yt_recoleccion → yt_redaccion
       const pay = $('#pipe_analizar_yt');
       if (pay) pay.onclick = async () => {
         pay.disabled = true; pay.textContent = 'Arrancando…';
         try {
           const r = await api('/api/admin/client/' + S.cid + '/analizar', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rama: 'yt' }) });
-          abrirFicha(S.cid, '⚡ Rama YouTube arrancada: ' + r.tareas + ' tarea(s) de recolección (playbook YT)');
-        } catch (e) { fb('#pipe_fb2', e.message, false); pay.disabled = false; pay.textContent = '⚡ Analizar (YouTube largo)'; }
+          abrirFicha(S.cid, 'Rama YouTube arrancada: ' + r.tareas + ' tarea(s) de recolección (playbook YT)');
+        } catch (e) { fb('#pipe_fb2', e.message, false); pay.disabled = false; pay.innerHTML = ico('rayo') + ' Analizar (YouTube largo)'; }
       };
       const pm = $('#pipe_matready');
       if (pm) pm.onclick = async () => {
         try {
           await api('/api/admin/client/' + S.cid + '/material', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ material: $('#pipe_material').value }) });
-          fb('#pipe_fb', 'Material guardado — servible para el agente ✓', true);
+          fb('#pipe_fb', 'Material guardado — servible para el agente', true);
         } catch (e) { fb('#pipe_fb', e.message, false); }
       };
       const pk = $('#pipe_kwsave');
       if (pk) pk.onclick = async () => {
         try {
           await api('/api/admin/client/' + S.cid + '/estrategia', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kw_default: $('#pipe_kw').value }) });
-          fb('#pipe_fb2', 'Kw guardada ✓', true);
+          fb('#pipe_fb2', 'Kw guardada', true);
         } catch (e) { fb('#pipe_fb2', e.message, false); }
       };
     }
@@ -992,7 +1090,7 @@ export function adminPage() {
           S.D.client.estrategia_estado = 'confirmada';
           const chip = $('#estr_estchip');
           if (chip) { chip.textContent = 'CONFIRMADA'; chip.style.borderColor = '#2E6B4F'; chip.style.color = '#2E6B4F'; }
-          fb('#estr_fb', 'Estrategia guardada y confirmada ✓', true);
+          fb('#estr_fb', 'Estrategia guardada y confirmada', true);
         } catch (e) { fb('#estr_fb', e.message, false); }
       };
     }
@@ -1001,7 +1099,7 @@ export function adminPage() {
       if (!box) return;
       box.innerHTML = MEDIOS_BASE.concat(S.estr.medios.filter((m) => MEDIOS_BASE.indexOf(m) === -1)).map((m) => {
         const on = S.estr.medios.indexOf(m) !== -1;
-        return '<button type="button" data-estrchip="' + esc(m) + '" style="border:1.5px solid ' + (on ? 'var(--tinta)' : 'var(--linea)') + ';background:' + (on ? '#F5EFDF' : '#fff') + ';color:' + (on ? 'var(--tinta)' : 'var(--gris)') + ';border-radius:999px;padding:6px 14px;margin:0 8px 8px 0;font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:12px;cursor:pointer;">' + (on ? '✓ ' : '+ ') + esc(m) + '</button>';
+        return '<button type="button" data-estrchip="' + esc(m) + '" style="border:1.5px solid ' + (on ? 'var(--tinta)' : 'var(--linea)') + ';background:' + (on ? '#F5EFDF' : '#fff') + ';color:' + (on ? 'var(--tinta)' : 'var(--gris)') + ';border-radius:999px;padding:6px 14px;margin:0 8px 8px 0;font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:12px;cursor:pointer;">' + (on ? ico('check') + ' ' : '+ ') + esc(m) + '</button>';
       }).join('');
       box.querySelectorAll('[data-estrchip]').forEach((b) => b.onclick = () => {
         const m = b.dataset.estrchip;
@@ -1051,14 +1149,14 @@ export function adminPage() {
       }
       box.innerHTML =
         (st === 'confirmed'
-          ? '<p style="color:#2E6B4F;font-size:14px;margin-bottom:10px;">✓ Estilo confirmado — se aplica a todos los guiones.</p>'
-          : '<p style="color:var(--rojo);font-size:14px;margin-bottom:10px;">⚠ Propuesta pendiente de confirmar en la llamada.</p>') +
+          ? '<p style="color:#2E6B4F;font-size:14px;margin-bottom:10px;">' + ico('check') + ' Estilo confirmado — se aplica a todos los guiones.</p>'
+          : '<p style="color:var(--rojo);font-size:14px;margin-bottom:10px;">' + ico('alerta') + ' Propuesta pendiente de confirmar en la llamada.</p>') +
         '<video controls preload="metadata" src="/api/admin/style-ref/' + S.cid + '" style="width:100%;max-width:480px;border-radius:10px;background:var(--tinta);aspect-ratio:16/9;"></video>' +
         '<label style="display:block;margin-top:16px;">Propuesta de estilo para este cliente</label>' +
         '<textarea id="styleproposal" rows="3" style="width:100%;border:1px solid var(--linea);border-radius:8px;background:var(--crema);font-size:14px;">' + esc(S.D.client.style_proposal || '') + '</textarea>' +
         '<div style="display:flex;gap:10px;margin-top:10px;flex-wrap:wrap;">' +
         '<button class="btn" id="stylesave">Guardar propuesta</button>' +
-        '<button class="btn sec" id="styleconfirm">✓ Confirmar estilo</button></div>' +
+        '<button class="btn sec" id="styleconfirm">' + ico('check') + ' Confirmar estilo</button></div>' +
         '<p class="hint">Se confirma en la llamada de onboarding — a partir de ahí el guión sigue este estilo por defecto.</p>' +
         '<div class="fb" id="style_fb"></div>';
       $('#stylesave').onclick = async () => {
@@ -1072,7 +1170,7 @@ export function adminPage() {
         try {
           await api('/api/admin/client/' + S.cid, {method:'PATCH', headers:{'content-type':'application/json'},
             body: JSON.stringify({style_status: 'confirmed', style_proposal: $('#styleproposal').value})});
-          fb('#style_fb', 'Estilo confirmado ✓', true);
+          fb('#style_fb', 'Estilo confirmado', true);
         } catch (e) { fb('#style_fb', e.message, false); }
       };
     }
@@ -1128,7 +1226,7 @@ export function adminPage() {
     }
     function eur(n) { return '€ ' + (Number(n) || 0).toFixed(2).replace('.', ','); }
     function copiarPortapapeles(txt, fbId) {
-      const ok = () => fb(fbId, 'Copiado al portapapeles ✓', true);
+      const ok = () => fb(fbId, 'Copiado al portapapeles', true);
       const legacy = () => {
         const i = document.createElement('textarea'); i.value = txt; document.body.appendChild(i); i.select();
         try { document.execCommand('copy'); ok(); } catch (_) {}
@@ -1179,7 +1277,7 @@ export function adminPage() {
             '<p style="margin-top:12px;"><span class="hint">Link corto:</span> <span class="mono" id="at_url">' + esc(r.url) + '</span> ' +
             '<button class="btn sec mini" id="at_copy">Copiar</button></p>';
           $('#at_copy').onclick = () => copiarPortapapeles(r.url, '#at_fb');
-          fb('#at_fb', 'Link creado ✓ — pégalo en el caption/bio del vídeo ' + esc(r.final_url), true);
+          fb('#at_fb', 'Link creado — pégalo en el caption/bio del vídeo ' + esc(r.final_url), true);
           S.attr = await api('/api/admin/attribucion');
           pintaTablas(S.attr);
         } catch (e) { fb('#at_fb', e.message, false); }
@@ -1203,7 +1301,7 @@ export function adminPage() {
             '<td class="rend">' + (w.views ? eur((w.revenue / w.views) * 1000) + '<br>' + fmtK(w.views) + ' vistas' : '—') + '</td>' +
             '<td>' + (w.piece_id
               ? '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;"><input data-nota="' + w.piece_id + '" value="' + esc(w.gestor_nota || '') + '" placeholder="¿por qué funcionó?" style="min-width:200px;max-width:340px;">' +
-                '<button class="btn sec mini" data-notasave="' + w.piece_id + '" title="Guardar nota">✓</button></div>'
+                '<button class="btn sec mini" data-notasave="' + w.piece_id + '" title="Guardar nota">' + ico('check') + '</button></div>'
               : '<span class="rend">— sin pieza vinculada</span>') + '</td></tr>').join('') + '</table>' +
           '<p class="hint">€/1k vistas = revenue ÷ vistas × 1000, con las views de la pieza en Análisis. Sin métricas de la pieza, «—». La nota del gestor alimenta al agente redactor (contexto de qué funciona).</p>'
         : '<p style="color:var(--gris);">Sin winners aún — los trae el sync de n8n (winners-sync).</p>';
@@ -1213,7 +1311,7 @@ export function adminPage() {
         const inp = document.querySelector('[data-nota="' + pid + '"]');
         try {
           await api('/api/admin/pieces/' + pid + '/gestor-nota', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ nota: inp ? inp.value : '' }) });
-          fb('#at_fb', 'Nota del gestor guardada ✓', true);
+          fb('#at_fb', 'Nota del gestor guardada', true);
         } catch (e) { fb('#at_fb', e.message, false); }
       });
       document.querySelectorAll('[data-nota]').forEach((inp) => inp.onkeydown = (ev) => {
@@ -1290,7 +1388,7 @@ export function adminPage() {
             { method: 'PATCH', headers: { 'content-type': 'application/json' },
               body: JSON.stringify({ plan: $('#pago_plan').value || 'none', status: $('#pago_status').value, promo: $('#pago_promo').value }) });
           if (esLead) S.lead = Object.assign({}, S.lead, r.lead); else S.D.client = Object.assign({}, S.D.client, r.client);
-          fb('#pago_fb', 'Estado del pago guardado ✓', true);
+          fb('#pago_fb', 'Estado del pago guardado', true);
           renderPago(); // repinta chip y valores con lo guardado
         } catch (e) { fb('#pago_fb', e.message, false); }
       };
@@ -1333,11 +1431,201 @@ export function adminPage() {
           S.stripe = null;
           await cargarStripe();
           pintaStripe();
-          fb('#st_fb', 'Setup re-ejecutado ✓ (nada duplicado)', true);
+          fb('#st_fb', 'Setup re-ejecutado (nada duplicado)', true);
         } catch (e) { rs.disabled = false; fb('#st_fb', e.message, false); }
       };
     }
 
+    // ================= MESA DE GUIONES (2026-10-02) =================
+    // El gate de guiones quincenal: la quincena propuesta del cliente, guion a guion. Calendario
+    // quincenal copiado del renderCal del cliente (.cal + mesnav) con SOLO la quincena propuesta;
+    // click en una pieza → detalle (script/bullets/caption/why/razones) + Aprobar / Rechazar con
+    // nota; contador «14/20 aprobadas»; «Enviar quincena al cliente» habilitado con 0 sin aprobar.
+    // Pieza rechazada → Regenerar (re-upsert con review:'pendiente': vuelve a la mesa con la nota
+    // del gestor como contexto del redactor) o edición manual en la tabla de la ficha.
+    const MESES_ADM = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+    const REV_CHIP = {
+      pendiente: ['#B07D2B', 'PENDIENTE'],
+      aprobado: ['#2E6B4F', 'APROBADA'],
+      rechazado: ['var(--rojo)', 'RECHAZADA'],
+    };
+    const DOT_STAGE = { educar: '#8B8894', entretener: '#B3362B', conectar: '#14131A', convertir: '#B07D2B' };
+    const hoyMadrid = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Madrid' });
+    async function abrirMesa(cid) {
+      S.view = 'mesa'; S.cid = null; S.D = null; S.lid = null; S.lead = null;
+      location.hash = cid ? 'mesa/' + cid : 'mesa';
+      if (!S.clients || !S.clients.length) { try { S.clients = (await api('/api/admin/overview')).clients || []; } catch (_) { S.clients = []; } }
+      S.mesa = { cid: cid || (S.mesa && S.mesa.cid) || (S.clients[0] ? S.clients[0].id : null), D: null, M: null, mes: null, sel: null };
+      await cargarMesa();
+      renderMesa();
+    }
+    async function cargarMesa() {
+      const m = S.mesa;
+      if (!m || !m.cid) { if (m) { m.D = null; m.M = null; } return; }
+      m.D = await api('/api/admin/client/' + m.cid);
+      m.M = await api('/api/admin/client/' + m.cid + '/mandos');
+      if (!m.mes) {
+        const q = (m.M.mesa || {}).quincena;
+        const base = q ? q.key.slice(0, 7) : String((m.D.pieces[0] || {}).day || '').slice(0, 7);
+        const b = base || hoyMadrid().slice(0, 7);
+        m.mes = [Number(b.slice(0, 4)), Number(b.slice(5, 7))];
+      }
+    }
+    function renderMesa() {
+      const m = S.mesa;
+      if (!m) return;
+      const selector = '<div style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-bottom:6px;">' +
+        '<div><label>Cliente</label><select class="mini" id="mesa_client" style="width:auto;min-width:230px;">' +
+        (S.clients || []).map((c) => '<option value="' + c.id + '"' + (Number(c.id) === Number(m.cid) ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('') +
+        '</select></div><button class="btn sec mini" id="mesa_refresh">' + ico('refresco') + ' Actualizar</button></div>';
+      if (!m.cid || !m.M) {
+        $('#view').innerHTML = '<button class="volver" id="btnvolver">← Volver al panel</button>' +
+          '<h1>Mesa de guiones</h1><div class="sub">la quincena propuesta, guion a guion</div>' + selector +
+          '<p style="color:var(--gris);">Sin clientes todavía.</p><div class="fb" id="mesa_fb"></div>';
+        cablearMesa();
+        return;
+      }
+      const mesa = m.M.mesa || {}, q = mesa.quincena;
+      const chips = q
+        ? '<span class="tipochip" style="border-color:var(--tinta);">' + esc(q.label) + '</span>' +
+          '<span class="rend"><b>' + mesa.aprobadas + '/' + mesa.total + '</b> aprobadas' + (mesa.pendientes ? ' · ' + mesa.pendientes + ' pendientes' : '') + (mesa.rechazadas ? ' · ' + mesa.rechazadas + ' rechazadas' : '') + '</span>' +
+          (mesa.otras_q ? '<span class="rend">(' + mesa.otras_q + ' sin aprobar en otra quincena)</span>' : '')
+        : '<span class="rend">Sin quincena propuesta — el cliente no tiene piezas.</span>';
+      const puedeEnviar = !!(q && mesa.total && !mesa.sin_aprobar);
+      // calendario quincenal (mismo dibujo que renderCal del cliente, filtrado a la Q propuesta)
+      const [y, mm] = m.mes;
+      const first = new Date(Date.UTC(y, mm - 1, 1));
+      const offset = (first.getUTCDay() + 6) % 7;
+      const dias = new Date(Date.UTC(y, mm, 0)).getUTCDate();
+      const enQ = (p) => !!q && p.day.slice(0, 7) === q.key.slice(0, 7) && (q.key.slice(8) === 'A' ? Number(p.day.slice(8, 10)) <= 15 : Number(p.day.slice(8, 10)) > 15);
+      const porDia = {};
+      (m.D.pieces || []).forEach((p) => { if (enQ(p)) (porDia[p.day] = porDia[p.day] || []).push(p); });
+      const enMesQ = String(y) + '-' + String(mm).padStart(2, '0') === (q ? q.key.slice(0, 7) : '');
+      const corto = (t) => String(t || '').length > 38 ? String(t).slice(0, 38).replace(/\s+\S*$/, '') + '…' : String(t || '');
+      let cells = ['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((d) => '<div class="dow">' + d + '</div>').join('');
+      for (let i = 0; i < offset; i++) cells += '<div class="dia out"></div>';
+      for (let d = 1; d <= dias; d++) {
+        const ds = y + '-' + String(mm).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+        const ps = porDia[ds] || [];
+        const quincena = (!enMesQ || !(q.key.slice(8) === 'A' ? d <= 15 : d > 15)) ? ' q2' : '';
+        cells += '<div class="dia' + quincena + (ds === hoyMadrid() ? ' hoy' : '') + '"><span>' + d + '</span>' +
+          ps.map((p) => {
+            const rc = REV_CHIP[p.review_status] || REV_CHIP.pendiente;
+            return '<div class="pieza' + (p.id === m.sel ? ' sel' : '') + '" data-mesa="' + p.id + '" title="' + esc(p.title) + '">' +
+              '<span class="dot" style="background:' + (DOT_STAGE[p.stage] || '#999') + '"></span>' + esc(corto(p.title)) +
+              '<span class="st" style="color:' + rc[0] + ';">' + rc[1] + '</span></div>';
+          }).join('') + '</div>';
+      }
+      const sel = (m.D.pieces || []).find((p) => p.id === m.sel) || null;
+      let detalle = '<p style="color:var(--gris);">Selecciona una pieza del calendario para ver el guion y aprobarla.</p>';
+      if (sel) {
+        const rc = REV_CHIP[sel.review_status] || REV_CHIP.pendiente;
+        const raz = sel.razones || {};
+        const razonesHtml = Object.keys(raz).length
+          ? '<div class="fichagrid" style="grid-template-columns:1fr 1fr;gap:10px;margin-top:14px;">' +
+            ['hook', 'tema', 'tono', 'cta'].map((k) => '<div><label>' + k + ' — hipótesis de la IA</label><div style="font-size:14px;padding:6px 0;">' + esc(raz[k] || '—') + '</div></div>').join('') + '</div>'
+          : '';
+        detalle =
+          '<section style="border-color:' + rc[0] + ';">' +
+          '<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">' +
+            '<span class="tipochip" style="border-color:' + rc[0] + ';color:' + rc[0] + ';">' + rc[1] + '</span>' +
+            '<span class="rend">' + esc(sel.day) + '</span>' +
+            '<span class="tipochip">' + esc(STAGE[sel.stage] || sel.stage) + '</span>' +
+            '<span class="tipochip" style="border-color:var(--linea);color:var(--gris);">' + esc(STATUS[sel.status] || sel.status) + '</span>' +
+            '<span class="rend mono">' + esc(sel.video_ref || '') + '</span>' +
+            '<button class="btn sec mini" id="mesa_cerrar" style="margin-left:auto;">' + ico('x') + ' Cerrar detalle</button>' +
+          '</div>' +
+          '<div style="font-size:22px;margin-top:14px;font-weight:500;">' + esc(sel.title) + '</div>' +
+          (sel.caption ? '<p class="hint" style="margin-top:4px;">caption: ' + esc(sel.caption) + '</p>' : '') +
+          '<div style="margin-top:14px;"><label>Para quién / por qué</label><div style="font-size:15px;white-space:pre-wrap;">' + esc(sel.why || '—') + '</div></div>' +
+          '<div style="margin-top:14px;"><label>Bullets</label><div style="font-size:14.5px;line-height:1.6;">' + (sel.bullets && sel.bullets.length ? sel.bullets.map((b, i) => (i + 1) + '. ' + esc(b)).join('<br>') : '—') + '</div></div>' +
+          '<div style="margin-top:14px;"><label>Guión palabra por palabra</label><div style="font-size:15px;line-height:1.6;white-space:pre-wrap;border:1px solid var(--linea);border-radius:10px;padding:14px;background:var(--crema);max-height:420px;overflow:auto;">' + esc(sel.script || '—') + '</div></div>' +
+          razonesHtml +
+          '<div style="margin-top:16px;"><label>Nota para el redactor (viaja con la pieza)</label><textarea id="mesa_nota" rows="2" placeholder="qué cambiar o por qué se rechaza — el redactor la lee al regenerar">' + esc(sel.gestor_nota || '') + '</textarea></div>' +
+          '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:14px;">' +
+            '<button class="btn" id="mesa_ok">' + ico('check') + ' Aprobar</button>' +
+            '<button class="btn sec" id="mesa_no" style="color:var(--rojo);border-color:var(--rojo);">' + ico('x') + ' Rechazar</button>' +
+            (sel.review_status === 'rechazado' ? '<button class="btn sec" id="mesa_reg">' + ico('refresco') + ' Regenerar (vuelve a la mesa)</button>' : '') +
+            '<button class="btn sec mini" id="mesa_tabla">Editar en la tabla →</button>' +
+          '</div></section>';
+      }
+      $('#view').innerHTML =
+        '<button class="volver" id="btnvolver">← Volver al panel</button>' +
+        '<h1>Mesa de guiones</h1><div class="sub">aprueba la quincena propuesta antes de que el cliente la vea</div>' + selector +
+        '<div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:14px 0;">' + chips +
+          '<button class="btn" id="mesa_enviar"' + (puedeEnviar ? '' : ' disabled') + ' style="margin-left:auto;">' + ico('flecha') + ' Enviar quincena al cliente</button>' +
+        '</div>' +
+        '<div class="mesnav"><button id="pmesa">←</button><div class="m">' + MESES_ADM[mm - 1] + ' ' + y + '</div><button id="nmesa">→</button></div>' +
+        '<div class="cal">' + cells + '</div>' +
+        '<div class="leyenda">' + Object.keys(STAGE).map((k) => '<span><span class="dot" style="background:' + DOT_STAGE[k] + '"></span>' + STAGE[k] + '</span>').join('') +
+          '<span><span class="dot" style="background:#B07D2B"></span>pendiente</span><span><span class="dot" style="background:#2E6B4F"></span>aprobada</span><span><span class="dot" style="background:var(--rojo)"></span>rechazada</span></div>' +
+        (q ? '' : '<p class="hint" style="margin-top:12px;">Cuando la redacción proponga piezas, aparecerán aquí como PENDIENTES para que las apruebes.</p>') +
+        '<div style="margin-top:22px;" id="mesa_detalle">' + detalle + '</div>' +
+        '<div class="fb" id="mesa_fb"></div>';
+      cablearMesa();
+    }
+    function cablearMesa() {
+      const m = S.mesa;
+      if (!m) return;
+      const vv = $('#btnvolver'); if (vv) vv.onclick = volverPanel;
+      const sc = $('#mesa_client');
+      if (sc) sc.onchange = async () => {
+        m.cid = Number(sc.value); m.mes = null; m.sel = null;
+        location.hash = 'mesa/' + m.cid;
+        try { await cargarMesa(); renderMesa(); } catch (e) { fb('#mesa_fb', e.message, false); }
+      };
+      const rf = $('#mesa_refresh');
+      if (rf) rf.onclick = async () => { try { await cargarMesa(); renderMesa(); } catch (e) { fb('#mesa_fb', e.message, false); } };
+      const pm = $('#pmesa'), nm = $('#nmesa');
+      if (pm) pm.onclick = () => { const d = new Date(Date.UTC(m.mes[0], m.mes[1] - 2, 1)); m.mes = [d.getUTCFullYear(), d.getUTCMonth() + 1]; renderMesa(); };
+      if (nm) nm.onclick = () => { const d = new Date(Date.UTC(m.mes[0], m.mes[1], 1)); m.mes = [d.getUTCFullYear(), d.getUTCMonth() + 1]; renderMesa(); };
+      document.querySelectorAll('[data-mesa]').forEach((el) => el.onclick = () => {
+        m.sel = Number(el.dataset.mesa);
+        renderMesa();
+        const d = $('#mesa_detalle'); if (d) d.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+      const ce = $('#mesa_cerrar'); if (ce) ce.onclick = () => { m.sel = null; renderMesa(); };
+      const sel = (m.D && m.D.pieces || []).find((p) => p.id === m.sel) || null;
+      const refescar = async (msg, ok) => { await cargarMesa(); renderMesa(); if (msg) fb('#mesa_fb', msg, ok !== false); };
+      const gk = $('#mesa_ok');
+      if (gk) gk.onclick = async () => {
+        gk.disabled = true;
+        try {
+          await api('/api/admin/pieces/' + sel.id + '/guion-ok', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ok: true, nota: $('#mesa_nota').value }) });
+          await refescar('Pieza aprobada');
+        } catch (e) { gk.disabled = false; fb('#mesa_fb', e.message, false); }
+      };
+      const gn = $('#mesa_no');
+      if (gn) gn.onclick = async () => {
+        gn.disabled = true;
+        try {
+          await api('/api/admin/pieces/' + sel.id + '/guion-ok', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ok: false, nota: $('#mesa_nota').value }) });
+          await refescar('Pieza rechazada — usa Regenerar o edítala en la tabla');
+        } catch (e) { gn.disabled = false; fb('#mesa_fb', e.message, false); }
+      };
+      const gr = $('#mesa_reg');
+      if (gr) gr.onclick = async () => {
+        gr.disabled = true;
+        const p = { day: sel.day, title: sel.title, stage: sel.stage, why: sel.why, bullets: sel.bullets, script: sel.script, format: sel.format, caption: sel.caption };
+        if (sel.razones && Object.keys(sel.razones).length) p.razones = sel.razones;
+        try {
+          await api('/api/admin/pieces', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_id: m.cid, pieces: [p], review: 'pendiente' }) });
+          await refescar('Pieza regenerada — vuelve a la mesa como pendiente (la nota del gestor viaja al redactor)');
+        } catch (e) { gr.disabled = false; fb('#mesa_fb', e.message, false); }
+      };
+      const gt = $('#mesa_tabla');
+      if (gt) gt.onclick = () => { location.hash = 'cliente/' + m.cid; };
+      const ge = $('#mesa_enviar');
+      if (ge) ge.onclick = async () => {
+        const q = (m.M.mesa || {}).quincena;
+        if (!confirm('¿Enviar ' + (q ? q.label : 'la quincena') + ' al cliente? Verá la quincena completa en su calendario.')) return;
+        ge.disabled = true;
+        try {
+          const r = await api('/api/admin/client/' + m.cid + '/plan-enviar', { method: 'POST' });
+          await refescar('Quincena enviada: ' + r.piezas + ' piezas (' + r.quincena.label + ')');
+        } catch (e) { ge.disabled = false; fb('#mesa_fb', e.message, false); }
+      };
+    }
     // ================= ROUTER =================
     function route() {
       const m = (location.hash || '').match(/#cliente\\/(\\d+)/);
@@ -1346,6 +1634,11 @@ export function adminPage() {
       else if (m) { if (S.cid !== Number(m[1]) || !S.D) abrirFicha(Number(m[1])); }
       else if (location.hash === '#atribucion') { if (S.view !== 'atribucion') abrirAtribucion(); }
       else if (location.hash === '#stripe') { if (S.view !== 'stripe') abrirStripe(); }
+      else if ((location.hash || '').indexOf('#mesa') === 0) {
+        const partes = (location.hash || '').split('/');
+        const mid = partes[1] ? Number(partes[1]) : null;
+        if (S.view !== 'mesa' || (mid && (!S.mesa || Number(S.mesa.cid) !== mid))) abrirMesa(mid);
+      }
       else if (S.view !== 'panel') { S.view = 'panel'; S.cid = null; S.D = null; S.lid = null; S.lead = null; renderPanel(); }
     }
     window.addEventListener('hashchange', route);

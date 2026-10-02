@@ -1,5 +1,5 @@
 // pages-client.js — App del cliente: rail + HOY · CALENDARIO · ANÁLISIS · FUNCIONALIDADES (tiers)
-import { head, LOGO_SVG, STAGE_LABELS, STATUS_LABELS } from "./brand.js";
+import { head, LOGO_SVG, STAGE_LABELS, STATUS_LABELS, ico, ICO_RUNTIME } from "./brand.js";
 
 const APP_CSS = `
   body{min-height:100vh;}
@@ -485,7 +485,7 @@ export function appPage() {
       <button class="bigrec" id="rcrec">● GRABAR</button>
       <button class="stop" id="rcstop" style="display:none;">■ PARAR</button>
       <span class="sp"></span>
-      <button id="rcend">✓ Acabar sesión</button>
+      <button id="rcend">${ico('check')} Acabar sesión</button>
       <button id="rcexit">Salir</button>
     </div>
   </div>
@@ -505,6 +505,7 @@ export function appPage() {
   (function(){
     const $ = (s) => document.querySelector(s);
     const esc = ${esc.toString()};
+    ${ICO_RUNTIME}
     const fmtK = ${fmtK.toString()};
     const STAGE = ${JSON.stringify(STAGE_LABELS)};
     const STATUS = ${JSON.stringify(STATUS_LABELS)};
@@ -617,7 +618,7 @@ export function appPage() {
       }
       else if (S.plan.pieces && S.plan.pieces.length === 0 && S.me.style_status === 'received') {
         html += '<div class="card" style="margin-top:28px;background:#EDF2EC;border-color:#2E6B4F;">' +
-          '<div class="bloque" style="margin-top:0;"><div class="k" style="color:#2E6B4F;">✓ Vídeo recibido</div>' +
+          '<div class="bloque" style="margin-top:0;"><div class="k" style="color:#2E6B4F;">' + ico('check') + ' Vídeo recibido</div>' +
           '<div class="v" style="font-size:16px;color:var(--gris);">Ya estamos preparando tu propuesta de estilo. La veremos juntos en la llamada de onboarding.</div></div></div>';
       }
       else if (S.plan.pieces && S.plan.pieces.length === 0) html += '<div class="vacio" style="margin-top:28px;">Tu plan llega tras la llamada de onboarding — lo cargamos nosotros y aquí te aparece día a día.<br><span style="font-size:14px;">¿Ya la tuviste? <a href="' + esc(S.me.contact) + '" target="_blank" rel="noopener" style="color:var(--tinta);">Escríbeme</a> y te lo monto hoy.</span></div>';
@@ -715,7 +716,7 @@ export function appPage() {
       const cal = S.calconn || {};
       const proveedores = Object.entries(cal).filter(([k, v]) => v.conectada);
       if (proveedores.length) {
-        sincBanner = '<div class="connline ok" style="margin-bottom:18px;">✓ Sincronizado con ' + proveedores.map(([p, c2]) => (p === 'google' ? 'Google' : 'Outlook') + (c2.email ? ' (' + c2.email + ')' : '')).join(' y ') + ' — tus piezas aparecen solas en tu calendario.</div>';
+        sincBanner = '<div class="connline ok" style="margin-bottom:18px;">' + ico('check') + ' Sincronizado con ' + proveedores.map(([p, c2]) => (p === 'google' ? 'Google' : 'Outlook') + (c2.email ? ' (' + c2.email + ')' : '')).join(' y ') + ' — tus piezas aparecen solas en tu calendario.</div>';
       } else if ((S.plan.pieces || []).length) {
         sincBanner = '<div class="card" style="margin:0 0 20px;display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;">' +
           '<div><div class="k">Conecta tu calendario</div><div style="font-size:14.5px;color:var(--gris);margin-top:4px;">Cada pieza te aparece sola en tu calendario, el día que toca grabar.</div></div>' +
@@ -882,7 +883,7 @@ export function appPage() {
           await api('/api/requests', {method:'POST', headers:{'content-type':'application/json'},
             body: JSON.stringify({tipo: 'sesion', nota: 'Sesión mensual: revisar informe de ' + mesNombre})});
           toast('Pedido — Pablo te propone hora hoy mismo');
-          rs.disabled = true; rs.textContent = '✓ Sesión pedida';
+          rs.disabled = true; rs.textContent = 'Sesión pedida';
         } catch (e) { toast(e.message); }
       };
       const va = $('#volverana');
@@ -938,7 +939,7 @@ export function appPage() {
       const con = S.conn || {};
       const cal = S.calconn || {};
       const connEstado = (ok, detalle) => ok
-        ? '<span class="connline ok">✓ ' + esc(detalle) + '</span>'
+        ? '<span class="connline ok">' + ico('check') + ' ' + esc(detalle) + '</span>'
         : '<span class="connline">No conectada aún — se activa contigo en un WhatsApp.</span>';
       const tarjetaConexion = (nombre, estadoHtml, botones) =>
         '<div class="fcard"><div class="head"><div class="nombre">' + nombre + '</div>' +
@@ -953,7 +954,7 @@ export function appPage() {
           '<div class="desc">' + esc(f.desc) + (esRoadmap && n > 1 ? ' <span class="votos">· a ' + n + ' clientes les interesa</span>' : '') + '</div>' +
           '<div class="acc">' +
           (esRoadmap
-            ? '<button class="go' + (yaVoto ? ' voted' : '') + '" data-vote="' + f.id + '"' + (yaVoto ? ' disabled' : '') + '>' + (yaVoto ? '✓ Te interesa' : 'Me interesa') + '</button>' +
+            ? '<button class="go' + (yaVoto ? ' voted' : '') + '" data-vote="' + f.id + '"' + (yaVoto ? ' disabled' : '') + '>' + (yaVoto ? ico('check') + ' Te interesa' : 'Me interesa') + '</button>' +
               '<button class="go lock" data-fcom="' + f.id + '">Comentar</button>'
             : '<button class="go" data-open="' + (f.vista || 'hoy') + '">Abrir</button>') +
           '</div></div>';
@@ -962,16 +963,16 @@ export function appPage() {
         '<h1 class="saludo">Tu <em>producto</em> —</h1>' +
         '<p class="introf">Todo lo que incluye tu servicio, y por dónde crece. Esto es un producto vivo: lo que ves en el roadmap llegará, y tú decides qué pesa más con tus votos.</p>' +
         '<div class="lblmid">Conexiones</div><div class="fgrid">' +
-        tarjetaConexion('Instagram', con.conectada ? '<span class="connline ok">✓ Conectada como @' + esc(con.username || '') + ' · caduca el ' + esc(con.caduca || '?') + '</span>' : '', '<button class="go" data-conex="instagram">' + (con.conectada ? 'Renovar conexión' : 'Conectar Instagram') + '</button>' + (con.conectada ? '<button class="go sec" data-conex="igdis">Desconectar</button>' : '')) +
+        tarjetaConexion('Instagram', con.conectada ? '<span class="connline ok">' + ico('check') + ' Conectada como @' + esc(con.username || '') + ' · caduca el ' + esc(con.caduca || '?') + '</span>' : '', '<button class="go" data-conex="instagram">' + (con.conectada ? 'Renovar conexión' : 'Conectar Instagram') + '</button>' + (con.conectada ? '<button class="go sec" data-conex="igdis">Desconectar</button>' : '')) +
         tarjetaConexion('TikTok',
-          (S.ttconn || {}).conectada ? '<span class="connline ok">✓ Conectada como ' + esc(S.ttconn.username || 'tu cuenta') + ' · caduca el ' + esc(S.ttconn.caduca || '?') + '</span>'
+          (S.ttconn || {}).conectada ? '<span class="connline ok">' + ico('check') + ' Conectada como ' + esc(S.ttconn.username || 'tu cuenta') + ' · caduca el ' + esc(S.ttconn.caduca || '?') + '</span>'
             : ((S.ttconn || {}).disponible ? '' : '<span class="connline">En preparación — llegamos antes de que arranquen tus shorts</span>'),
           (S.ttconn || {}).disponible
             ? ((S.ttconn || {}).conectada ? '<button class="go" data-conex="tt">Renovar conexión</button><button class="go sec" data-conex="ttdis">Desconectar</button>' : '<button class="go" data-conex="tt">Conectar TikTok</button>')
             : '<span class="connline" style="color:var(--gris);">Conexión disponible en pocos días</span>') +
-        tarjetaConexion('YouTube', (S.ytconn || {}).conectada ? '<span class="connline ok">✓ Conectado como ' + esc((S.ytconn.username) || 'tu canal') + ' · caduca el ' + esc(S.ytconn.caduca || '?') + '</span>' : '', (S.ytconn || {}).conectada ? '<button class="go" data-conex="yt">Renovar conexión</button><button class="go sec" data-conex="ytdis">Desconectar</button>' : '<button class="go" data-conex="yt">Conectar YouTube</button>') +
+        tarjetaConexion('YouTube', (S.ytconn || {}).conectada ? '<span class="connline ok">' + ico('check') + ' Conectado como ' + esc((S.ytconn.username) || 'tu canal') + ' · caduca el ' + esc(S.ytconn.caduca || '?') + '</span>' : '', (S.ytconn || {}).conectada ? '<button class="go" data-conex="yt">Renovar conexión</button><button class="go sec" data-conex="ytdis">Desconectar</button>' : '<button class="go" data-conex="yt">Conectar YouTube</button>') +
         tarjetaConexion('LinkedIn', '<span class="connline">Próximamente</span>', '<span class="connline" style="color:var(--gris);">En el roadmap</span>') +
-        tarjetaConexion('Calendario', Object.keys(cal).length ? Object.entries(cal).map(([p, c2]) => '<span class="connline ok">✓ Sincronizado con ' + (p === 'google' ? 'Google' : 'Outlook') + ' (' + esc(c2.email || '') + ')</span>').join('') : '', Object.keys(cal).length ? '<button class="go sec" data-conex="gcal2">Gestionar</button>' : '<button class="go" data-conex="gcal">Conectar Google</button><button class="go" data-conex="mscal">Conectar Outlook</button><button class="go" data-conex="apple">Apple (webcal)</button>') +
+        tarjetaConexion('Calendario', Object.keys(cal).length ? Object.entries(cal).map(([p, c2]) => '<span class="connline ok">' + ico('check') + ' Sincronizado con ' + (p === 'google' ? 'Google' : 'Outlook') + ' (' + esc(c2.email || '') + ')</span>').join('') : '', Object.keys(cal).length ? '<button class="go sec" data-conex="gcal2">Gestionar</button>' : '<button class="go" data-conex="gcal">Conectar Google</button><button class="go" data-conex="mscal">Conectar Outlook</button><button class="go" data-conex="apple">Apple (webcal)</button>') +
         '</div>' +
         '<div class="lblmid">Ahora mismo</div><div class="fgrid">' + construidas.map((f) => card(f, false)).join('') + '</div>' +
         '<div class="lblmid">En el roadmap</div><div class="fgrid">' + roadmap.map((f) => card(f, true)).join('') + '</div>' +
@@ -1198,7 +1199,7 @@ export function appPage() {
         const hoyStr = S.plan.today || new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Madrid' });
         const dd = Number(hoyStr.slice(8, 10));
         const restan = q.quincenaActual === 1 ? Math.max(0, 15 - dd) : Math.max(0, (new Date(Date.UTC(Number(hoyStr.slice(0, 4)), Number(hoyStr.slice(5, 7)), 0)).getUTCDate()) - dd);
-        const icono = q.fase === 'grabacion' ? '🎥' : q.fase === 'edicion' ? '✂️' : '📅';
+        const icono = q.fase === 'grabacion' ? ico('video', 18) : (q.fase === 'edicion' ? ico('tijera', 18) : ico('calendario', 18));
         const nombreQ = 'quincena ' + q.quincenaActual + ' de ' + MESES_C[Number(hoyStr.slice(5, 7)) - 1];
         const detalle = q.fase === 'grabacion'
           ? 'Ventana de grabación abierta — suelta tus tomas en HOY (' + q.piezasGrabadas + '/' + q.piezasVentana + ')'
@@ -1257,7 +1258,7 @@ export function appPage() {
               '<div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap;">' +
               '<div class="mono" style="font-size:10px;letter-spacing:.14em;color:var(--gris);text-transform:uppercase;">' + esc(fmtFecha(p.day)) + ' · ' + (FMT[p.format] || esc(p.format || '')) + '</div>' +
               (enEdicion
-                ? '<span class="qlock">🔒 Bloqueado en edición</span>'
+                ? '<span class="qlock">' + ico('candado') + ' Bloqueado en edición</span>'
                 : '<span class="chip ghost">' + (STATUS[p.status] || esc(p.status)) + '</span>') + '</div>' +
               '<div style="font-size:18px;font-weight:500;line-height:1.3;" data-det="' + p.id + '" title="Ver detalle" class="titlink">' + esc(p.title) + '</div>' +
               p.takes.map((t, i) => {

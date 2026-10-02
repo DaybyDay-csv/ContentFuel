@@ -2304,6 +2304,8 @@ async function handle(req, env, ctx) {
           // capa long del redactor-YT (F2/F4) para la sub-fila YT del editor de /admin
           titulo_b: p.titulo_b || "", capitulos: p.capitulos || "", tags: jsonArr(p.tags),
           thumbnail: p.thumbnail || "", shorts: jsonArr(p.shorts), thumb_key: p.thumb_key || "",
+          // mesa de guiones (2026-10-02): la nota del gestor se precarga en el detalle de la pieza
+          gestor_nota: p.gestor_nota || "",
         })),
         totales, top,
         requests: reqs.results || reqs,

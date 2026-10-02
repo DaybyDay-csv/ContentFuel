@@ -330,8 +330,11 @@ async function ytUpload(db, env, clientId, pieceId) {
   if (!init.ok) return { error: "init resumable falló: HTTP " + (init.status || "?") + (init._err ? " " + init._err.message : " — " + (await init.text().catch(() => "")).slice(0, 300)), status: 502 };
   const location = init.headers.get("location");
   if (!location) return { error: "init resumable respondió sin Location", status: 502 };
-  // el Location apunta a upload.googleapis.com (en la allowlist): stream del body de R2, sin buffer
-  const put = await sfFetch(location, { method: "PUT", headers: { "content-length": String(obj.size), "content-type": contentType }, body: obj.body, duplex: "half" });
+  // el Location apunta a upload.googleapis.com (en la allowlist): stream del body de R2, sin buffer.
+  // FixedLengthStream es OBLIGATORIO aquí (doc Workers runtime/Request): un content-length puesto a
+  // mano en headers se IGNORA y un ReadableStream cualquiera sale con chunked-encoding — el PUT de
+  // YouTube exige Content-Length real. FixedLengthStream(size) lo fija y mantiene el stream sin buffer.
+  const put = await sfFetch(location, { method: "PUT", headers: { "content-type": contentType }, body: obj.body.pipeThrough(new FixedLengthStream(obj.size)) });
   if (!put.ok) return { error: "PUT del vídeo falló: HTTP " + put.status + " — " + (await put.text().catch(() => "")).slice(0, 300), status: 502 };
   const vid = await put.json().catch(() => ({}));
   if (!vid || !vid.id) return { error: "El upload terminó sin video id", status: 502 };

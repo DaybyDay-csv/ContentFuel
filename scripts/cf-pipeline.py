@@ -38,14 +38,13 @@ Ciclo por estado:
                  capitulos, tags, thumbnail, shorts[]) → POST stage='pieces' (ruta
                  existente del worker: upsertPieces con format='yt_long').
 
-DEPENDENCIA de la rama YT (documentada, no simulada): hoy el worker NO sirve los
-estados 'yt_recoleccion'/'yt_redaccion' en pipeline-queue (WHERE limitado a los 6
-estados reels) ni acepta stage='yt_recoleccion' en pipeline-result (VALID). La rama
-queda lista en el runner; se activa cuando el worker añada: los 2 estados al WHERE de
-pipeline-queue, la columna yt_playbook al SELECT del job y la ruta
-yt_recoleccion→(columna yt_playbook, siguiente estado 'yt_redaccion') en
-pipeline-result. Hasta entonces en --apply esta rama simplemente no dispara (la cola
-nunca trae esos estados) y en --dry-run recorre el ciclo completo con fixture.
+RAMA YT (ACTIVA desde 2026-10-02, build de reparación): el worker ya sirve los estados
+'yt_recoleccion'/'yt_redaccion' en pipeline-queue (WHERE con los 8 estados), expone
+clients.yt_playbook en cada job y acepta stage='yt_recoleccion' en pipeline-result
+(escribe yt_playbook → siguiente estado 'yt_redaccion'); yt_redaccion postea las piezas
+yt_long por la ruta stage='pieces' de siempre (el upsert las persiste con la capa long).
+Se arranca desde /admin con «⚡ Analizar (YouTube largo)» → POST
+/api/admin/client/:id/analizar {rama:"yt"}.
 
 LLM: 1 llamada por etapa contra AGENT_API_BASE (OpenAI-compatible
 /chat/completions), temperatura moderada, parseo JSON tolerante (extrae el primer
@@ -685,7 +684,7 @@ def main() -> int:
                 log(f"  [EFECTO] el worker haría el upsert de {len(body['data']['pieces'])} pieza(s) (mismo código que POST /api/admin/pieces) y pasaría a plan_propuesto")
 
         # ciclo YT (PLAN-YOUTUBE-LARGO F2): mismo patrón una-etapa-por-ciclo sobre los estados
-        # yt_* — el worker aún no los sirve ni los acepta (ver docstring); aquí el fixture
+        # yt_* — servidos por el worker desde el build de reparación (ver docstring); el fixture
         # demuestra el ciclo completo. Filas [Y*] demo añadidas SOLO para este ciclo.
         job["recoleccion"] = list(job["recoleccion"]) + [
             {"id": 3, "handle": "@fuerza40real", "estado": "hecha", "created_at": "2026-10-01 09:00",

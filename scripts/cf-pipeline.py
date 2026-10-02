@@ -896,7 +896,7 @@ def main() -> int:
         log(f"[PORTAL] error registrado (stage=error, estado sin avanzar): POST respondió {st2}")
         return 1
     if body is None:
-        log(f"[SKIP] estado={estado} sin material listo — se espera (no marca error, no se postea)")
+        log(f"[SKIP] estado={estado}: sin nada que ejecutar ahora (espera de material, o propuesta pendiente de aprobación en /admin; no es error, no se postea)")
         return 0
 
     # idempotencia: re-GET justo antes del POST — si el estado ya avanzó, otra pasada lo hizo

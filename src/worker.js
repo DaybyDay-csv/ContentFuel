@@ -22,6 +22,11 @@
 //                    youtube.upload + youtube.force-ssl; tokens en social_accounts platform='youtube')
 //                    /api/yt/disconnect · /api/admin/yt/upload/:pieceId (trigger manual)
 //                    /api/hooks/yt-queue + /api/hooks/yt-run (ramas n8n nuevas; publisher IG intacto)
+// TikTok (TT):       /api/mytiktok · /api/tiktok/connect · /api/tiktok/callback · /api/tiktok/disconnect
+//                    (Login Kit v2; tokens en social_accounts platform='tiktok'; sin TT_CLIENT_KEY/SECRET
+//                    los endpoints devuelven 503 con instrucción). Borradores vía Content Posting API
+//                    inbox (scope video.upload) + /api/admin/tiktok/draft/:pieceId (trigger manual de
+//                    prueba; el post real se cablea a la cola tipo social-queue cuando pase el audit).
 
 import { head } from "./brand.js";
 import { loginPage, appPage, landingPage, privacyPage, termsPage } from "./pages-client.js";
@@ -244,6 +249,8 @@ const OUTBOUND_HOSTS = new Set([
   "oauth2.googleapis.com",
   "www.googleapis.com",
   "upload.googleapis.com", // F4: Location del resumable upload de YouTube (devuelta por www.googleapis.com)
+  "open.tiktokapis.com", // TikTok: token, user info, Content Posting API y su upload_url
+  "open.tiktok.com", // TikTok: hosts de API alternativos (previsión de la doc)
   "login.microsoftonline.com",
   "graph.microsoft.com",
   "api.instagram.com",
@@ -348,6 +355,119 @@ async function ytUpload(db, env, clientId, pieceId) {
     comentario = cm ? "creado" : "error (se puede repetir el comentario desde un reintento de ytUpload, el videoId ya está guardado)";
   }
   return { ok: true, video_id: vid.id, privacy: status.privacyStatus, publish_at: status.publishAt || null, comentario };
+}
+
+// ---------- TikTok Content Posting API (TT-BUILD) ----------
+// DECISIÓN DOCUMENTADA (SOP-TIKTOK-CONEXION.md): borradores por el endpoint de INBOX
+// (/v2/post/publish/inbox/video/init/, scope video.upload) — es el modo «draft» real: el vídeo cae
+// en la bandeja del creador y él lo termina de publicar en la app; el Direct Post público exige el
+// audit de TikTok y con la app sin auditar queda restringido a privado. Fuente de vídeo:
+// FILE_UPLOAD troceado (chunks de 10 MB, 5-64 MB permitido, en orden; 206 intermedios, 200/201 el
+// último) en vez de PULL_FROM_URL — esa exige verificar la propiedad del dominio en el portal de
+// TikTok (paso manual) y FILE_UPLOAD es autocontenido. El post REAL (Direct Post audited) se cablea
+// al mismo sitio que IG (cola social-queue) cuando la app pase el audit; aquí solo hay trigger manual.
+function ttConfigurado(env) { return !!(env.TT_CLIENT_KEY && env.TT_CLIENT_SECRET); }
+const TT_FALTA = "TikTok no está configurado todavía: faltan los secrets TT_CLIENT_KEY y TT_CLIENT_SECRET. Súbelas con «npx wrangler secret put TT_CLIENT_KEY» y «npx wrangler secret put TT_CLIENT_SECRET» (ver negocio/sistema-contenido-marcas/SOP-TIKTOK-CONEXION.md) y vuelve a desplegar.";
+
+async function ttAccessToken(db, env, clientId) {
+  const row = await db.prepare("SELECT id, token_enc FROM social_accounts WHERE client_id = ? AND platform = 'tiktok' AND status = 'activa'").bind(clientId).first();
+  if (!row) return null;
+  let tok;
+  try { tok = JSON.parse(await decryptToken(env, row.token_enc)); } catch (_) { return null; }
+  if (tok.access_token && tok.exp && tok.exp - Math.floor(Date.now() / 1000) > 120) return tok.access_token;
+  if (!tok.refresh_token) return null;
+  // refresh grant: TikTok puede rotar el refresh_token — se guarda SIEMPRE el que devuelva
+  const tk = await sfFetch("https://open.tiktokapis.com/v2/oauth/token/", {
+    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_key: env.TT_CLIENT_KEY, client_secret: env.TT_CLIENT_SECRET, grant_type: "refresh_token", refresh_token: tok.refresh_token }),
+  }).then((r) => r.json()).catch(() => null);
+  if (!tk || !tk.access_token) {
+    await db.prepare("UPDATE social_accounts SET status = 'caducada', updated_at = datetime('now') WHERE id = ?").bind(row.id).run();
+    return null;
+  }
+  const nuevo = {
+    access_token: tk.access_token,
+    refresh_token: tk.refresh_token || tok.refresh_token, // la doc: puede venir distinto → usar el nuevo
+    exp: Math.floor(Date.now() / 1000) + (tk.expires_in || 86400),
+    refresh_exp: Math.floor(Date.now() / 1000) + (tk.refresh_expires_in || 31536000),
+    open_id: tk.open_id || tok.open_id || "",
+  };
+  await db.prepare("UPDATE social_accounts SET token_enc = ?, status = 'activa', updated_at = datetime('now') WHERE id = ?")
+    .bind(await encryptToken(env, JSON.stringify(nuevo)), row.id).run();
+  return nuevo.access_token;
+}
+
+// ttPostDraft: envía la toma de la pieza a la bandeja de TikTok como BORRADOR (inbox, FILE_UPLOAD
+// troceado). Idempotente por pieces.tt_publish_id (cap de 5 pendientes/24h en TikTok: no duplicar).
+// Devuelve {ok,...} o {error,status}.
+async function ttPostDraft(db, env, clientId, pieceId) {
+  if (!ttConfigurado(env)) return { error: TT_FALTA, status: 503 };
+  const p = await db.prepare("SELECT id, title, caption, day, status, tt_publish_id FROM pieces WHERE id = ? AND client_id = ?").bind(pieceId, clientId).first();
+  if (!p) return { error: "Pieza no encontrada", status: 404 };
+  if (p.tt_publish_id) return { ok: true, ya_enviado: true, publish_id: p.tt_publish_id };
+  const toma = await db.prepare("SELECT r2_key, filename FROM assets WHERE piece_id = ? ORDER BY id DESC LIMIT 1").bind(pieceId).first();
+  if (!toma) return { error: "La pieza no tiene tomas en R2", status: 400 };
+  const obj = await env.DROPS.get(toma.r2_key);
+  if (!obj || !obj.size) return { error: "Objeto R2 no encontrado o sin tamaño: " + toma.r2_key, status: 404 };
+  const token = await ttAccessToken(db, env, clientId);
+  if (!token) return { error: "El cliente no tiene TikTok conectado (o su token está caducado — reconectar en Conexiones)", status: 400 };
+  const size = obj.size;
+  const CHUNK = 10 * 1024 * 1024; // 10 MB: dentro del rango 5-64 MB de TikTok y seguro con el límite de memoria del worker
+  const chunkSize = size <= CHUNK ? size : CHUNK;
+  const total = Math.ceil(size / chunkSize);
+  const contentType = /\.webm$/i.test(toma.filename) ? "video/webm" : "video/mp4";
+  const init = await sfFetch("https://open.tiktokapis.com/v2/post/publish/inbox/video/init/", {
+    method: "POST",
+    headers: { authorization: "Bearer " + token, "content-type": "application/json; charset=UTF-8" },
+    body: JSON.stringify({ source_info: { source: "FILE_UPLOAD", video_size: size, chunk_size: chunkSize, total_chunk_count: total } }),
+  }).catch((e) => ({ ok: false, _err: e }));
+  const initJson = init.json ? await init.json().catch(() => null) : null;
+  const d = initJson && initJson.data;
+  const eInit = initJson && initJson.error;
+  if (!d || !d.publish_id || !d.upload_url) {
+    return { error: "init de TikTok falló: " + ((eInit && (eInit.message || eInit.code)) || (init._err ? init._err.message : "HTTP " + (init.status || "?"))), status: 502 };
+  }
+  // chunks secuenciales (TikTok NO admite paralelo): cada uno con Content-Range bytes a-b/total.
+  // El body es un TypedArray (longitud fija) → el runtime pone el Content-Length solo (los headers
+  // manuales de content-length se ignoran en Workers; ver mismo aviso en ytUpload).
+  const reader = obj.body.getReader();
+  let buf = new Uint8Array(chunkSize);
+  let filled = 0, sent = 0, n = 0;
+  const putChunk = async (bytes, start) => {
+    const len = bytes.length;
+    const r = await sfFetch(d.upload_url, {
+      method: "PUT",
+      headers: { "content-type": contentType, "content-range": `bytes ${start}-${start + len - 1}/${size}` },
+      body: bytes,
+    }).catch((e) => ({ ok: false, _err: e }));
+    if (!r.ok && r.status !== 206) {
+      return { error: "chunk " + n + " falló: " + (r._err ? r._err.message : "HTTP " + r.status + " — " + (await r.text().catch(() => "")).slice(0, 200)), status: 502 };
+    }
+    return { ok: true };
+  };
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    let off = 0;
+    while (off < value.length) {
+      const take = Math.min(chunkSize - filled, value.length - off);
+      buf.set(value.subarray(off, off + take), filled);
+      filled += take; off += take;
+      if (filled === chunkSize) {
+        const r = await putChunk(buf, sent);
+        if (r.error) return r;
+        sent += chunkSize; n++; filled = 0;
+      }
+    }
+  }
+  if (filled > 0) {
+    const r = await putChunk(buf.subarray(0, filled), sent);
+    if (r.error) return r;
+    n++;
+  }
+  if (sent + filled !== size) return { error: "Tamaño enviado (" + (sent + filled) + ") ≠ tamaño del objeto (" + size + ")", status: 500 };
+  await db.prepare("UPDATE pieces SET tt_publish_id = ?, updated_at = datetime('now') WHERE id = ?").bind(d.publish_id, pieceId).run();
+  return { ok: true, publish_id: d.publish_id, modo: "draft_inbox", chunks: n };
 }
 
 // ---------- Stripe (P1: setup de producto, prices y payment links por API) ----------
@@ -691,6 +811,47 @@ async function handle(req, env, ctx) {
          status = 'activa', updated_at = datetime('now')`
     ).bind(clientId, "youtube", channelId, channelTitle, await encryptToken(env, JSON.stringify({ refresh_token: tk.refresh_token, access_token: tk.access_token || "", exp })), new Date(exp * 1000).toISOString().slice(0, 10)).run();
     return html(`Canal <b>${escHtml(channelTitle || channelId || "de YouTube")}</b> conectado. Los vídeos largos se subirán solos al programarse — cierra esta pestaña.`, true);
+  }
+
+  // ---------- OAuth TikTok (TT-BUILD) ----------
+  // Login Kit v2 web: authorize en www.tiktok.com/v2/auth/authorize/ (solo redirect, no fetch) y
+  // canje del code en open.tiktokapis.com/v2/oauth/token/ (form-encoded, client_key/client_secret).
+  // Callback a nivel top (TikTok redirige al navegador): valida sesión + state pinning como IG/YT.
+  // Sin TT_CLIENT_KEY/SECRET → 503 con la instrucción exacta (patrón stripeCall sin key).
+  if (method === "GET" && pathname === "/api/tiktok/callback") {
+    const u = new URL(req.url);
+    const s = await session(db, req);
+    const html = (msg, ok, status) => new Response(`<meta charset='utf-8'><body style='font-family:Helvetica,Arial;background:#FAF8F3;color:#14131A;padding:40px;max-width:560px;margin:0 auto;'><h2>${ok ? "TikTok conectado" : "No se pudo conectar"}</h2><p>${msg}</p><p><a href='${s && s.role === "admin" ? "/admin" : "/app#funcionalidades"}'>Volver al portal</a></p></body>`, { status: status || (ok ? 200 : 400), headers: { "content-type": "text/html; charset=utf-8" } });
+    if (!ttConfigurado(env)) return html(escHtml(TT_FALTA), false, 503);
+    const code = u.searchParams.get("code");
+    const errQ = u.searchParams.get("error");
+    const clientId = Number((u.searchParams.get("state") || ".0").split(".").pop());
+    if (errQ) return html("TikTok devolvió un error: " + escHtml(errQ + " " + (u.searchParams.get("error_description") || "")), false);
+    if (!code || !clientId) return html("Faltan el código o el cliente en el callback (state).", false);
+    if (!s) return html("Tu sesión ha caducado — entra de nuevo en el portal y vuelve a pulsar «Conectar TikTok».", false);
+    if (s.role === "client" && Number(s.subject.split(":")[1]) !== clientId) return html("La sesión no coincide con la cuenta que se está conectando.", false);
+    const tk = await sfFetch("https://open.tiktokapis.com/v2/oauth/token/", {
+      method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ client_key: env.TT_CLIENT_KEY, client_secret: env.TT_CLIENT_SECRET, code, grant_type: "authorization_code", redirect_uri: `${env.PUBLIC_BASE}/api/tiktok/callback` }),
+    }).then((r) => r.json()).catch(() => null);
+    if (!tk || !tk.access_token) return html("No se pudo completar el permiso: " + escHtml((tk && (tk.error_description || tk.error)) || "sin respuesta de TikTok") + ". Vuelve a intentarlo.", false);
+    let displayName = "";
+    try {
+      const ui = await sfFetch("https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name", { headers: { authorization: "Bearer " + tk.access_token } }).then((r) => r.json());
+      displayName = (ui && ui.data && ui.data.user && ui.data.user.display_name) || "";
+    } catch (_) { /* sin display_name: la conexión vale igual */ }
+    const exp = Math.floor(Date.now() / 1000) + (tk.expires_in || 86400);
+    const refreshExp = Math.floor(Date.now() / 1000) + (tk.refresh_expires_in || 31536000);
+    // token_enc = JSON {access_token, refresh_token, exp, refresh_exp, open_id} (AES-GCM/SOCIAL_KEY);
+    // ig_user_id = open_id de TikTok (columna compartida de social_accounts), username = display_name
+    await db.prepare(
+      `INSERT INTO social_accounts (client_id, platform, ig_user_id, username, token_enc, token_exp, status)
+       VALUES (?,?,?,?,?,?, 'activa')
+       ON CONFLICT(client_id, platform) DO UPDATE SET ig_user_id = excluded.ig_user_id,
+         username = excluded.username, token_enc = excluded.token_enc, token_exp = excluded.token_exp,
+         status = 'activa', updated_at = datetime('now')`
+    ).bind(clientId, "tiktok", tk.open_id || "", displayName, await encryptToken(env, JSON.stringify({ access_token: tk.access_token, refresh_token: tk.refresh_token || "", exp, refresh_exp: refreshExp, open_id: tk.open_id || "" })), new Date(refreshExp * 1000).toISOString().slice(0, 10)).run();
+    return html(`Cuenta <b>${escHtml(displayName || tk.open_id || "de TikTok")}</b> conectada. Los borradores llegarán a tu bandeja de TikTok — cierra esta pestaña.`, true);
   }
 
   // ---------- feed ICS público del calendario del plan ----------
@@ -1599,6 +1760,29 @@ async function handle(req, env, ctx) {
       return j({ ok: true });
     }
 
+    // ---------- estado + OAuth TikTok (TT-BUILD; el botón real solo se pinta si hay secrets) ----------
+    if (method === "GET" && pathname === "/api/mytiktok") {
+      const a = await db.prepare("SELECT username, token_exp, status FROM social_accounts WHERE client_id = ? AND platform = 'tiktok'").bind(me.id).first();
+      // disponible = TT_CLIENT_KEY/TT_CLIENT_SECRET presentes en el worker (booleano, sin exponer nada)
+      return j({ disponible: ttConfigurado(env), conectada: !!(a && a.status === "activa"), username: a ? a.username : "", caduca: a ? a.token_exp : "" });
+    }
+    if (method === "GET" && pathname === "/api/tiktok/connect") {
+      if (!ttConfigurado(env)) return new Response(htmlAviso(escHtml(TT_FALTA)), { status: 503, headers: { "content-type": "text/html; charset=utf-8" } });
+      const state = randHex(8) + "." + me.id;
+      const auth = new URL("https://www.tiktok.com/v2/auth/authorize/");
+      auth.searchParams.set("client_key", env.TT_CLIENT_KEY);
+      auth.searchParams.set("response_type", "code");
+      auth.searchParams.set("scope", "user.info.basic,video.upload"); // video.upload = modo borrador (inbox)
+      auth.searchParams.set("redirect_uri", `${env.PUBLIC_BASE}/api/tiktok/callback`);
+      auth.searchParams.set("state", state);
+      return new Response(null, { status: 302, headers: { location: auth.toString() } });
+    }
+    if (method === "POST" && pathname === "/api/tiktok/disconnect") {
+      if (!ttConfigurado(env)) return err(TT_FALTA, 503);
+      await db.prepare("DELETE FROM social_accounts WHERE client_id = ? AND platform = 'tiktok'").bind(me.id).run();
+      return j({ ok: true });
+    }
+
     // ---------- notas de estudio del cliente ----------
     const mNote = pathname.match(/^\/api\/mynote\/(\d+)$/);
     if (mNote && (method === "GET" || method === "PUT")) {
@@ -2112,6 +2296,20 @@ async function handle(req, env, ctx) {
       const p = await db.prepare("SELECT client_id FROM pieces WHERE id = ?").bind(id).first();
       if (!p) return err("Pieza no encontrada", 404);
       const r = await ytUpload(db, env, p.client_id, id);
+      if (r.error) return err(r.error, r.status || 502);
+      return j(r);
+    }
+
+    // TT-BUILD — POST /api/admin/tiktok/draft/:pieceId: trigger manual del borrador TikTok
+    // (prueba cuando Pablo cree la app y suba TT_CLIENT_KEY/TT_CLIENT_SECRET). Sin secrets → 503.
+    // El post REAL (audited) se cableará a la cola tipo social-queue, no aquí.
+    const mTtDraft = pathname.match(/^\/api\/admin\/tiktok\/draft\/(\d+)$/);
+    if (mTtDraft && method === "POST") {
+      if (!ttConfigurado(env)) return err(TT_FALTA, 503);
+      const id = Number(mTtDraft[1]);
+      const p = await db.prepare("SELECT client_id FROM pieces WHERE id = ?").bind(id).first();
+      if (!p) return err("Pieza no encontrada", 404);
+      const r = await ttPostDraft(db, env, p.client_id, id);
       if (r.error) return err(r.error, r.status || 502);
       return j(r);
     }

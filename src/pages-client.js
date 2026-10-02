@@ -963,7 +963,12 @@ export function appPage() {
         '<p class="introf">Todo lo que incluye tu servicio, y por dónde crece. Esto es un producto vivo: lo que ves en el roadmap llegará, y tú decides qué pesa más con tus votos.</p>' +
         '<div class="lblmid">Conexiones</div><div class="fgrid">' +
         tarjetaConexion('Instagram', con.conectada ? '<span class="connline ok">✓ Conectada como @' + esc(con.username || '') + ' · caduca el ' + esc(con.caduca || '?') + '</span>' : '', '<button class="go" data-conex="instagram">' + (con.conectada ? 'Renovar conexión' : 'Conectar Instagram') + '</button>' + (con.conectada ? '<button class="go sec" data-conex="igdis">Desconectar</button>' : '')) +
-        tarjetaConexion('TikTok', '<span class="connline">En preparación — llegamos antes de que arrancuen tus shorts</span>', '<span class="connline" style="color:var(--gris);">Conexión disponible en pocos días</span>') +
+        tarjetaConexion('TikTok',
+          (S.ttconn || {}).conectada ? '<span class="connline ok">✓ Conectada como ' + esc(S.ttconn.username || 'tu cuenta') + ' · caduca el ' + esc(S.ttconn.caduca || '?') + '</span>'
+            : ((S.ttconn || {}).disponible ? '' : '<span class="connline">En preparación — llegamos antes de que arrancuen tus shorts</span>'),
+          (S.ttconn || {}).disponible
+            ? ((S.ttconn || {}).conectada ? '<button class="go" data-conex="tt">Renovar conexión</button><button class="go sec" data-conex="ttdis">Desconectar</button>' : '<button class="go" data-conex="tt">Conectar TikTok</button>')
+            : '<span class="connline" style="color:var(--gris);">Conexión disponible en pocos días</span>') +
         tarjetaConexion('YouTube', (S.ytconn || {}).conectada ? '<span class="connline ok">✓ Conectado como ' + esc((S.ytconn.username) || 'tu canal') + ' · caduca el ' + esc(S.ytconn.caduca || '?') + '</span>' : '', (S.ytconn || {}).conectada ? '<button class="go" data-conex="yt">Renovar conexión</button><button class="go sec" data-conex="ytdis">Desconectar</button>' : '<button class="go" data-conex="yt">Conectar YouTube</button>') +
         tarjetaConexion('LinkedIn', '<span class="connline">Próximamente</span>', '<span class="connline" style="color:var(--gris);">En el roadmap</span>') +
         tarjetaConexion('Calendario', Object.keys(cal).length ? Object.entries(cal).map(([p, c2]) => '<span class="connline ok">✓ Sincronizado con ' + (p === 'google' ? 'Google' : 'Outlook') + ' (' + esc(c2.email || '') + ')</span>').join('') : '', Object.keys(cal).length ? '<button class="go sec" data-conex="gcal2">Gestionar</button>' : '<button class="go" data-conex="gcal">Conectar Google</button><button class="go" data-conex="mscal">Conectar Outlook</button><button class="go" data-conex="apple">Apple (webcal)</button>') +
@@ -1011,6 +1016,17 @@ export function appPage() {
             await api('/api/myig/disconnect', {method:'POST'});
             S.conn = { conectada: false };
             toast('Instagram desconectada');
+            renderFuncionalidades();
+          } catch (e) { toast(e.message); }
+          return;
+        }
+        if (k === 'tt') { location.href = '/api/tiktok/connect'; return; }
+        if (k === 'ttdis') {
+          if (!confirm('¿Desconectamos tu TikTok? Los borradores dejan de enviarse hasta que lo vuelvas a conectar.')) return;
+          try {
+            await api('/api/tiktok/disconnect', {method:'POST'});
+            S.ttconn = { disponible: true, conectada: false };
+            toast('TikTok desconectado');
             renderFuncionalidades();
           } catch (e) { toast(e.message); }
           return;
@@ -1906,8 +1922,8 @@ export function appPage() {
     }
     cargar();
     async function recargar() {
-      const [t, p, a, g, c, v, cc, y] = await Promise.all([api('/api/today'), api('/api/plan'), api('/api/analysis'), api('/api/assets'), api('/api/myconnection').catch(() => ({ conectada: false })), api('/api/feature-votes').catch(() => ({})), api('/api/cal-connections').catch(() => ({ conexiones: {} })), api('/api/myyt').catch(() => ({ conectada: false }))]);
-      S.today = t.piece; S.next = t.next; S.plan = p; S.analysis = a.pieces; S.assets = g.pieces; S.conn = c; S.votos = v.votos || {}; S.calconn = cc.conexiones || {}; S.ytconn = y || { conectada: false };
+      const [t, p, a, g, c, v, cc, y, tt] = await Promise.all([api('/api/today'), api('/api/plan'), api('/api/analysis'), api('/api/assets'), api('/api/myconnection').catch(() => ({ conectada: false })), api('/api/feature-votes').catch(() => ({})), api('/api/cal-connections').catch(() => ({ conexiones: {} })), api('/api/myyt').catch(() => ({ conectada: false })), api('/api/mytiktok').catch(() => ({ disponible: false, conectada: false }))]);
+      S.today = t.piece; S.next = t.next; S.plan = p; S.analysis = a.pieces; S.assets = g.pieces; S.conn = c; S.votos = v.votos || {}; S.calconn = cc.conexiones || {}; S.ytconn = y || { conectada: false }; S.ttconn = tt || { disponible: false, conectada: false };
       render();
     }
   })();

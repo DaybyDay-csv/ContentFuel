@@ -195,6 +195,8 @@ CREATE TABLE IF NOT EXISTS pieces (
   gestor_nota TEXT DEFAULT '',
   -- añadida por ALTER TABLE (2026-10-02, F4 YouTube): videoId del upload resumable (idempotencia yt-queue/yt-run)
   yt_video_id TEXT DEFAULT '',
+  -- añadida por ALTER TABLE (2026-10-02, TT): publish_id del borrador TikTok (Content Posting API inbox; idempotencia)
+  tt_publish_id TEXT DEFAULT '',
   UNIQUE(client_id, day)
 );
 CREATE INDEX IF NOT EXISTS idx_pieces_client_day ON pieces(client_id, day);

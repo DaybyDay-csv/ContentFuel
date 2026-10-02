@@ -216,6 +216,17 @@ def valida_redaccion(d: dict, client_id: int) -> str | None:
             return f"pieces[{i}] day no es YYYY-MM-DD: {p['day']!r}"
         if not isinstance(p.get("bullets", []), list):
             return f"pieces[{i}] bullets debe ser un array"
+        # razones AI (2026-10-02): hipótesis de éxito {hook,tema,tono,cta} — OPCIONAL por
+        # compatibilidad (una redacción antigua sin razones sigue valiendo; el worker las
+        # persiste en pieces.razones y la forense cae al why si faltan). Si vienen, se valida
+        # la forma para no guardar basura.
+        rz = p.get("razones")
+        if rz is not None:
+            if not isinstance(rz, dict) or isinstance(rz, list):
+                return f"pieces[{i}] razones debe ser un objeto {{hook,tema,tono,cta}}"
+            malas = [k for k in ("hook", "tema", "tono", "cta") if k in rz and not isinstance(rz[k], str)]
+            if malas:
+                return f"pieces[{i}] razones.{malas[0]} debe ser texto"
     if d["client_id"] != client_id:
         log(f"[WARN] el LLM devolvió client_id={d['client_id']} ≠ job {client_id} — el worker manda: se postea el del job")
     return None

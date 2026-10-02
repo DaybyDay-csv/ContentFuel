@@ -74,6 +74,15 @@ const ADMIN_CSS = `
   .tabla-c tr.dirty{background:#F5EFDF;}
   .tabla-c tr.nueva{background:#EDF2EC;}
   .tabla-c td.vacia{padding:16px;color:var(--gris);text-align:center;font-style:italic;}
+  /* ---- forense: fichas por pieza publicada ---- */
+  .fcard{border:1px solid var(--linea);border-radius:10px;padding:16px;margin-bottom:14px;background:#fff;}
+  .fcard.aprobada{border-color:#2E6B4F;background:#FBFCF9;}
+  .razgrid{display:grid;grid-template-columns:64px 1fr auto;gap:10px;align-items:center;padding:5px 0;border-bottom:1px solid var(--linea);}
+  .razgrid:last-of-type{border-bottom:none;}
+  .razgrid .rlbl{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:9.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--gris);}
+  .vsel{width:auto;padding:5px 8px;font-size:12px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;border:1px solid var(--linea);border-radius:6px;background:var(--crema);}
+  .metaline{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12.5px;color:var(--gris);}
+  .metaline .sep{color:var(--linea);margin:0 4px;}
   /* ---- centro de mandos: journey de etapas ---- */
   .journey{display:grid;grid-template-columns:repeat(auto-fit,minmax(148px,1fr));gap:8px;margin-top:14px;}
   .etapa{border:1px solid var(--linea);border-radius:10px;padding:9px 11px;background:#fff;}
@@ -132,6 +141,8 @@ const ADMIN_CSS = `
     td{font-size:14px;}
     .rend{white-space:normal;}
     .journey{grid-template-columns:1fr 1fr;}
+    .razgrid{grid-template-columns:1fr;gap:4px;}
+    .vsel{width:100%;}
     .cal{gap:4px;grid-template-columns:repeat(7,minmax(0,1fr));}
     .cal .dia{min-height:58px;padding:5px;font-size:9.5px;}
     .cal .pieza{font-size:10.5px;overflow:hidden;}
@@ -202,7 +213,7 @@ export function adminPage() {
     const PLAN_LBL = { '3m': 'Trimestral — 2.997 €', '6m': 'Semestral — 5.390 €', '12m': 'Anual — 10.190 €', monthly: 'Mensual — 999 €/mes' };
     const fmtK = (n) => n >= 1000 ? (n/1000).toFixed(1).replace('.', ',') + 'k' : String(n ?? 0);
     const mb = (b) => b ? (b / 1048576).toFixed(1) + ' MB' : '—';
-    const S = { view: 'panel', cid: null, D: null, clients: [], drops: [], dirty: {}, newRows: [], nid: 0, lid: null, lead: null, verConvertidas: false, attr: null, stripe: null, mesa: null, mandos: null };
+    const S = { view: 'panel', cid: null, D: null, clients: [], drops: [], dirty: {}, newRows: [], nid: 0, lid: null, lead: null, verConvertidas: false, attr: null, stripe: null, mesa: null, mandos: null, forense: null };
 
     async function api(path, opts) {
       if (typeof path !== 'string' || path.charAt(0) !== '/' || path.indexOf('//') !== -1) throw new Error('Ruta no permitida');
@@ -227,6 +238,7 @@ export function adminPage() {
         '<div class="sub" style="margin-top:12px;">' +
         '<button class="linkbtn" id="navmesa" style="font-size:11px;letter-spacing:.12em;margin-right:18px;">' + ico('check') + ' Mesa de guiones — la quincena propuesta, pieza a pieza</button>' +
         '<button class="linkbtn" id="navattr" style="font-size:11px;letter-spacing:.12em;margin-right:18px;">' + ico('rayo') + ' Atribución — links con UTM · winners</button>' +
+        '<button class="linkbtn" id="navforense" style="font-size:11px;letter-spacing:.12em;margin-right:18px;">' + ico('ojo') + ' Forense — top performers y loop de aprendizaje</button>' +
         '<button class="linkbtn" id="navstripe" style="font-size:11px;letter-spacing:.12em;">' + ico('tarjeta') + ' Stripe — ejecutar setup / ver links</button></div>' +
         '<section><h2>Buzón de feedback</h2><div id="tbuzon"></div></section>' +
         '<section><h2>Solicitudes de llamada (formulario + manual)</h2>' +
@@ -267,6 +279,7 @@ export function adminPage() {
         S.drops.map((a) => '<tr><td>' + esc(a.uploaded_at) + '</td><td>' + esc(a.client_name) + '</td><td>' + esc(a.day) + ' — ' + esc(a.title) + '</td><td class="mono">' + esc(a.filename) + '</td><td>' + mb(a.size) + '</td></tr>').join('') + '</table>'
         : '<p style="color:var(--gris);">Sin vídeos recibidos aún.</p>';
       $('#navmesa').onclick = () => abrirMesa();
+      $('#navforense').onclick = () => abrirForense();
       $('#navattr').onclick = () => abrirAtribucion();
       $('#navstripe').onclick = () => abrirStripe();
       const TIPO_LBL = { bug: ['BUG', 'var(--rojo)'], feature: ['PROPUESTA', 'var(--tinta)'], otro: ['OTRO', 'var(--gris)'], gancho: ['GANCHO', 'var(--gris)'], pieza: ['PIEZA', 'var(--gris)'], voto: ['VOTO', 'var(--gris)'] };
@@ -1626,6 +1639,125 @@ export function adminPage() {
         } catch (e) { ge.disabled = false; fb('#mesa_fb', e.message, false); }
       };
     }
+    // ================= FORENSE (2026-10-02) — vista GLOBAL de Ana =================
+    // Top performers del ciclo de TODOS los clientes (GET /api/admin/forense: publicadas con
+    // métricas de la ventana, winners €/conversiones y las razones AI o, si la pieza es anterior,
+    // su why). Ana revisa los 4 veredictos (ok|regular|mal) y escribe el aprendizaje; SOLO al
+    // aprobar (POST .../aprobar) ese aprendizaje se vuelca a clients.playbook
+    // (aprendizajes_validados) — el pipeline-queue ya sirve ese playbook a la siguiente redacción:
+    // el loop queda cerrado sin tocar al runner.
+    const VER_OPTS = [['', '—'], ['ok', 'ok'], ['regular', 'regular'], ['mal', 'mal']];
+    async function abrirForense() {
+      S.view = 'forense'; S.cid = null; S.D = null; S.lid = null; S.lead = null;
+      location.hash = 'forense';
+      let rev = '';
+      try { rev = localStorage.getItem('cf_revisor') || ''; } catch (_) {}
+      S.forense = { data: null, revisor: rev };
+      S.forense.data = await api('/api/admin/forense');
+      renderForense();
+    }
+    async function recargarForense() {
+      S.forense.data = await api('/api/admin/forense');
+      renderForense();
+    }
+    function tarjetaForense(p) {
+      const f = p.forense || {};
+      const rz = p.razones || {};
+      const m = p.metrics || {};
+      const din = p.dinero || {};
+      const apr = !!f.aprobada;
+      const colEstado = apr ? '#2E6B4F' : (f.revisada ? '#B07D2B' : 'var(--gris)');
+      const fila = (k, l) => '<div class="razgrid"><div class="rlbl">' + l + '</div>' +
+        '<div style="font-size:14px;line-height:1.45;">' + esc(rz[k] || '—') + '</div>' +
+        '<select class="vsel" data-fver="' + k + '" data-fpiece="' + p.piece_id + '">' +
+        VER_OPTS.map(([v, t]) => '<option value="' + v + '"' + ((f[k + '_ok'] || '') === v ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></div>';
+      const sinWinners = din.revenue === null || din.revenue === undefined;
+      return '<div class="fcard' + (apr ? ' aprobada' : '') + '">' +
+        '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">' +
+          '<span class="tipochip" style="border-color:' + colEstado + ';color:' + colEstado + ';">' + (apr ? 'APROBADA' : (f.revisada ? 'REVISADA' : 'PENDIENTE')) + '</span>' +
+          '<span class="rend">' + esc(p.day) + ' · ' + esc(p.ciclo_label || p.ciclo || '') + '</span>' +
+          '<span class="rend mono">' + esc(p.video_ref || '') + '</span>' +
+          '<span class="rend">' + esc(STAGE[p.stage] || p.stage || '') + (p.format ? ' · ' + esc(p.format) : '') + '</span>' +
+          (p.razones_fuente === 'why' ? '<span class="rend">razones: sin IA — se usa el why</span>' : '') +
+        '</div>' +
+        '<div style="font-size:17px;margin:10px 0 6px;font-weight:500;">' + esc(p.title) + '</div>' +
+        '<div class="metaline">' + ico('grafico') + ' ' + fmtK(m.views) + ' vistas · ' + fmtK(m.reach) + ' alcance · ' + fmtK(m.likes) + ' likes · ' + fmtK(m.comments) + ' comentarios' +
+          '<span class="sep">·</span>' + ico('dinero') + ' ' + (sinWinners ? 'sin winners' : eur(din.revenue) + ' · ' + (din.conversions || 0) + ' conversiones' + (din.kw ? ' · kw ' + esc(din.kw) : '')) + '</div>' +
+        '<div style="margin-top:14px;">' + fila('hook', 'hook') + fila('tema', 'tema') + fila('tono', 'tono') + fila('cta', 'cta') + '</div>' +
+        '<div style="margin-top:14px;display:grid;grid-template-columns:1fr 1fr;gap:12px;">' +
+          '<div><label>Aprendizaje — se vuelca al playbook al aprobar</label><textarea id="for_ap_' + p.piece_id + '" rows="3" placeholder="qué funcionó y por qué, en una frase que la próxima redacción pueda usar">' + esc(f.aprendizaje || '') + '</textarea></div>' +
+          '<div><label>Nota interna (no va al playbook)</label><textarea id="for_nota_' + p.piece_id + '" rows="3" placeholder="contexto para Pablo/Ana">' + esc(f.nota || '') + '</textarea></div>' +
+        '</div>' +
+        '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px;">' +
+          '<button class="btn sec mini" data-fsave="' + p.piece_id + '">' + ico('check') + ' Guardar veredictos</button>' +
+          '<button class="btn mini" data-faprobar="' + p.piece_id + '"' + (apr ? ' disabled' : '') + '>' + ico('rayo') + ' Aprobar análisis y volcar al loop</button>' +
+          ((f.revisor || f.updated_at) ? '<span class="rend">' + (f.revisor ? 'revisor: ' + esc(f.revisor) : '') + (f.revisor && f.updated_at ? ' · ' : '') + (f.updated_at ? esc(String(f.updated_at).slice(0, 16)) : '') + '</span>' : '') +
+          '<span class="fb" id="for_fb_' + p.piece_id + '" style="margin:0;min-height:0;"></span>' +
+        '</div></div>';
+    }
+    function renderForense() {
+      const F = (S.forense && S.forense.data) || { clientes: [], totales: {} };
+      const t = F.totales || {};
+      const bloques = (F.clientes || []).map((c) => {
+        const piezas = (c.piezas || []).map(tarjetaForense).join('');
+        const col = c.abierto ? '#B07D2B' : '#2E6B4F';
+        return '<section><h2>' + esc(c.name) + '</h2>' +
+          '<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:16px;">' +
+            '<span class="tipochip" style="border-color:' + col + ';color:' + col + ';">' + (c.abierto ? 'CICLO ABIERTO' : 'CICLO CERRADO') + '</span>' +
+            '<span class="rend"><b>' + c.pendientes + '</b> pendientes · ' + c.aprobadas + ' aprobadas de ' + c.total + '</span>' +
+            (c.pipeline_status ? '<span class="rend mono">pipeline: ' + esc(c.pipeline_status) + '</span>' : '') +
+            '<button class="btn sec mini" data-fmesa="' + c.client_id + '">' + ico('calendario') + ' Ver su mesa</button>' +
+          '</div>' + piezas + '</section>';
+      }).join('');
+      $('#view').innerHTML =
+        '<button class="volver" id="btnvolver">← Volver al panel</button>' +
+        '<h1>Forense</h1><div class="sub">top performers de todos los clientes · el aprendizaje se vuelca al playbook solo al aprobar</div>' +
+        '<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:16px 0;">' +
+          '<span class="tipochip" style="border-color:var(--tinta);">' + (t.clientes || 0) + ' clientes</span>' +
+          '<span class="rend"><b>' + (t.pendientes || 0) + '</b> análisis pendientes · ' + (t.aprobadas || 0) + ' aprobados de ' + (t.piezas || 0) + ' piezas publicadas con datos</span>' +
+          '<span style="margin-left:auto;display:flex;gap:8px;align-items:center;"><label style="margin:0;">Revisor</label>' +
+          '<input id="for_revisor" value="' + esc((S.forense && S.forense.revisor) || '') + '" placeholder="Ana" style="width:150px;"></span>' +
+        '</div>' +
+        '<p class="hint">Ventana: publicadas con métricas de los últimos ' + (F.ventana_dias || 60) + ' días. El revisor queda registrado en cada fila al guardar; al aprobar, el aprendizaje entra en el playbook del cliente (sección aprendizajes_validados) y la próxima redacción lo recibe.</p>' +
+        (bloques || '<p style="color:var(--gris);">Sin publicaciones con métricas en la ventana — nada que analizar todavía.</p>');
+      cablearForense();
+    }
+    function cablearForense() {
+      const vv = $('#btnvolver'); if (vv) vv.onclick = volverPanel;
+      const rv = $('#for_revisor');
+      if (rv) rv.onchange = () => {
+        S.forense.revisor = rv.value.trim();
+        try { localStorage.setItem('cf_revisor', S.forense.revisor); } catch (_) {}
+      };
+      document.querySelectorAll('[data-fmesa]').forEach((b) => b.onclick = () => { location.hash = 'mesa/' + b.dataset.fmesa; });
+      document.querySelectorAll('[data-fsave]').forEach((b) => b.onclick = async () => {
+        const id = Number(b.dataset.fsave);
+        const body = { revisor: (S.forense && S.forense.revisor) || '' };
+        document.querySelectorAll('[data-fpiece="' + id + '"][data-fver]').forEach((s2) => { body[s2.dataset.fver + '_ok'] = s2.value; });
+        const ap = $('#for_ap_' + id), nt = $('#for_nota_' + id);
+        if (ap) body.aprendizaje = ap.value;
+        if (nt) body.nota = nt.value;
+        b.disabled = true;
+        try {
+          await api('/api/admin/forense/' + id, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+          await recargarForense();
+          fb('#for_fb_' + id, 'Veredictos guardados', true);
+        } catch (e) { b.disabled = false; fb('#for_fb_' + id, e.message, false); }
+      });
+      document.querySelectorAll('[data-faprobar]').forEach((b) => b.onclick = async () => {
+        const id = Number(b.dataset.faprobar);
+        const ap = $('#for_ap_' + id);
+        const aprendizaje = ap ? ap.value.trim() : '';
+        if (!aprendizaje) return fb('#for_fb_' + id, 'Escribe el aprendizaje antes de aprobar (es lo que se vuelca al playbook)', false);
+        if (!confirm('¿Aprobar el análisis y volcar el aprendizaje al playbook de este cliente?')) return;
+        b.disabled = true;
+        try {
+          const r = await api('/api/admin/forense/' + id + '/aprobar', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ aprendizaje, revisor: (S.forense && S.forense.revisor) || '' }) });
+          await recargarForense();
+          fb('#for_fb_' + id, 'Análisis aprobado y volcado al playbook' + (r.ciclo_cerrado ? ' · ciclo cerrado' : ' · quedan ' + r.pendientes_forense + ' análisis'), true);
+        } catch (e) { b.disabled = false; fb('#for_fb_' + id, e.message, false); }
+      });
+    }
     // ================= ROUTER =================
     function route() {
       const m = (location.hash || '').match(/#cliente\\/(\\d+)/);
@@ -1634,6 +1766,7 @@ export function adminPage() {
       else if (m) { if (S.cid !== Number(m[1]) || !S.D) abrirFicha(Number(m[1])); }
       else if (location.hash === '#atribucion') { if (S.view !== 'atribucion') abrirAtribucion(); }
       else if (location.hash === '#stripe') { if (S.view !== 'stripe') abrirStripe(); }
+      else if (location.hash === '#forense') { if (S.view !== 'forense') abrirForense(); }
       else if ((location.hash || '').indexOf('#mesa') === 0) {
         const partes = (location.hash || '').split('/');
         const mid = partes[1] ? Number(partes[1]) : null;

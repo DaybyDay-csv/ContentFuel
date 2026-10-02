@@ -43,7 +43,7 @@
 //                    /api/admin/tiktok/draft/:pieceId (trigger manual de prueba; el post real se cablea
 //                    a la cola tipo social-queue cuando pase el audit).
 
-import { head } from "./brand.js";
+import { head, ico } from "./brand.js";
 import { loginPage, appPage, landingPage, privacyPage, termsPage } from "./pages-client.js";
 import { adminLoginPage, adminPage } from "./pages-admin.js";
 
@@ -227,7 +227,7 @@ async function upsertPieces(db, env, ctx, clientId, list, review = "aprobado") {
   return { ok: true, inserted: n };
 }
 
-const htmlAviso = (msg, ok) => `<meta charset='utf-8'><body style='font-family:Helvetica,Arial,sans-serif;background:#FAF8F3;color:#14131A;padding:40px;max-width:560px;margin:0 auto;'><h2>${ok ? "✓ Listo" : "Ups"}</h2><p>${msg}</p><p><a href='/app#funcionalidades'>Volver a ContentFlow</a></p></body>`;
+const htmlAviso = (msg, ok) => `<meta charset='utf-8'><body style='font-family:Helvetica,Arial,sans-serif;background:#FAF8F3;color:#14131A;padding:40px;max-width:560px;margin:0 auto;'><h2>${ok ? ico("check") + " Listo" : "Ups"}</h2><p>${msg}</p><p><a href='/app#funcionalidades'>Volver a ContentFlow</a></p></body>`;
 
 // Solicitud de llamada de cualificación (landing) → contact@daybydayconsulting.com
 // El binding SEND_EMAIL exige el dominio onboarded en Email Sending; si no lo está,
@@ -1903,7 +1903,7 @@ async function handle(req, env, ctx) {
       const email = tk.id_token ? JSON.parse(atob(tk.id_token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).email || "" : "";
       await upsertCal(db, env, clientId, "google", email || "Google Calendar", tk.refresh_token);
       resyncCal(db, env, ctx, clientId);
-      return new Response(htmlAviso("✓ Google Calendar sincronizado con tu plan. Cada pieza aparecerá en tu calendario — cierra esta pestaña.", true), { headers: { "content-type": "text/html; charset=utf-8" } });
+      return new Response(htmlAviso(ico("check") + " Google Calendar sincronizado con tu plan. Cada pieza aparecerá en tu calendario — cierra esta pestaña.", true), { headers: { "content-type": "text/html; charset=utf-8" } });
     }
     if (method === "GET" && pathname === "/api/mscal/connect") {
       if (!env.MSCAL_CLIENT_ID || !env.MSCAL_CLIENT_SECRET) {
@@ -1935,7 +1935,7 @@ async function handle(req, env, ctx) {
       } catch (_) {}
       await upsertCal(db, env, clientId, "outlook", email || "Outlook Calendar", tk.refresh_token);
       resyncCal(db, env, ctx, clientId);
-      return new Response(htmlAviso("✓ Outlook sincronizado con tu plan. Cada pieza aparecerá en tu calendario — cierra esta pestaña.", true), { headers: { "content-type": "text/html; charset=utf-8" } });
+      return new Response(htmlAviso(ico("check") + " Outlook sincronizado con tu plan. Cada pieza aparecerá en tu calendario — cierra esta pestaña.", true), { headers: { "content-type": "text/html; charset=utf-8" } });
     }
 
     if (method === "GET" && pathname === "/api/myconnection") {
@@ -2850,7 +2850,7 @@ async function handle(req, env, ctx) {
       for (let i = 0; i < propuestas.length && i < dias.length; i++) {
         const p = propuestas[i];
         const baseG = ganadores.find((g) => g.title === p.base);
-        const why = "⚡ Propuesta del motor: reutiliza el patrón de «" + p.base + "»" + (baseG ? " (" + (baseG.m.views || 0) + " vistas)" : "") + ". Ajusta lo que quieras.";
+        const why = "Propuesta del motor: reutiliza el patrón de «" + p.base + "»" + (baseG ? " (" + (baseG.m.views || 0) + " vistas)" : "") + ". Ajusta lo que quieras.";
         await db.prepare(
           "INSERT INTO pieces (client_id, day, title, stage, why, bullets, script, format) VALUES (?,?,?,?,?,?,?,?) " +
           "ON CONFLICT(client_id, day) DO UPDATE SET title=excluded.title, stage=excluded.stage, why=excluded.why, updated_at=datetime('now')"

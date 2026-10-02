@@ -11,6 +11,17 @@
 //                    /api/admin/client/:id/estrategia (PATCH medios/funnel) · /api/admin/client/:id/material
 //                    /api/admin/pieces/:id/gestor-nota (nota del gestor para el redactor)
 //                    /api/admin/pieces/:id/thumb (POST sube el diseño de thumbnail a R2 · GET lo sirve)
+// Gates de guiones (2026-10-02):  GET /api/admin/client/:id/mandos (journey consolidado + mesa
+//                    + forense + acción contextual) · PATCH /api/admin/pieces/:id/guion-ok {ok,nota?}
+//                    (aprobado|rechazado) · POST /api/admin/client/:id/plan-enviar (0 sin aprobar
+//                    en la quincena propuesta → plan_enviado + resyncCal)
+// Forense (vista de Ana): GET /api/admin/forense (global, por cliente: publicadas con métricas +
+//                    winners + razones AI) · POST /api/admin/forense/:piece_id (veredictos +
+//                    aprendizaje) · POST /api/admin/forense/:piece_id/aprobar (volcado del
+//                    aprendizaje a clients.playbook → loop de la redacción)
+// Gating cliente:    solo ve piezas review_status='aprobado' (/api/plan, /api/today, /api/assets,
+//                    /api/analysis, feed .ics y calendario conectado). El hook pipeline-result
+//                    stage='pieces' las crea en 'pendiente'; la mesa las aprueba.
 // Redirect público:  GET /l/{slug} → +1 click y 301 al final_url (sin auth, antes de rutas protegidas)
 // Hook n8n:          /api/hooks/pending-drops (header X-API-KEY = env.N8N_KEY; con brief T6.7)
 //                    /api/hooks/editing (fuerza «en edición» desde la cadena NAS/ClickUp, T6.8)
@@ -89,10 +100,15 @@ async function clientFromSession(db, req) {
   return db.prepare("SELECT id, name, slug, email, strategy, status, tier, style_status, style_proposal FROM clients WHERE id = ? AND status = 'active'").bind(id).first();
 }
 
+// objeto JSON de una columna TEXT (razones de la pieza): nunca lanza; {} si falta o está corrupto
+const jsonObj = (s) => { try { const o = JSON.parse(s || ""); return o && typeof o === "object" && !Array.isArray(o) ? o : {}; } catch (_) { return {}; } };
 const pieceShape = (p) => p && ({
   id: p.id, day: p.day, title: p.title, stage: p.stage, why: p.why,
   bullets: JSON.parse(p.bullets || "[]"), script: p.script, format: p.format, status: p.status,
   caption: p.caption || "", video_ref: p.video_ref || "", staging: p.staging || "",
+  // gates de guiones (2026-10-02): estado de revisión (aprobado|pendiente|rechazado) y razones AI
+  review_status: p.review_status || "aprobado",
+  razones: jsonObj(p.razones),
 });
 // array JSON de una columna TEXT (tags/shorts de la capa long): nunca lanza; [] si está corrupto
 const jsonArr = (s) => { try { const a = JSON.parse(s || "[]"); return Array.isArray(a) ? a : []; } catch (_) { return []; } };
@@ -177,23 +193,33 @@ const longFields = (p) => ({
   shorts: JSON.stringify(Array.isArray(p.shorts) ? p.shorts.slice(0, 8) : []),
   caption: String(p.caption ?? "").slice(0, 5000), // el redactor la manda en el contrato; sin persistir, ytUpload publicaría sin descripción
 });
-async function upsertPieces(db, env, ctx, clientId, list) {
+// gates de guiones (2026-10-02): `review` opcional — el hook /api/hooks/pipeline-result
+// (stage='pieces') entra en 'pendiente' (la mesa de guiones la aprueba Pablo antes de que el
+// cliente la vea); el alta manual (POST /api/admin/pieces) y ⚡propose se quedan en 'aprobado'
+// (default de la columna) para no romper el flujo demo/manual. Un re-upsert del runner sobre una
+// pieza ya aprobada la devuelve a 'pendiente' (contenido nuevo = vuelve a pasar el gate).
+async function upsertPieces(db, env, ctx, clientId, list, review = "aprobado") {
   if (!Array.isArray(list) || !list.length) return { error: "pieces[] obligatorio" };
+  const rs = review === "pendiente" ? "pendiente" : "aprobado";
   let n = 0;
   for (const p of list) {
     if (!p || !p.day || !p.title) return { error: "Pieza sin day/title: " + JSON.stringify(p) };
     const existe = await db.prepare("SELECT id FROM pieces WHERE client_id = ? AND day = ?").bind(clientId, p.day).first();
     const L = longFields(p);
+    // razones AI {hook,tema,tono,cta} (hipótesis de éxito): solo se pisan si vienen —
+    // un edit manual posterior no las borra.
+    const tieneRz = !!(p.razones && typeof p.razones === "object" && !Array.isArray(p.razones));
+    const rz = tieneRz ? JSON.stringify(p.razones).slice(0, 8000) : "";
     if (!existe) {
       const vref = await nextVideoRef(db, clientId);
       await db.prepare(
-        `INSERT INTO pieces (client_id, day, title, stage, why, bullets, script, format, staging, video_ref, caption, titulo_b, capitulos, tags, thumbnail, shorts)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
-      ).bind(clientId, p.day, p.title, p.stage || "educar", p.why || "", JSON.stringify(p.bullets || []), p.script || "", p.format || "reel", p.staging || "", vref, L.caption, L.titulo_b, L.capitulos, L.tags, L.thumbnail, L.shorts).run();
+        `INSERT INTO pieces (client_id, day, title, stage, why, bullets, script, format, staging, video_ref, caption, titulo_b, capitulos, tags, thumbnail, shorts, razones, review_status)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+      ).bind(clientId, p.day, p.title, p.stage || "educar", p.why || "", JSON.stringify(p.bullets || []), p.script || "", p.format || "reel", p.staging || "", vref, L.caption, L.titulo_b, L.capitulos, L.tags, L.thumbnail, L.shorts, rz, rs).run();
     } else {
       await db.prepare(
-        `UPDATE pieces SET title=?, stage=?, why=?, bullets=?, script=?, format=?, staging=?, caption=?, titulo_b=?, capitulos=?, tags=?, thumbnail=?, shorts=?, updated_at=datetime('now') WHERE id=?`
-      ).bind(p.title, p.stage || "educar", p.why || "", JSON.stringify(p.bullets || []), p.script || "", p.format || "reel", p.staging || "", L.caption, L.titulo_b, L.capitulos, L.tags, L.thumbnail, L.shorts, existe.id).run();
+        `UPDATE pieces SET title=?, stage=?, why=?, bullets=?, script=?, format=?, staging=?, caption=?, titulo_b=?, capitulos=?, tags=?, thumbnail=?, shorts=?, ${tieneRz ? "razones=?, " : ""}review_status=?, updated_at=datetime('now') WHERE id=?`
+      ).bind(p.title, p.stage || "educar", p.why || "", JSON.stringify(p.bullets || []), p.script || "", p.format || "reel", p.staging || "", L.caption, L.titulo_b, L.capitulos, L.tags, L.thumbnail, L.shorts, ...(tieneRz ? [rz] : []), rs, existe.id).run();
     }
     n++;
   }
@@ -607,6 +633,127 @@ async function latestMetrics(db, pieceIds) {
   return out;
 }
 
+// ---------- gates de guiones (2026-10-02): quincena propuesta, mesa y forense ----------
+// Clave de quincena de un día YYYY-MM-DD: 'YYYY-MM-A' (días 1-15) | 'YYYY-MM-B' (16-fin de mes).
+function quincenaKeyOf(day) {
+  const s = String(day || "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
+  return s.slice(0, 7) + (Number(s.slice(8, 10)) <= 15 ? "-A" : "-B");
+}
+const MESES_LARGO = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+// '2026-10-A' → '1ª quincena de octubre 2026'
+function quincenaLabelOf(key) {
+  const m = /^(\d{4})-(\d{2})-([AB])$/.exec(String(key || ""));
+  if (!m) return "";
+  return (m[3] === "A" ? "1ª" : "2ª") + " quincena de " + MESES_LARGO[Number(m[2]) - 1] + " " + m[1];
+}
+// rango [desde, hasta] de días de una clave de quincena (para filtrar por day)
+function rangoDeQ(key) {
+  const m = /^(\d{4})-(\d{2})-([AB])$/.exec(String(key || ""));
+  if (!m) return null;
+  const ultimo = new Date(Date.UTC(Number(m[1]), Number(m[2]), 0)).getUTCDate();
+  return m[3] === "A" ? [m[1] + "-" + m[2] + "-01", m[1] + "-" + m[2] + "-15"] : [m[1] + "-" + m[2] + "-16", m[1] + "-" + m[2] + "-" + ultimo];
+}
+// Mesa de guiones de un cliente: piezas de la quincena propuesta + contadores.
+// Quincena propuesta = la de las piezas sin aprobar más antiguas (FIFO: se envía antes la Q que
+// lleva más tiempo abierta); si ya no queda ninguna sin aprobar, la de la última pieza insertada
+// (el último lote de la redacción — los ids no cambian al aprobar, así la Q sobrevive al gate).
+async function mesaDe(db, clientId) {
+  const { results } = await db.prepare(
+    "SELECT id, day, title, stage, status, review_status FROM pieces WHERE client_id = ? ORDER BY day, id"
+  ).bind(clientId).all();
+  const rows = results || [];
+  const sinAprobar = rows.filter((p) => p.review_status !== "aprobado");
+  let key = null;
+  if (sinAprobar.length) {
+    key = quincenaKeyOf(sinAprobar[0].day);
+  } else if (rows.length) {
+    const ult = await db.prepare("SELECT day FROM pieces WHERE client_id = ? ORDER BY id DESC LIMIT 1").bind(clientId).first();
+    key = ult ? quincenaKeyOf(ult.day) : null;
+  }
+  const q = key ? rows.filter((p) => quincenaKeyOf(p.day) === key) : [];
+  const fuera = key ? rows.filter((p) => quincenaKeyOf(p.day) !== key && p.review_status !== "aprobado").length : 0;
+  return {
+    quincena: key ? { key, label: quincenaLabelOf(key) } : null,
+    total: q.length,
+    pendientes: q.filter((p) => p.review_status === "pendiente").length,
+    aprobadas: q.filter((p) => p.review_status === "aprobado").length,
+    rechazadas: q.filter((p) => p.review_status === "rechazado").length,
+    sin_aprobar: q.filter((p) => p.review_status !== "aprobado").length,
+    otras_q: fuera, // sin aprobar en OTRA quincena (informativo: no bloquea el envío de esta)
+    piezas: q.map((p) => ({ id: p.id, day: p.day, title: p.title, stage: p.stage, status: p.status, review_status: p.review_status })),
+  };
+}
+
+// Forense (vista de Ana): candidatas de un cliente = piezas publicadas CON métricas (Insights n8n)
+// de los últimos 60 días, top por views, con su ficha forense (si existe), winners (€ y
+// conversiones) y las razones AI (hipótesis de éxito) o, si la pieza es anterior, su why.
+// El «ciclo» de una pieza es su quincena (forense.ciclo).
+const FORENSE_DIAS = 60;
+async function forenseCandidatas(db, clientId) {
+  const hoy = madridToday();
+  const desde = new Date(Date.parse(hoy + "T00:00:00Z") - FORENSE_DIAS * 86400000).toISOString().slice(0, 10);
+  const { results } = await db.prepare(
+    `SELECT p.id, p.day, p.title, p.stage, p.format, p.why, p.razones, p.video_ref,
+            m.views, m.reach, m.likes, m.comments, m.shares, m.captured_at,
+            f.hook_ok, f.tema_ok, f.tono_ok, f.cta_ok, f.nota AS forense_nota, f.aprendizaje,
+            f.revisada, f.revisor, f.aprobada, f.ciclo, f.updated_at AS forense_updated_at
+     FROM pieces p
+     JOIN (SELECT piece_id, MAX(id) AS mid FROM metrics GROUP BY piece_id) t ON t.piece_id = p.id
+     JOIN metrics m ON m.id = t.mid
+     LEFT JOIN forense f ON f.piece_id = p.id
+     WHERE p.client_id = ? AND p.day >= ?
+     ORDER BY m.views DESC, p.day DESC
+     LIMIT 300`
+  ).bind(clientId, desde).all();
+  const w = await db.prepare("SELECT video_ref, kw, conversions, revenue FROM winners WHERE client_id = ?").bind(clientId).all();
+  const wmap = new Map();
+  for (const x of w.results || []) wmap.set(canonRef(x.video_ref, 0), x);
+  return (results || []).map((p) => {
+    const win = wmap.get(canonRef(p.video_ref, p.id)) || null;
+    const rz = jsonObj(p.razones);
+    const ciclo = p.ciclo || quincenaKeyOf(p.day) || "";
+    return {
+      piece_id: p.id, day: p.day, title: p.title, stage: p.stage, format: p.format, video_ref: p.video_ref || "",
+      ciclo, ciclo_label: quincenaLabelOf(ciclo),
+      metrics: { views: p.views || 0, reach: p.reach || 0, likes: p.likes || 0, comments: p.comments || 0, shares: p.shares || 0, captured_at: p.captured_at },
+      dinero: win ? { conversions: win.conversions || 0, revenue: win.revenue || 0, kw: win.kw || "" } : { conversions: null, revenue: null, kw: "" },
+      razones: Object.keys(rz).length ? rz : { hook: p.why || "", tema: "", tono: "", cta: "" },
+      razones_fuente: Object.keys(rz).length ? "ia" : "why",
+      forense: (p.revisada || p.aprobada) ? {
+        hook_ok: p.hook_ok || "", tema_ok: p.tema_ok || "", tono_ok: p.tono_ok || "", cta_ok: p.cta_ok || "",
+        nota: p.forense_nota || "", aprendizaje: p.aprendizaje || "", revisada: p.revisada || 0,
+        revisor: p.revisor || "", aprobada: p.aprobada || 0, updated_at: p.forense_updated_at || null,
+      } : null,
+    };
+  });
+}
+async function forenseResumen(db, clientId) {
+  const cands = await forenseCandidatas(db, clientId);
+  const pend = cands.filter((c) => !c.forense || !c.forense.aprobada).length;
+  return { total: cands.length, aprobadas: cands.length - pend, pendientes: pend };
+}
+
+// Volcado del aprendizaje validado al playbook del cliente (sección aprendizajes_validados).
+// El playbook es el JSON de la etapa playbook {temas,series,hooks,ctas,cuerpos,huecos}: se le añade
+// la clave; si el playbook es texto libre (no-JSON), se appendea una sección de texto; si está
+// vacío, nace ya como JSON con la sección. El pipeline-queue sirve el playbook tal cual a la
+// redacción → el aprendizaje validado entra en el siguiente ciclo (loop cerrado).
+function playbookConAprendizaje(playbook, entrada) {
+  const base = String(playbook || "").trim();
+  let obj = null;
+  if (base) { try { const o = JSON.parse(base); if (o && typeof o === "object" && !Array.isArray(o)) obj = o; } catch (_) {} }
+  if (!base) obj = {};
+  if (obj) {
+    const arr = Array.isArray(obj.aprendizajes_validados) ? obj.aprendizajes_validados : [];
+    arr.push(entrada);
+    obj.aprendizajes_validados = arr.slice(-30); // techo: los 30 últimos aprendizajes validados
+    return JSON.stringify(obj);
+  }
+  const line = "- [" + entrada.fecha + "] «" + entrada.titulo + "» (" + entrada.ciclo_label + "): " + entrada.aprendizaje;
+  return base + "\n\n## aprendizajes_validados (forense)\n" + line;
+}
+
 // links de atribución con nombre de cliente — compartido por GET /api/admin/links y /api/admin/attribucion
 async function listaLinks(db) {
   const { results } = await db.prepare(
@@ -731,7 +878,8 @@ async function syncCal(db, env, clientId) {
   if (!acc || acc.status !== "activa") return { ok: false, detalle: "sin conexión de calendario activa" };
   const refresh = await decryptToken(env, acc.refresh_enc);
   const today = madridToday();
-  const futuras = await db.prepare("SELECT day, title, why, bullets FROM pieces WHERE client_id = ? AND day >= ? ORDER BY day LIMIT 30").bind(clientId, today).all();
+  // gates de guiones: el calendario conectado del cliente no recibe piezas sin aprobar
+  const futuras = await db.prepare("SELECT day, title, why, bullets FROM pieces WHERE client_id = ? AND day >= ? AND review_status = 'aprobado' ORDER BY day LIMIT 30").bind(clientId, today).all();
   if (acc.provider === "google") {
     const tok = await sfFetch("https://oauth2.googleapis.com/token", {
       method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -927,8 +1075,9 @@ async function handle(req, env, ctx) {
     const c = await db.prepare("SELECT id, name FROM clients WHERE cal_token = ?").bind(mCal[1]).first();
     if (!c) return err("Calendario no encontrado", 404);
     const today = madridToday();
+    // gates de guiones: el feed ICS es una superficie pública del cliente — misma regla
     const { results } = await db.prepare(
-      "SELECT day, title, stage, why, bullets, format FROM pieces WHERE client_id = ? AND day >= ? ORDER BY day LIMIT 60"
+      "SELECT day, title, stage, why, bullets, format FROM pieces WHERE client_id = ? AND day >= ? AND review_status = 'aprobado' ORDER BY day LIMIT 60"
     ).bind(c.id, today).all();
     const dt = (day, h, min) => day.replace(/-/g, "") + "T" + String(h).padStart(2, "0") + String(min).padStart(2, "0") + "00";
     const escIcs = (x) => String(x || "").replace(/([,;])/g, "\\$1").replace(/\n/g, "\\n");
@@ -1497,7 +1646,9 @@ async function handle(req, env, ctx) {
     if (stage === "pieces") {
       const list = Array.isArray(data) ? data : (data && Array.isArray(data.pieces) ? data.pieces : null);
       if (!list) return err("data (array de piezas) obligatorio");
-      const r = await upsertPieces(db, env, ctx, clientId, list);
+      // gates de guiones: las piezas de la redacción entran en 'pendiente' — Pablo las aprueba en
+      // la mesa (PATCH /api/admin/pieces/:id/guion-ok) y 'Enviar quincena' las publica al cliente.
+      const r = await upsertPieces(db, env, ctx, clientId, list, "pendiente");
       if (r.error) return err(r.error, 400);
       await db.prepare("UPDATE clients SET pipeline_status = 'plan_propuesto', pipeline_note = ? WHERE id = ?")
         .bind("pieces OK " + ts, clientId).run();
@@ -1549,27 +1700,30 @@ async function handle(req, env, ctx) {
 
     if (method === "GET" && pathname === "/api/today") {
       const today = madridToday();
-      const p = await db.prepare("SELECT * FROM pieces WHERE client_id = ? AND day = ?").bind(me.id, today).first();
+      // gates de guiones (2026-10-02): el cliente solo ve piezas review_status='aprobado'
+      // (un guion pendiente de la mesa no existe para él — tampoco la pieza «siguiente»).
+      const p = await db.prepare("SELECT * FROM pieces WHERE client_id = ? AND day = ? AND review_status = 'aprobado'").bind(me.id, today).first();
       if (p) {
         const assets = await latestAssets(db, [p.id]);
         return j({ piece: { ...pieceShape(p), asset: assets[p.id] || null } });
       }
-      const nx = await db.prepare("SELECT * FROM pieces WHERE client_id = ? AND day >= ? AND status = 'planned' ORDER BY day LIMIT 1").bind(me.id, today).first();
+      const nx = await db.prepare("SELECT * FROM pieces WHERE client_id = ? AND day >= ? AND status = 'planned' AND review_status = 'aprobado' ORDER BY day LIMIT 1").bind(me.id, today).first();
       return j({ piece: null, next: pieceShape(nx) });
     }
 
     // Gating de quincena (decisión 30-09): se aplica en el RENDER del calendario (pages-client.js renderCal),
-    // NO aquí. /api/plan sigue devolviendo el plan completo (ambas quincenas, con guion, staging y días)
-    // porque ESTUDIO (select de piezas + teleprompter), el uploader y el detalle de MIS VÍDEOS resuelven
-    // contra este payload y la ventana de grabación apunta a la quincena SIGUIENTE. Riesgo aceptado y
-    // documentado: un cliente con devtools puede ver la quincena aún oculta en el JSON; el gating
-    // visible es solo de UI.
+    // NO aquí. /api/plan devuelve el plan (ambas quincenas, con guion, staging y días) porque ESTUDIO
+    // (select de piezas + teleprompter), el uploader y el detalle de MIS VÍDEOS resuelven contra este
+    // payload y la ventana de grabación apunta a la quincena SIGUIENTE. Riesgo aceptado y documentado:
+    // un cliente con devtools puede ver la quincena aún oculta en el JSON; el gating visible es solo de UI.
+    // Gates de guiones (2026-10-02): ADEMÁS se filtra en el SQL — el cliente no ve NINGUNA pieza que no
+    // esté 'aprobado' (la mesa de guiones la aprueba antes; 'Enviar quincena' las publica completas).
     if (method === "GET" && pathname === "/api/plan") {
       const today = madridToday();
       // transiciones lazy: grabado→editing cuando pasa su ventana, scheduled→published cuando pasa el día
       await db.prepare("UPDATE pieces SET status = 'editing', updated_at = datetime('now') WHERE client_id = ? AND status = 'grabado' AND day < ?").bind(me.id, today).run();
       await db.prepare("UPDATE pieces SET status = 'published', updated_at = datetime('now') WHERE client_id = ? AND status = 'scheduled' AND day < ?").bind(me.id, today).run();
-      const { results } = await db.prepare("SELECT * FROM pieces WHERE client_id = ? ORDER BY day").bind(me.id).all();
+      const { results } = await db.prepare("SELECT * FROM pieces WHERE client_id = ? AND review_status = 'aprobado' ORDER BY day").bind(me.id).all();
       const assets = await latestAssets(db, results.map((p) => p.id));
       const q = quincenaInfo(today);
       // piezas de la ventana de grabación (quincena siguiente)
@@ -1580,8 +1734,9 @@ async function handle(req, env, ctx) {
     }
 
     if (method === "GET" && pathname === "/api/assets") {
+      // gates de guiones: las tarjetas/selector de MIS VÍDEOS tampoco muestran piezas sin aprobar
       const { results } = await db.prepare(
-        `SELECT p.id, p.day, p.title, p.status, p.format, p.stage FROM pieces p WHERE p.client_id = ? ORDER BY p.day`
+        `SELECT p.id, p.day, p.title, p.status, p.format, p.stage FROM pieces p WHERE p.client_id = ? AND p.review_status = 'aprobado' ORDER BY p.day`
       ).bind(me.id).all();
       const ids = results.map((r) => r.id);
       let takesByPiece = {};
@@ -1915,7 +2070,9 @@ async function handle(req, env, ctx) {
     }
 
     if (method === "GET" && pathname === "/api/analysis") {
-      const { results } = await db.prepare("SELECT * FROM pieces WHERE client_id = ? ORDER BY day").bind(me.id).all();
+      // gates de guiones: ANÁLISIS también excluye lo no aprobado (sin métricas no pinta nada,
+      // pero el JSON tampoco debe llevar títulos/guiones sin pasar el gate)
+      const { results } = await db.prepare("SELECT * FROM pieces WHERE client_id = ? AND review_status = 'aprobado' ORDER BY day").bind(me.id).all();
       const ids = results.map((p) => p.id);
       const metrics = await latestMetrics(db, ids);
       const assets = await latestAssets(db, ids);
@@ -2363,6 +2520,117 @@ async function handle(req, env, ctx) {
       return j({ ok: true, size: Math.min(material.length, 200000) });
     }
 
+    // ---------- gates de guiones (2026-10-02): centro de mandos, mesa y plan-enviar ----------
+    // GET /api/admin/client/:id/mandos — estado consolidado del journey (13 etapas con estado real
+    // hecha/en_curso/pendiente/bloqueada/error + note), contadores de la mesa de guiones (quincena
+    // propuesta) y pendientes de forense. Alimenta el Centro de mandos de la ficha (absorbe renderPipeline).
+    const mMandos = pathname.match(/^\/api\/admin\/client\/(\d+)\/mandos$/);
+    if (mMandos && method === "GET") {
+      const id = Number(mMandos[1]);
+      const c = await db.prepare(
+        `SELECT id, name, slug, status, pipeline_status, pipeline_note, nicho_informe, perfil_cliente, playbook,
+                estrategia_estado, estrategia_medios, estrategia_funnel, material_ready, material_bruto, kw_default,
+                referentes_estado
+         FROM clients WHERE id = ?`
+      ).bind(id).first();
+      if (!c) return err("Cliente no encontrado", 404);
+      const mesa = await mesaDe(db, id);
+      const forense = await forenseResumen(db, id);
+      const recol = await db.prepare(
+        "SELECT COUNT(*) AS total, SUM(CASE WHEN estado = 'hecha' THEN 1 ELSE 0 END) AS hechas FROM pipeline_recoleccion WHERE client_id = ?"
+      ).bind(id).first();
+      const recolTotal = (recol && recol.total) || 0, recolHechas = Number(recol && recol.hechas) || 0;
+      const ps = c.pipeline_status || "";
+      const ORDER_PS = ["recoleccion", "informe", "perfil", "playbook", "estrategia", "redaccion", "plan_propuesto", "plan_enviado", "forense"];
+      const idxPs = ORDER_PS.indexOf(ps); // -1 si '' (ciclo cerrado o sin arrancar)
+      // piezas de la quincena en curso (hoy); si no hay, las de la quincena propuesta (mesa)
+      const qHoy = quincenaKeyOf(madridToday());
+      let qJourney = qHoy, piezas = [];
+      let rq = rangoDeQ(qJourney);
+      if (rq) piezas = (await db.prepare("SELECT status, review_status FROM pieces WHERE client_id = ? AND day >= ? AND day <= ?").bind(id, rq[0], rq[1]).all()).results || [];
+      if (!piezas.length && mesa.quincena) {
+        qJourney = mesa.quincena.key; rq = rangoDeQ(qJourney);
+        if (rq) piezas = (await db.prepare("SELECT status, review_status FROM pieces WHERE client_id = ? AND day >= ? AND day <= ?").bind(id, rq[0], rq[1]).all()).results || [];
+      }
+      const nP = piezas.length;
+      const cuenta = (f) => piezas.filter(f).length;
+      const grabadas = cuenta((p) => p.status !== "planned");
+      const montadas = cuenta((p) => ["editing", "scheduled", "published"].includes(p.status));
+      const programadas = cuenta((p) => ["scheduled", "published"].includes(p.status));
+      const publicadas = cuenta((p) => p.status === "published");
+      const chip = (hechas, total) => (total === 0 ? "pendiente" : hechas === total ? "hecha" : hechas > 0 ? "en_curso" : "pendiente");
+      const etapas = [
+        { id: "recoleccion", label: "Recolección", estado: ps === "recoleccion" ? "en_curso" : idxPs > ORDER_PS.indexOf("recoleccion") ? "hecha" : "pendiente", note: recolTotal ? recolHechas + "/" + recolTotal + " referentes recolectados" : "" },
+        { id: "informe", label: "Informe de nicho", estado: c.nicho_informe ? "hecha" : ps === "informe" ? "en_curso" : "pendiente", note: "" },
+        { id: "perfil", label: "Perfil del cliente", estado: c.perfil_cliente ? "hecha" : ps === "perfil" ? "en_curso" : "pendiente", note: "" },
+        { id: "playbook", label: "Playbook", estado: c.playbook ? "hecha" : ps === "playbook" ? "en_curso" : "pendiente", note: "" },
+        { id: "estrategia", label: "Estrategia", estado: c.estrategia_estado === "confirmada" ? "hecha" : (c.estrategia_estado === "propuesta" || ps === "estrategia") ? "en_curso" : "pendiente", note: c.estrategia_estado === "propuesta" ? "propuesta sin confirmar (gate de Pablo)" : "" },
+        { id: "redaccion", label: "Redacción", estado: ps === "redaccion" ? (c.estrategia_estado === "confirmada" ? "en_curso" : "bloqueada") : idxPs > ORDER_PS.indexOf("redaccion") ? "hecha" : "pendiente", note: ps === "redaccion" && c.estrategia_estado !== "confirmada" ? "gate de estrategia sin confirmar" : "" },
+        { id: "plan_propuesto", label: "Propuesta de quincena", estado: ps === "plan_propuesto" ? "en_curso" : ["plan_enviado", "forense"].includes(ps) ? "hecha" : "pendiente", note: ps === "plan_propuesto" ? (mesa.sin_aprobar ? mesa.sin_aprobar + " piezas por revisar en la mesa" : "lista para enviar") : "" },
+        { id: "plan_enviado", label: "Quincena enviada", estado: ["plan_enviado", "forense"].includes(ps) ? "hecha" : "pendiente", note: mesa.quincena ? "quincena " + mesa.quincena.label : "" },
+        { id: "grabacion", label: "Grabación", estado: chip(grabadas, nP), note: nP ? grabadas + "/" + nP + " piezas grabadas" : "sin piezas en la quincena" },
+        { id: "edicion", label: "Edición", estado: chip(montadas, nP), note: nP ? montadas + "/" + nP + " en edición o más" : "" },
+        { id: "programado", label: "Programación", estado: chip(programadas, nP), note: nP ? programadas + "/" + nP + " programadas" : "" },
+        { id: "publicado", label: "Publicación", estado: chip(publicadas, nP), note: nP ? publicadas + "/" + nP + " publicadas" : "" },
+        { id: "forense", label: "Forense", estado: forense.total === 0 ? "pendiente" : forense.pendientes === 0 ? "hecha" : (ps === "forense" || forense.aprobadas > 0 ? "en_curso" : "pendiente"), note: forense.total ? forense.aprobadas + "/" + forense.total + " análisis aprobados" : "sin publicaciones con métricas" },
+      ];
+      const notaErr = /^ERROR:/.test(c.pipeline_note || "") ? c.pipeline_note : "";
+      if (notaErr) {
+        // la etapa en curso (o la primera pendiente) se pinta en rojo con el mensaje del runner
+        let i = etapas.findIndex((e) => e.estado === "en_curso");
+        if (i < 0) i = etapas.findIndex((e) => e.estado === "pendiente");
+        if (i >= 0) { etapas[i].estado = "error"; etapas[i].note = notaErr; }
+      }
+      // acción contextual de la etapa activa (el frontend solo pinta el botón que toque)
+      let accion = null;
+      if (notaErr) accion = { tipo: "reintentar", label: "Reintentar", note: "el runner reintenta solo (cron */5)" };
+      else if (ps === "plan_propuesto") accion = mesa.sin_aprobar
+        ? { tipo: "mesa", label: "Abrir mesa de guiones", note: mesa.sin_aprobar + " piezas por revisar" }
+        : { tipo: "enviar", label: "Enviar quincena al cliente", note: mesa.quincena ? mesa.quincena.label : "" };
+      else if (c.estrategia_estado === "propuesta") accion = { tipo: "autorizar", label: "Autorizar redacción", note: "confirma la estrategia propuesta" };
+      else if (ps === "forense") accion = { tipo: "forense", label: "Abrir forense", note: forense.pendientes + " análisis pendientes" };
+      else if (!ps) {
+        const hayPiezas = nP > 0 || mesa.total > 0;
+        accion = c.referentes_estado === "aprobada"
+          ? { tipo: "analizar", label: hayPiezas ? "Volver a correr" : "Analizar", note: "" }
+          : { tipo: "referentes", label: "Aprobar referentes", note: "el pipeline exige referentes aprobados" };
+      }
+      return j({
+        client: { id: c.id, name: c.name, slug: c.slug, status: c.status, pipeline_status: ps, pipeline_note: c.pipeline_note || "" },
+        etapas, accion, mesa, forense,
+        referentes: { estado: c.referentes_estado || "" },
+        material: { ready: c.material_ready || 0, size: (c.material_bruto || "").length, kw_default: c.kw_default || "" },
+        estrategia: { estado: c.estrategia_estado || "", medios: jsonArr(c.estrategia_medios).length, funnel: (c.estrategia_funnel || "").length },
+        quincena_journey: { key: qJourney, label: quincenaLabelOf(qJourney), total: nP },
+      });
+    }
+
+    // POST /api/admin/client/:id/plan-enviar — envía la quincena propuesta al cliente (gate de
+    // guiones superado): exige que TODAS las piezas de esa quincena estén aprobadas (0 pendientes
+    // y 0 rechazadas — el cliente ve la quincena aprobada completa), pasa el pipeline a
+    // 'plan_enviado' y resincroniza el calendario conectado. Las piezas sin aprobar de OTRA
+    // quincena no bloquean (FIFO) pero se informan en `otras_q`.
+    const mEnviar = pathname.match(/^\/api\/admin\/client\/(\d+)\/plan-enviar$/);
+    if (mEnviar && method === "POST") {
+      const id = Number(mEnviar[1]);
+      const c = await db.prepare("SELECT id, pipeline_status FROM clients WHERE id = ?").bind(id).first();
+      if (!c) return err("Cliente no encontrado", 404);
+      if (c.pipeline_status === "forense") return err("El ciclo está en forense — apruébalo (o ciérralo) antes de enviar una quincena nueva", 409);
+      const mesa = await mesaDe(db, id);
+      if (!mesa.quincena || !mesa.total) return err("No hay quincena propuesta que enviar (sin piezas)", 409);
+      if (mesa.sin_aprobar) {
+        return j({
+          error: "La quincena " + mesa.quincena.label + " tiene " + mesa.sin_aprobar + " pieza(s) sin aprobar (" + mesa.pendientes + " pendientes, " + mesa.rechazadas + " rechazadas)",
+          quincena: mesa.quincena, pendientes: mesa.pendientes, rechazadas: mesa.rechazadas,
+        }, 409);
+      }
+      const ts = new Date().toISOString().slice(0, 19).replace("T", " ");
+      await db.prepare("UPDATE clients SET pipeline_status = 'plan_enviado', pipeline_note = ? WHERE id = ?")
+        .bind(("plan enviado " + ts + " · " + mesa.quincena.label + " (" + mesa.total + " piezas)").slice(0, 2000), id).run();
+      resyncCal(db, env, ctx, id);
+      return j({ ok: true, pipeline_status: "plan_enviado", quincena: mesa.quincena, piezas: mesa.total, otras_q: mesa.otras_q });
+    }
+
     if (method === "POST" && pathname === "/api/admin/cal-resync") {
       const b = await req.json().catch(() => ({}));
       const cid = Number(b.client_id);
@@ -2376,9 +2644,12 @@ async function handle(req, env, ctx) {
       const clientId = Array.isArray(b) ? null : Number(b.client_id);
       if (!list?.length || !clientId) return err("client_id y pieces[] obligatorios");
       // P1: la lógica de upsert vive en upsertPieces (compartida con el hook pipeline-result)
-      const r = await upsertPieces(db, env, ctx, clientId, list);
+      // gates de guiones: review:'pendiente' en el body = el guion vuelve a la mesa (botón
+      // Regenerar de la mesa); por defecto 'aprobado' (alta/edición manual de Pablo).
+      const review = !Array.isArray(b) && b.review === "pendiente" ? "pendiente" : "aprobado";
+      const r = await upsertPieces(db, env, ctx, clientId, list, review);
       if (r.error) return err(r.error);
-      return j({ ok: true, inserted: r.inserted });
+      return j({ ok: true, inserted: r.inserted, review });
     }
 
     const mPatch = pathname.match(/^\/api\/admin\/pieces\/(\d+)$/);
@@ -2429,6 +2700,24 @@ async function handle(req, env, ctx) {
       const nota = String(b?.nota ?? "").slice(0, 4000);
       await db.prepare("UPDATE pieces SET gestor_nota = ?, updated_at = datetime('now') WHERE id = ?").bind(nota, id).run();
       return j({ ok: true, piece_id: id, client_id: p.client_id });
+    }
+
+    // gates de guiones (2026-10-02) — PATCH /api/admin/pieces/:id/guion-ok {ok, nota?}: aprobar
+    // (ok=true → 'aprobado') o rechazar (ok=false → 'rechazado') el guion de una pieza de la mesa.
+    // Con nota, la nota va a gestor_nota (contexto del redactor: la lee al regenerar/redactar).
+    // El cliente solo ve 'aprobado' — ni pendientes ni rechazadas.
+    const mGuion = pathname.match(/^\/api\/admin\/pieces\/(\d+)\/guion-ok$/);
+    if (mGuion && method === "PATCH") {
+      const id = Number(mGuion[1]);
+      const p = await db.prepare("SELECT id, client_id FROM pieces WHERE id = ?").bind(id).first();
+      if (!p) return err("Pieza no encontrada", 404);
+      const b = await req.json().catch(() => ({}));
+      if (typeof b.ok !== "boolean") return err("ok (true|false) obligatorio");
+      const rs = b.ok ? "aprobado" : "rechazado";
+      const sets = ["review_status = ?", "updated_at = datetime('now')"], vals = [rs];
+      if ("nota" in b) { sets.push("gestor_nota = ?"); vals.push(String(b.nota ?? "").slice(0, 4000)); }
+      await db.prepare(`UPDATE pieces SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, id).run();
+      return j({ ok: true, piece_id: id, client_id: p.client_id, review_status: rs });
     }
 
     // F4 — POST /api/admin/pieces/:id/thumb: sube el DISEÑO de thumbnail de una pieza yt_long a R2
@@ -2694,6 +2983,112 @@ async function handle(req, env, ctx) {
          WHERE p.video_ref != '' ORDER BY c.name, p.id DESC LIMIT 500`
       ).all();
       return j({ links, winners: winners || [], piezas: piezas || [] });
+    }
+
+    // ---------- gates de guiones (2026-10-02): forense (vista GLOBAL de Ana) ----------
+    // GET /api/admin/forense — top performers de TODOS los clientes: piezas publicadas con métricas
+    // de los últimos 60 días por cliente (top por views), con € / conversiones (winners), las 4
+    // razones AI (o el why si la pieza es anterior) y la ficha forense si existe. El volcado al loop
+    // (playbook) SOLO ocurre al aprobar el análisis.
+    if (method === "GET" && pathname === "/api/admin/forense") {
+      const { results: cls } = await db.prepare("SELECT id, name, slug, pipeline_status FROM clients WHERE status = 'active' ORDER BY name").all();
+      const clientes = [];
+      const totales = { clientes: 0, piezas: 0, pendientes: 0, aprobadas: 0 };
+      for (const cl of cls || []) {
+        const cands = await forenseCandidatas(db, cl.id);
+        if (!cands.length) continue;
+        const pend = cands.filter((x) => !x.forense || !x.forense.aprobada).length;
+        clientes.push({
+          client_id: cl.id, name: cl.name, slug: cl.slug, pipeline_status: cl.pipeline_status || "",
+          abierto: pend > 0, total: cands.length, pendientes: pend, aprobadas: cands.length - pend,
+          piezas: cands.slice(0, 20), // top 20 por views para la vista; los contadores van sobre TODAS
+        });
+        totales.clientes++; totales.piezas += cands.length; totales.pendientes += pend; totales.aprobadas += cands.length - pend;
+      }
+      clientes.sort((a, b) => (b.pendientes - a.pendientes) || String(a.name).localeCompare(String(b.name)));
+      return j({ clientes, totales, ventana_dias: FORENSE_DIAS });
+    }
+    // POST /api/admin/forense/:piece_id {hook_ok,tema_ok,tono_ok,cta_ok,nota,aprendizaje,revisor?}:
+    // guarda/actualiza la ficha forense de una pieza (veredictos ok|regular|mal, aprendizaje y
+    // revisor). UPSERT parcial: solo pisa los campos enviados. Si el cliente venía de un ciclo
+    // enviado, el ciclo pasa a 'forense' (queda en revisión hasta que se apruebe todo).
+    const mForense = pathname.match(/^\/api\/admin\/forense\/(\d+)$/);
+    if (mForense && method === "POST") {
+      const pieceId = Number(mForense[1]);
+      const p = await db.prepare("SELECT id, client_id, title, day FROM pieces WHERE id = ?").bind(pieceId).first();
+      if (!p) return err("Pieza no encontrada", 404);
+      const b = await req.json().catch(() => ({}));
+      const campos = {};
+      for (const f of ["hook_ok", "tema_ok", "tono_ok", "cta_ok"]) {
+        if (f in b) {
+          const v = String(b[f] ?? "").trim().toLowerCase();
+          if (!["ok", "regular", "mal", ""].includes(v)) return err(f + " no válido (ok|regular|mal|'')");
+          campos[f] = v;
+        }
+      }
+      if ("nota" in b) campos.nota = String(b.nota ?? "").slice(0, 4000);
+      if ("aprendizaje" in b) campos.aprendizaje = String(b.aprendizaje ?? "").slice(0, 8000);
+      if ("revisor" in b) campos.revisor = String(b.revisor ?? "").slice(0, 60);
+      const keys = Object.keys(campos);
+      if (!keys.length) return err("nada que guardar (hook_ok, tema_ok, tono_ok, cta_ok, nota, aprendizaje, revisor)");
+      const ciclo = quincenaKeyOf(p.day) || "";
+      const upd = await db.prepare(
+        `UPDATE forense SET ${keys.map((k) => k + " = ?").join(", ")}, revisada = 1, updated_at = datetime('now') WHERE piece_id = ?`
+      ).bind(...keys.map((k) => campos[k]), pieceId).run();
+      if (!((upd.meta && upd.meta.changes) > 0)) {
+        const cols = ["piece_id", "client_id", "ciclo", "revisada", ...keys];
+        try {
+          await db.prepare(`INSERT INTO forense (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(",")})`)
+            .bind(pieceId, p.client_id, ciclo, 1, ...keys.map((k) => campos[k])).run();
+        } catch (_) { /* carrera con otra escritura: la fila existe, el UPDATE volverá */ }
+      }
+      // el ciclo del cliente entra en revisión forense (solo si venía de un ciclo enviado/propuesto)
+      const cl = await db.prepare("SELECT id, pipeline_status FROM clients WHERE id = ?").bind(p.client_id).first();
+      let pipelineStatus = cl ? cl.pipeline_status || "" : "";
+      if (cl && ["plan_propuesto", "plan_enviado"].includes(cl.pipeline_status)) {
+        await db.prepare("UPDATE clients SET pipeline_status = 'forense' WHERE id = ?").bind(cl.id).run();
+        pipelineStatus = "forense";
+      }
+      return j({ ok: true, piece_id: pieceId, client_id: p.client_id, ciclo, campos: keys, pipeline_status: pipelineStatus });
+    }
+    // POST /api/admin/forense/:piece_id/aprobar — cierra el análisis forense de una pieza:
+    // aprobada=1 + volcado del aprendizaje a clients.playbook (sección aprendizajes_validados),
+    // que el pipeline-queue ya sirve a la siguiente redacción → loop cerrado. Cuando no queda
+    // ninguna candidata pendiente del cliente, el ciclo se cierra (pipeline_status vuelve a '').
+    const mForenseOk = pathname.match(/^\/api\/admin\/forense\/(\d+)\/aprobar$/);
+    if (mForenseOk && method === "POST") {
+      const pieceId = Number(mForenseOk[1]);
+      const p = await db.prepare("SELECT id, client_id, title, day FROM pieces WHERE id = ?").bind(pieceId).first();
+      if (!p) return err("Pieza no encontrada", 404);
+      const f = await db.prepare("SELECT * FROM forense WHERE piece_id = ?").bind(pieceId).first();
+      if (!f) return err("No hay análisis forense guardado para esa pieza — guarda los veredictos primero", 409);
+      const b = await req.json().catch(() => ({}));
+      const aprendizaje = String(("aprendizaje" in b ? b.aprendizaje : f.aprendizaje) ?? "").trim();
+      if (!aprendizaje) return err("Guarda el aprendizaje antes de aprobar (es lo que se vuelca al playbook)", 409);
+      const revisor = String(("revisor" in b ? b.revisor : f.revisor) ?? "").slice(0, 60);
+      await db.prepare("UPDATE forense SET aprobada = 1, revisada = 1, aprendizaje = ?, revisor = ?, updated_at = datetime('now') WHERE piece_id = ?")
+        .bind(aprendizaje.slice(0, 8000), revisor, pieceId).run();
+      const c = await db.prepare("SELECT id, playbook, pipeline_status FROM clients WHERE id = ?").bind(p.client_id).first();
+      const ciclo = f.ciclo || quincenaKeyOf(p.day) || "";
+      const entrada = {
+        fecha: madridToday(), piece_id: pieceId, titulo: p.title,
+        ciclo, ciclo_label: quincenaLabelOf(ciclo) || ciclo, aprendizaje: aprendizaje.slice(0, 8000),
+        veredictos: { hook: f.hook_ok || "", tema: f.tema_ok || "", tono: f.tono_ok || "", cta: f.cta_ok || "" },
+        revisor,
+      };
+      const playbook = playbookConAprendizaje(c ? c.playbook : "", entrada);
+      const cands = await forenseCandidatas(db, p.client_id);
+      const pendientes = cands.filter((x) => !x.forense || !x.forense.aprobada).length;
+      const ts = new Date().toISOString().slice(0, 19).replace("T", " ");
+      const sets = ["playbook = ?"], vals = [playbook];
+      let cicloCerrado = false;
+      if (pendientes === 0 && c && c.pipeline_status === "forense") {
+        sets.push("pipeline_status = ''", "pipeline_note = ?");
+        vals.push(("forense cerrada " + ts + " · " + cands.length + " análisis aprobados").slice(0, 2000));
+        cicloCerrado = true;
+      }
+      await db.prepare(`UPDATE clients SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, p.client_id).run();
+      return j({ ok: true, piece_id: pieceId, aprobada: 1, aprendizaje_volcado: true, aprendizaje: entrada.aprendizaje, pendientes_forense: pendientes, ciclo_cerrado: cicloCerrado });
     }
 
     // ---------- Stripe (P1): setup idempotente de producto + 4 prices + 4 payment links ----------

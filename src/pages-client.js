@@ -964,7 +964,7 @@ export function appPage() {
         '<div class="lblmid">Conexiones</div><div class="fgrid">' +
         tarjetaConexion('Instagram', con.conectada ? '<span class="connline ok">✓ Conectada como @' + esc(con.username || '') + ' · caduca el ' + esc(con.caduca || '?') + '</span>' : '', '<button class="go" data-conex="instagram">' + (con.conectada ? 'Renovar conexión' : 'Conectar Instagram') + '</button>' + (con.conectada ? '<button class="go sec" data-conex="igdis">Desconectar</button>' : '')) +
         tarjetaConexion('TikTok', '<span class="connline">En preparación — llegamos antes de que arrancuen tus shorts</span>', '<span class="connline" style="color:var(--gris);">Conexión disponible en pocos días</span>') +
-        tarjetaConexion('YouTube', '<span class="connline">En preparación — contenido largo + Shorts</span>', '<span class="connline" style="color:var(--gris);">Conexión disponible en pocos días</span>') +
+        tarjetaConexion('YouTube', (S.ytconn || {}).conectada ? '<span class="connline ok">✓ Conectado como ' + esc((S.ytconn.username) || 'tu canal') + ' · caduca el ' + esc(S.ytconn.caduca || '?') + '</span>' : '', (S.ytconn || {}).conectada ? '<button class="go" data-conex="yt">Renovar conexión</button><button class="go sec" data-conex="ytdis">Desconectar</button>' : '<button class="go" data-conex="yt">Conectar YouTube</button>') +
         tarjetaConexion('LinkedIn', '<span class="connline">Próximamente</span>', '<span class="connline" style="color:var(--gris);">En el roadmap</span>') +
         tarjetaConexion('Calendario', Object.keys(cal).length ? Object.entries(cal).map(([p, c2]) => '<span class="connline ok">✓ Sincronizado con ' + (p === 'google' ? 'Google' : 'Outlook') + ' (' + esc(c2.email || '') + ')</span>').join('') : '', Object.keys(cal).length ? '<button class="go sec" data-conex="gcal2">Gestionar</button>' : '<button class="go" data-conex="gcal">Conectar Google</button><button class="go" data-conex="mscal">Conectar Outlook</button><button class="go" data-conex="apple">Apple (webcal)</button>') +
         '</div>' +
@@ -994,6 +994,17 @@ export function appPage() {
       document.querySelectorAll('[data-conex]').forEach((b) => b.onclick = async () => {
         const k = b.dataset.conex;
         if (k === 'instagram') { location.href = '/api/myig/connect'; return; }
+        if (k === 'yt') { location.href = '/api/yt/connect'; return; }
+        if (k === 'ytdis') {
+          if (!confirm('¿Desconectamos tu canal de YouTube? Los vídeos largos dejan de subirse hasta que lo vuelvas a conectar.')) return;
+          try {
+            await api('/api/yt/disconnect', {method:'POST'});
+            S.ytconn = { conectada: false };
+            toast('YouTube desconectado');
+            renderFuncionalidades();
+          } catch (e) { toast(e.message); }
+          return;
+        }
         if (k === 'igdis') {
           if (!confirm('¿Desconectamos tu Instagram? La publicación automática se pausa hasta que la vuelvas a conectar.')) return;
           try {
@@ -1895,8 +1906,8 @@ export function appPage() {
     }
     cargar();
     async function recargar() {
-      const [t, p, a, g, c, v, cc] = await Promise.all([api('/api/today'), api('/api/plan'), api('/api/analysis'), api('/api/assets'), api('/api/myconnection').catch(() => ({ conectada: false })), api('/api/feature-votes').catch(() => ({})), api('/api/cal-connections').catch(() => ({ conexiones: {} }))]);
-      S.today = t.piece; S.next = t.next; S.plan = p; S.analysis = a.pieces; S.assets = g.pieces; S.conn = c; S.votos = v.votos || {}; S.calconn = cc.conexiones || {};
+      const [t, p, a, g, c, v, cc, y] = await Promise.all([api('/api/today'), api('/api/plan'), api('/api/analysis'), api('/api/assets'), api('/api/myconnection').catch(() => ({ conectada: false })), api('/api/feature-votes').catch(() => ({})), api('/api/cal-connections').catch(() => ({ conexiones: {} })), api('/api/myyt').catch(() => ({ conectada: false }))]);
+      S.today = t.piece; S.next = t.next; S.plan = p; S.analysis = a.pieces; S.assets = g.pieces; S.conn = c; S.votos = v.votos || {}; S.calconn = cc.conexiones || {}; S.ytconn = y || { conectada: false };
       render();
     }
   })();

@@ -193,6 +193,8 @@ CREATE TABLE IF NOT EXISTS pieces (
   staging TEXT DEFAULT '',                        -- staging de vídeo en curso
   -- añadida por ALTER TABLE (2026-09-30, P1): nota del gestor para el agente redactor
   gestor_nota TEXT DEFAULT '',
+  -- añadida por ALTER TABLE (2026-10-02, F4 YouTube): videoId del upload resumable (idempotencia yt-queue/yt-run)
+  yt_video_id TEXT DEFAULT '',
   UNIQUE(client_id, day)
 );
 CREATE INDEX IF NOT EXISTS idx_pieces_client_day ON pieces(client_id, day);

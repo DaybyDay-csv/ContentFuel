@@ -18,6 +18,10 @@
 //                    /api/hooks/winners-sync (conversión/revenue por vídeo — totales, UPSERT winners)
 //                    P1 pipeline: /api/hooks/pipeline-queue (contexto completo del cliente en etapa activa)
 //                    /api/hooks/pipeline-result (router de etapas → columnas + siguiente estado)
+// YouTube (F4):      /api/myyt · /api/yt/connect · /api/yt/callback (OAuth client de GCAL, scopes
+//                    youtube.upload + youtube.force-ssl; tokens en social_accounts platform='youtube')
+//                    /api/yt/disconnect · /api/admin/yt/upload/:pieceId (trigger manual)
+//                    /api/hooks/yt-queue + /api/hooks/yt-run (ramas n8n nuevas; publisher IG intacto)
 
 import { head } from "./brand.js";
 import { loginPage, appPage, landingPage, privacyPage, termsPage } from "./pages-client.js";
@@ -239,6 +243,7 @@ async function decryptToken(env, stored) {
 const OUTBOUND_HOSTS = new Set([
   "oauth2.googleapis.com",
   "www.googleapis.com",
+  "upload.googleapis.com", // F4: Location del resumable upload de YouTube (devuelta por www.googleapis.com)
   "login.microsoftonline.com",
   "graph.microsoft.com",
   "api.instagram.com",
@@ -252,6 +257,94 @@ function sfFetch(url, init) {
     throw new Error("Destino externo no permitido: " + u.hostname);
   }
   return fetch(u.toString(), init);
+}
+
+// ---------- YouTube long-form (F4/F5, PLAN-YOUTUBE-LARGO) ----------
+// Mismo OAuth client que GCAL (secrets GCAL_CLIENT_ID/SECRET). Tokens del cliente en la
+// mini-tabla social_accounts (platform='youtube', cifrado AES-GCM/SOCIAL_KEY, igual que IG):
+// token_enc = JSON {refresh_token, access_token, exp}. El upload usa resumable (init POST a
+// /upload/... + PUT del body leído de R2 al Location, que vive en upload.googleapis.com) y
+// tras publicar deja el comentario fijado con el link UTM (youtube.force-ssl → commentThreads).
+async function ytAccessToken(db, env, clientId) {
+  if (!env.GCAL_CLIENT_ID || !env.GCAL_CLIENT_SECRET) return null;
+  const row = await db.prepare("SELECT id, token_enc FROM social_accounts WHERE client_id = ? AND platform = 'youtube' AND status = 'activa'").bind(clientId).first();
+  if (!row) return null;
+  let tok;
+  try { tok = JSON.parse(await decryptToken(env, row.token_enc)); } catch (_) { return null; }
+  if (tok.access_token && tok.exp && tok.exp - Math.floor(Date.now() / 1000) > 60) return tok.access_token;
+  if (!tok.refresh_token) return null;
+  const tk = await sfFetch("https://oauth2.googleapis.com/token", {
+    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: env.GCAL_CLIENT_ID, client_secret: env.GCAL_CLIENT_SECRET, refresh_token: tok.refresh_token, grant_type: "refresh_token" }),
+  }).then((r) => r.json()).catch(() => null);
+  if (!tk || !tk.access_token) {
+    // el refresh falló (permiso revocado o expirado): la conexión queda caducada hasta reconectar
+    await db.prepare("UPDATE social_accounts SET status = 'caducada', updated_at = datetime('now') WHERE id = ?").bind(row.id).run();
+    return null;
+  }
+  const nuevo = { refresh_token: tok.refresh_token, access_token: tk.access_token, exp: Math.floor(Date.now() / 1000) + (tk.expires_in || 3600) };
+  await db.prepare("UPDATE social_accounts SET token_enc = ?, updated_at = datetime('now') WHERE id = ?")
+    .bind(await encryptToken(env, JSON.stringify(nuevo)), row.id).run();
+  return nuevo.access_token;
+}
+
+// ytUpload: sube la toma de la pieza a YouTube (resumable), guarda videoId en pieces.yt_video_id
+// y deja el comentario fijado con el link UTM. Idempotente (si ya tiene yt_video_id, no repite).
+// Vídeos con day futuro: se suben como private con publishAt = día de la pieza a las 08:00 UTC
+// (YouTube los hace públicos solos a esa hora). Devuelve {ok,...} o {error, status}.
+async function ytUpload(db, env, clientId, pieceId) {
+  const p = await db.prepare("SELECT id, title, caption, day, status, format, video_ref, yt_video_id FROM pieces WHERE id = ? AND client_id = ?").bind(pieceId, clientId).first();
+  if (!p) return { error: "Pieza no encontrada", status: 404 };
+  if (p.format !== "yt_long") return { error: "La pieza no es yt_long (format: " + p.format + ")", status: 400 };
+  if (!["scheduled", "published"].includes(p.status)) return { error: "La pieza no está scheduled/published (status: " + p.status + ")", status: 400 };
+  if (p.yt_video_id) return { ok: true, ya_subido: true, video_id: p.yt_video_id };
+  const toma = await db.prepare("SELECT r2_key, filename FROM assets WHERE piece_id = ? ORDER BY id DESC LIMIT 1").bind(pieceId).first();
+  if (!toma) return { error: "La pieza no tiene tomas en R2", status: 400 };
+  const obj = await env.DROPS.get(toma.r2_key);
+  if (!obj) return { error: "Objeto R2 no encontrado: " + toma.r2_key, status: 404 };
+  const token = await ytAccessToken(db, env, clientId);
+  if (!token) return { error: "El cliente no tiene YouTube conectado (o su token está caducado — reconectar en Conexiones)", status: 400 };
+  // link UTM de atribución: el mismo que crea el auto-link del hook approved (client_id + video_ref)
+  let linkUrl = null;
+  if (p.video_ref) {
+    const l = await db.prepare("SELECT slug FROM links WHERE client_id = ? AND video_ref = ? LIMIT 1").bind(clientId, p.video_ref).first();
+    if (l) linkUrl = env.PUBLIC_BASE + "/l/" + l.slug;
+  }
+  const publicarYa = !p.day || p.day <= madridToday();
+  const status = { privacyStatus: publicarYa ? "public" : "private", selfDeclaredMadeForKids: false };
+  if (!publicarYa) status.publishAt = p.day + "T08:00:00Z"; // ~09:00-10:00 Madrid según horario
+  const snippet = {
+    title: String(p.title || "Vídeo").slice(0, 100),
+    description: (String(p.caption || p.title || "") + (linkUrl ? "\n\n" + linkUrl : "")).slice(0, 5000),
+    categoryId: "17", // Sports
+  };
+  const cli = await db.prepare("SELECT kw_default FROM clients WHERE id = ?").bind(clientId).first();
+  const kw = String((cli && cli.kw_default) || "").trim();
+  if (kw) snippet.tags = [kw.slice(0, 100)]; // tags completas: pendiente persistir las del redactor-YT (hueco conocido F2)
+  const contentType = /\.webm$/i.test(toma.filename) ? "video/webm" : "video/mp4";
+  const init = await sfFetch("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status", {
+    method: "POST",
+    headers: { authorization: "Bearer " + token, "content-type": "application/json", "x-upload-content-length": String(obj.size), "x-upload-content-type": contentType },
+    body: JSON.stringify({ snippet, status }),
+  }).catch((e) => ({ ok: false, _err: e }));
+  if (!init.ok) return { error: "init resumable falló: HTTP " + (init.status || "?") + (init._err ? " " + init._err.message : " — " + (await init.text().catch(() => "")).slice(0, 300)), status: 502 };
+  const location = init.headers.get("location");
+  if (!location) return { error: "init resumable respondió sin Location", status: 502 };
+  // el Location apunta a upload.googleapis.com (en la allowlist): stream del body de R2, sin buffer
+  const put = await sfFetch(location, { method: "PUT", headers: { "content-length": String(obj.size), "content-type": contentType }, body: obj.body, duplex: "half" });
+  if (!put.ok) return { error: "PUT del vídeo falló: HTTP " + put.status + " — " + (await put.text().catch(() => "")).slice(0, 300), status: 502 };
+  const vid = await put.json().catch(() => ({}));
+  if (!vid || !vid.id) return { error: "El upload terminó sin video id", status: 502 };
+  await db.prepare("UPDATE pieces SET yt_video_id = ?, updated_at = datetime('now') WHERE id = ?").bind(vid.id, pieceId).run();
+  let comentario = null;
+  if (linkUrl) {
+    const cm = await sfFetch("https://www.googleapis.com/youtube/v3/commentThreads?part=snippet", {
+      method: "POST", headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+      body: JSON.stringify({ snippet: { videoId: vid.id, topLevelComment: { snippet: { textOriginal: "El link que menciono en el vídeo: " + linkUrl } } } }),
+    }).then((r) => r.ok).catch(() => false);
+    comentario = cm ? "creado" : "error (se puede repetir el comentario desde un reintento de ytUpload, el videoId ya está guardado)";
+  }
+  return { ok: true, video_id: vid.id, privacy: status.privacyStatus, publish_at: status.publishAt || null, comentario };
 }
 
 // ---------- Stripe (P1: setup de producto, prices y payment links por API) ----------
@@ -558,6 +651,45 @@ async function handle(req, env, ctx) {
     return html(`Cuenta <b>@${(prof && prof.username) || uid}</b> conectada. Caduca el ${expIso} — el portal te avisará antes.`, true);
   }
 
+  // ---------- OAuth YouTube long-form (F4, PLAN-YOUTUBE-LARGO) ----------
+  // Mismo OAuth client web de Google que GCAL (proyecto contenflow-510018) con los scopes
+  // youtube.upload + youtube.force-ssl (force-ssl da commentThreads para el comentario fijado).
+  // El callback va a nivel top (como /api/ig/callback) porque Google llega SIN cookie de portal:
+  // hace su propia validación de sesión + state con HTML amable en vez del 401 JSON del área /api/.
+  if (method === "GET" && pathname === "/api/yt/callback") {
+    const u = new URL(req.url);
+    const code = u.searchParams.get("code");
+    const clientId = Number((u.searchParams.get("state") || ".0").split(".").pop());
+    // state pinning: solo el navegador con sesión válida que inició la conexión puede completarla
+    const s = await session(db, req);
+    const html = (msg, ok) => new Response(`<meta charset='utf-8'><body style='font-family:Helvetica,Arial;background:#FAF8F3;color:#14131A;padding:40px;max-width:560px;margin:0 auto;'><h2>${ok ? "Canal de YouTube conectado" : "No se pudo conectar"}</h2><p>${msg}</p><p><a href='${s && s.role === "admin" ? "/admin" : "/app#funcionalidades"}'>Volver al portal</a></p></body>`, { status: ok ? 200 : 400, headers: { "content-type": "text/html; charset=utf-8" } });
+    if (!code || !clientId) return html("Faltan el código o el cliente en el callback (state).", false);
+    if (!s) return html("Tu sesión ha caducado — entra de nuevo en el portal y vuelve a pulsar «Conectar YouTube».", false);
+    if (s.role === "client" && Number(s.subject.split(":")[1]) !== clientId) return html("La sesión no coincide con la cuenta que se está conectando.", false);
+    if (!env.GCAL_CLIENT_ID || !env.GCAL_CLIENT_SECRET) return html("OAuth no configurado (faltan GCAL_CLIENT_ID / GCAL_CLIENT_SECRET).", false);
+    const tk = await sfFetch("https://oauth2.googleapis.com/token", {
+      method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ code, client_id: env.GCAL_CLIENT_ID, client_secret: env.GCAL_CLIENT_SECRET, redirect_uri: `${env.PUBLIC_BASE}/api/yt/callback`, grant_type: "authorization_code" }),
+    }).then((r) => r.json()).catch(() => null);
+    if (!tk || !tk.refresh_token) return html("No se pudo completar el permiso: " + escHtml(tk?.error || tk?.error_description || "error de Google") + ". Vuelve a intentarlo — si Google no ofrece la casilla de permiso permanente, cierra sesión de Google en ese navegador y repite.", false);
+    let channelId = "", channelTitle = "";
+    try {
+      const ch = await sfFetch("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true", { headers: { authorization: "Bearer " + tk.access_token } }).then((r) => r.json());
+      if (ch && ch.items && ch.items[0]) { channelId = ch.items[0].id; channelTitle = (ch.items[0].snippet && ch.items[0].snippet.title) || ""; }
+    } catch (_) { /* sin canal info: el upload igual funcionará con el token */ }
+    const exp = Math.floor(Date.now() / 1000) + (tk.expires_in || 3600);
+    // tokens de YouTube en la mini-tabla social_accounts (mismo cifrado AES-GCM/SOCIAL_KEY que IG):
+    // ig_user_id = channelId de YT, username = título del canal, token_enc = JSON {refresh_token, access_token, exp}
+    await db.prepare(
+      `INSERT INTO social_accounts (client_id, platform, ig_user_id, username, token_enc, token_exp, status)
+       VALUES (?,?,?,?,?,?, 'activa')
+       ON CONFLICT(client_id, platform) DO UPDATE SET ig_user_id = excluded.ig_user_id,
+         username = excluded.username, token_enc = excluded.token_enc, token_exp = excluded.token_exp,
+         status = 'activa', updated_at = datetime('now')`
+    ).bind(clientId, "youtube", channelId, channelTitle, await encryptToken(env, JSON.stringify({ refresh_token: tk.refresh_token, access_token: tk.access_token || "", exp })), new Date(exp * 1000).toISOString().slice(0, 10)).run();
+    return html(`Canal <b>${escHtml(channelTitle || channelId || "de YouTube")}</b> conectado. Los vídeos largos se subirán solos al programarse — cierra esta pestaña.`, true);
+  }
+
   // ---------- feed ICS público del calendario del plan ----------
   const mCal = pathname.match(/^\/api\/cal\/([0-9a-f]{16,64})\.ics$/);
   if (method === "GET" && mCal) {
@@ -737,6 +869,45 @@ async function handle(req, env, ctx) {
       }
     }
     return j({ ok: true });
+  }
+  // ---------- hooks n8n YouTube long-form (F4; ramas yt independientes — el publisher IG NO se toca) ----------
+  // Elección documentada (SOP-YOUTUBE-CONEXION.md): la cola es el "encolado" — una yt_long pasa a
+  // scheduled y aparece aquí (mismo patrón que social-queue); n8n llama a yt-run por pieza y el
+  // upload CORRE DENTRO del worker (ytUpload), que tiene R2 + token. El run por HTTP evita el límite
+  // de 30s post-respuesta de waitUntil para vídeos grandes.
+  if (method === "GET" && pathname === "/api/hooks/yt-queue") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    // scheduled O published-sin-video (si el día pasó y el lazy la marcó published antes de subir,
+    // la pieza no se pierde de la cola)
+    const { results } = await db.prepare(
+      `SELECT p.id AS piece_id, p.client_id, p.title, p.day, c.name AS client_name, c.slug
+       FROM pieces p
+       JOIN social_accounts s ON s.client_id = p.client_id AND s.platform = 'youtube' AND s.status = 'activa'
+       JOIN clients c ON c.id = p.client_id
+       WHERE p.status IN ('scheduled','published') AND p.format = 'yt_long' AND (p.yt_video_id IS NULL OR p.yt_video_id = '')
+       ORDER BY p.day LIMIT 10`
+    ).all();
+    const out = [];
+    for (const q of results) {
+      const toma = await db.prepare("SELECT r2_key, filename FROM assets WHERE piece_id = ? ORDER BY id DESC LIMIT 1").bind(q.piece_id).first();
+      if (!toma) continue; // sin toma en R2 no hay nada que subir (se reencolará cuando la haya)
+      out.push({
+        piece_id: q.piece_id, client_name: q.client_name, slug: q.slug, title: q.title, day: q.day,
+        video_url: `${env.PUBLIC_BASE}/media/${toma.r2_key}`, filename: toma.filename,
+      });
+    }
+    return j({ queue: out });
+  }
+  if (method === "POST" && pathname === "/api/hooks/yt-run") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const b = await req.json().catch(() => ({}));
+    const pieceId = Number(b.piece_id);
+    if (!pieceId) return err("piece_id obligatorio");
+    const p = await db.prepare("SELECT client_id FROM pieces WHERE id = ?").bind(pieceId).first();
+    if (!p) return err("Pieza no encontrada", 404);
+    const r = await ytUpload(db, env, p.client_id, pieceId);
+    if (r.error) return err(r.error, r.status || 502);
+    return j(r);
   }
   if (method === "GET" && pathname === "/api/hooks/social-insights") {
     if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
@@ -1400,6 +1571,31 @@ async function handle(req, env, ctx) {
       return j({ ok: true });
     }
 
+    // ---------- estado + OAuth YouTube (el cliente conecta su canal desde CONEXIONES; F4) ----------
+    if (method === "GET" && pathname === "/api/myyt") {
+      const a = await db.prepare("SELECT username, token_exp, status FROM social_accounts WHERE client_id = ? AND platform = 'youtube'").bind(me.id).first();
+      return j(a ? { conectada: a.status === "activa", username: a.username, caduca: a.token_exp } : { conectada: false });
+    }
+    if (method === "GET" && pathname === "/api/yt/connect") {
+      if (!env.GCAL_CLIENT_ID || !env.GCAL_CLIENT_SECRET) {
+        return new Response(htmlAviso("La conexión con YouTube estará disponible en breve — Pablo la activa contigo (la infraestructura ya está montada)."), { headers: { "content-type": "text/html; charset=utf-8" } });
+      }
+      const state = randHex(8) + "." + me.id;
+      const auth = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+      auth.searchParams.set("client_id", env.GCAL_CLIENT_ID);
+      auth.searchParams.set("redirect_uri", `${env.PUBLIC_BASE}/api/yt/callback`);
+      auth.searchParams.set("response_type", "code");
+      auth.searchParams.set("scope", "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.force-ssl");
+      auth.searchParams.set("access_type", "offline");
+      auth.searchParams.set("prompt", "consent"); // consent → Google devuelve SIEMPRE refresh_token
+      auth.searchParams.set("state", state);
+      return new Response(null, { status: 302, headers: { location: auth.toString() } });
+    }
+    if (method === "POST" && pathname === "/api/yt/disconnect") {
+      await db.prepare("DELETE FROM social_accounts WHERE client_id = ? AND platform = 'youtube'").bind(me.id).run();
+      return j({ ok: true });
+    }
+
     // ---------- notas de estudio del cliente ----------
     const mNote = pathname.match(/^\/api\/mynote\/(\d+)$/);
     if (mNote && (method === "GET" || method === "PUT")) {
@@ -1902,6 +2098,19 @@ async function handle(req, env, ctx) {
       const nota = String(b?.nota ?? "").slice(0, 4000);
       await db.prepare("UPDATE pieces SET gestor_nota = ?, updated_at = datetime('now') WHERE id = ?").bind(nota, id).run();
       return j({ ok: true, piece_id: id, client_id: p.client_id });
+    }
+
+    // F4 — POST /api/admin/yt/upload/:pieceId: trigger manual del upload YouTube (prueba con
+    // @daybydaymkt y reintentos sin n8n). Ejecuta ytUpload síncrono — vídeos grandes pueden
+    // tardar; el camino normal es n8n → /api/hooks/yt-queue + /api/hooks/yt-run.
+    const mYtUp = pathname.match(/^\/api\/admin\/yt\/upload\/(\d+)$/);
+    if (mYtUp && method === "POST") {
+      const id = Number(mYtUp[1]);
+      const p = await db.prepare("SELECT client_id FROM pieces WHERE id = ?").bind(id).first();
+      if (!p) return err("Pieza no encontrada", 404);
+      const r = await ytUpload(db, env, p.client_id, id);
+      if (r.error) return err(r.error, r.status || 502);
+      return j(r);
     }
 
     if (method === "POST" && pathname === "/api/admin/metrics") {

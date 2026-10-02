@@ -87,6 +87,12 @@ LLM_TIMEOUT = 240  # etapas de redacción pueden ser largas
 HTTP_TIMEOUT = 30
 LLM_REINTENTOS = 2  # 1 intento + 1 reintento
 
+# El Browser Integrity Check de Cloudflare (zona daybydayconsulting.com) bloquea el
+# User-Agent por defecto de urllib en /api/hooks/* (403, CF error 1010) aunque la
+# X-API-KEY sea válida. UA propio y estable = el borde lo deja pasar; la auth real
+# sigue siendo la X-API-KEY del worker. (Medido en casa 2026-10-02; ver PIPELINE-MONTADO.md §3.)
+USER_AGENT = "contentflow-pipeline/1.0 (+https://contentflow.daybydayconsulting.com)"
+
 ETAPAS_LLM = ["informe", "perfil", "playbook", "estrategia", "redaccion"]
 # PLAN-YOUTUBE-LARGO F2: etapas long — requieren estados yt_* en el worker (ver docstring)
 ETAPAS_YT = ["yt_recoleccion", "yt_redaccion"]
@@ -100,6 +106,7 @@ def http_json(url: str, method: str = "GET", api_key: str | None = None,
               body: dict | None = None, timeout: int = HTTP_TIMEOUT):
     """(status, dict|None). Nunca lanza por status >= 400."""
     req = urllib.request.Request(url, method=method)
+    req.add_header("User-Agent", USER_AGENT)
     if api_key:
         req.add_header("X-API-KEY", api_key)
     req.add_header("Accept", "application/json")

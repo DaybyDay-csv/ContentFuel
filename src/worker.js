@@ -2064,13 +2064,56 @@ async function handle(req, env, ctx) {
     }
     if (mC && method === "PATCH") {
       const b = await req.json().catch(() => ({}));
-      const fields = ["name", "email", "strategy", "nicho", "voz", "diferenciador", "historia", "preferencias", "experiencia", "contacto", "notas", "status", "tier", "style_status", "style_proposal"];
+      // name y email NO van por aquí: solo por POST /api/admin/client/:id/acceso, que valida
+      // formato y dedupe (email es UNIQUE y el login compara lower(email) — un PATCH sin
+      // validación rompería el acceso con un 500 en vez de un 409 explicativo).
+      const fields = ["strategy", "nicho", "voz", "diferenciador", "historia", "preferencias", "experiencia", "contacto", "notas", "status", "tier", "style_status", "style_proposal"];
       const sets = [], vals = [];
       for (const f of fields) if (f in b) { sets.push(`${f} = ?`); vals.push(String(b[f] ?? "")); }
       if (!sets.length) return err("Nada que actualizar");
       vals.push(Number(mC[1]));
       await db.prepare(`UPDATE clients SET ${sets.join(", ")} WHERE id = ?`).bind(...vals).run();
       return j({ ok: true });
+    }
+    // Contacto y acceso del cliente: nombre, email (validado + dedupe, case-insensitive como el
+    // login) y código de acceso. El código se guarda como sha256 (code_hash) — en claro SOLO en
+    // la respuesta que lo fija, nunca vuelve a ser legible.
+    const mAcc = pathname.match(/^\/api\/admin\/client\/(\d+)\/acceso$/);
+    if (mAcc && method === "POST") {
+      const b = await req.json().catch(() => ({}));
+      const id = Number(mAcc[1]);
+      const c = await db.prepare("SELECT id, name, slug, email FROM clients WHERE id = ?").bind(id).first();
+      if (!c) return err("Cliente no encontrado", 404);
+      const out = {};
+      if ("name" in b) {
+        const name = String(b.name ?? "").trim().slice(0, 120);
+        if (name.length < 2) return err("Nombre demasiado corto");
+        await db.prepare("UPDATE clients SET name = ? WHERE id = ?").bind(name, id).run();
+        out.name = name;
+      }
+      if ("email" in b) {
+        const email = String(b.email ?? "").trim().toLowerCase().slice(0, 120);
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return err("Email no válido");
+        const dup = await db.prepare("SELECT id FROM clients WHERE lower(email) = ? AND id != ?").bind(email, id).first();
+        if (dup) return err("Ese email ya lo usa otro cliente (id " + dup.id + ")", 409);
+        await db.prepare("UPDATE clients SET email = ? WHERE id = ?").bind(email, id).run();
+        out.email = email;
+      }
+      let codigo = null;
+      if (b.generar) {
+        // mismo formato que la conversión de solicitud: BASE(-slug)-NN
+        const base = String(c.slug || "acceso").toUpperCase().slice(0, 8);
+        codigo = base + "-" + [...crypto.getRandomValues(new Uint8Array(2))].map((x) => x % 10).join("");
+      } else if ("codigo" in b) {
+        codigo = String(b.codigo ?? "").trim();
+        if (codigo.length < 6 || codigo.length > 64) return err("El código debe tener entre 6 y 64 caracteres");
+      }
+      if (codigo) {
+        await db.prepare("UPDATE clients SET code_hash = ? WHERE id = ?").bind(await sha256hex(codigo), id).run();
+        out.codigo = codigo;
+      }
+      if (!Object.keys(out).length) return err("Nada que actualizar (name, email, codigo o generar)");
+      return j({ ok: true, ...out });
     }
     // P1 — registro de pago en el cliente (mismo esquema que en la solicitud: plan, estado, promo).
     const mCPago = pathname.match(/^\/api\/admin\/client\/(\d+)\/pago$/);

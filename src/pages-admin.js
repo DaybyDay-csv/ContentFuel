@@ -441,7 +441,18 @@ export function adminPage() {
         '<div><label>' + label + '</label>' +
         (ta ? '<textarea class="f" id="f_' + k + '" rows="2">' + esc(S.D.client[k]) + '</textarea>'
             : '<input id="f_' + k + '" value="' + esc(S.D.client[k]) + '">') + '</div>').join('') + tierSel +
-        '</div><p style="margin-top:14px;"><button class="btn" id="f_save">Guardar ficha</button>' +
+        '</div>' +
+        '<div class="fichagrid" style="margin-top:16px;padding-top:14px;border-top:1px solid var(--linea);">' +
+          '<div><label>Nombre del cliente</label><input id="f_name" value="' + esc(S.D.client.name || '') + '"></div>' +
+          '<div><label>Email de acceso</label><input id="f_email" value="' + esc(S.D.client.email || '') + '">' +
+            '<p class="hint" style="margin-top:6px;">Con este email y su código entra el cliente en /login.</p></div>' +
+          '<div><label>Código de acceso</label><input id="f_codigo" placeholder="nuevo código a mano (o usa Generar)" autocomplete="off">' +
+            '<p class="hint" style="margin-top:6px;">Se guarda como hash — el actual no se puede volver a mostrar; el nuevo se muestra solo al guardar.</p></div>' +
+          '<div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;">' +
+            '<button class="btn" id="f_accsave">Guardar contacto y acceso</button>' +
+            '<button class="btn sec" id="f_accgen">Generar código</button></div>' +
+        '</div><div class="fb" id="f_accfb"></div>' +
+        '<p style="margin-top:14px;"><button class="btn" id="f_save">Guardar ficha</button>' +
         '<span class="hint" style="margin-left:14px;">Esta ficha alimenta la redacción de los guiones (voz, diferenciador, historia) y la planificación (estrategia del mes).</span></p><div class="fb" id="f_fb"></div>';
     }
     function filaTabla(p) {
@@ -567,6 +578,25 @@ export function adminPage() {
           fb('#f_fb', 'Ficha guardada', true);
         } catch (e) { fb('#f_fb', e.message, false); }
       };
+      const accSave = async (generar) => {
+        const body = {};
+        const nm = $('#f_name').value.trim();
+        const em = $('#f_email').value.trim();
+        const cd = $('#f_codigo').value.trim();
+        if (nm && nm !== (S.D.client.name || '')) body.name = nm;
+        if (em && em !== (S.D.client.email || '')) body.email = em;
+        if (generar) body.generar = true; else if (cd) body.codigo = cd;
+        if (!Object.keys(body).length) { fb('#f_accfb', 'Nada que cambiar: email y nombre ya están así (y el código va vacío)', true); return; }
+        try {
+          const r = await api('/api/admin/client/' + S.cid + '/acceso', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+          if (r.name) S.D.client.name = r.name;
+          if (r.email) S.D.client.email = r.email;
+          $('#f_codigo').value = '';
+          fb('#f_accfb', r.codigo ? 'GUARDADO — nuevo código de acceso: ' + r.codigo + '  (cópialo ahora: no se volverá a mostrar)' : 'Contacto guardado', true);
+        } catch (e) { fb('#f_accfb', e.message, false); }
+      };
+      $('#f_accsave').onclick = () => accSave(false);
+      $('#f_accgen').onclick = () => accSave(true);
       $('#onb_save').onclick = async () => {
         try {
           const r = await api('/api/admin/onboarding/' + S.cid, {method:'PATCH', headers:{'content-type':'application/json'},

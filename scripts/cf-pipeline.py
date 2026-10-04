@@ -16,8 +16,10 @@ Ciclo por estado:
 · referentes   → PROMPT-AGENTE-INVESTIGADOR.md con la ficha → valida {fiables 1-3,
                  mapa ≤5} → POST stage='referentes' (espera aprobación; MODO SIN
                  BÚSQUEDA: candidatos marcados «por verificar» — JEV llega al pilotaje).
-· recoleccion  → si JEV_ENABLED: stub documentado (el lanzador JEV real llega con
-                 el pilotaje; aquí solo se registra la intención). Sin JEV:
+· recoleccion  → si JEV_ENABLED: stub documentado (el lanzador JEV real — externo —
+                 consume GET /api/hooks/recoleccion-queue y postea por
+                 POST /api/hooks/recoleccion-material; aquí solo se registra la
+                 intención; llega con el pilotaje). Sin JEV:
                  - sin material listo → SKIP (se espera material; no es error).
                  - con material (material_ready=1 o todas las filas de recolección
                    con material) → compone los bloques <MATERIAL> (filas +
@@ -971,7 +973,7 @@ def main() -> int:
             job["pipeline_status"] = estado
             log(f"\n[CICLO] pipeline_status={estado}")
             if estado == "recoleccion" and jev:
-                log(f"  [JEV] JEV_ENABLED activo: aquí se lanzarían/encolarían las tareas de recolección — STUB (el runner JEV real llega con el pilotaje); nada se encola hoy")
+                log(f"  [JEV] JEV_ENABLED activo: el lanzador JEV real (externo) consume GET /api/hooks/recoleccion-queue y entrega por POST /api/hooks/recoleccion-material — STUB aquí (llega con el pilotaje); nada se encola desde el runner")
                 continue
             if estado == "recoleccion":
                 log("  [MATERIAL] material_ready=1 y 2/2 filas de recolección con material → el runner avanza a la etapa informe")
@@ -1097,7 +1099,7 @@ def main() -> int:
     estado = job.get("pipeline_status", "")
     log(f"[COLA] {len(jobs)} job(s) — procesando id={job['id']} {job['name']} en estado={estado}")
     if estado == "recoleccion" and jev:
-        log("[JEV] JEV_ENABLED activo: aquí se lanzarían/encolarían las tareas de recolección — STUB documentado (el runner JEV real llega con el pilotaje). Nada encolado hoy.")
+        log("[JEV] JEV_ENABLED activo: el lanzador JEV real (externo) consume GET /api/hooks/recoleccion-queue y entrega por POST /api/hooks/recoleccion-material — STUB documentado (llega con el pilotaje). Nada encolado desde el runner.")
         return 0
     try:
         body = ejecutar_etapa(estado, job, {"base": agent_base, "key": agent_key, "model": model}, prompt_dir, simulada_llm=None)

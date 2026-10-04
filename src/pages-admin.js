@@ -1560,7 +1560,8 @@ export function adminPage() {
       const chips = q
         ? '<span class="tipochip" style="border-color:var(--tinta);">' + esc(q.label) + '</span>' +
           '<span class="rend"><b>' + mesa.aprobadas + '/' + mesa.total + '</b> aprobadas' + (mesa.pendientes ? ' · ' + mesa.pendientes + ' pendientes' : '') + (mesa.rechazadas ? ' · ' + mesa.rechazadas + ' rechazadas' : '') + '</span>' +
-          (mesa.otras_q ? '<span class="rend">(' + mesa.otras_q + ' sin aprobar en otra quincena)</span>' : '')
+          (mesa.otras_q ? '<span class="rend">(' + mesa.otras_q + ' sin aprobar en otra quincena)</span>' : '') +
+          ((m.M.reescrituras_pendientes || 0) ? '<span class="rend">' + ico('refresco') + ' <b>' + m.M.reescrituras_pendientes + '</b> reescritura(s) en cola del escritor</span>' : '')
         : '<span class="rend">Sin quincena propuesta — el cliente no tiene piezas.</span>';
       const puedeEnviar = !!(q && mesa.total && !mesa.sin_aprobar);
       // calendario quincenal (mismo dibujo que renderCal del cliente, filtrado a la Q propuesta)
@@ -1612,10 +1613,11 @@ export function adminPage() {
           '<div style="margin-top:14px;"><label>Bullets</label><div style="font-size:14.5px;line-height:1.6;">' + (sel.bullets && sel.bullets.length ? sel.bullets.map((b, i) => (i + 1) + '. ' + esc(b)).join('<br>') : '—') + '</div></div>' +
           '<div style="margin-top:14px;"><label>Guión palabra por palabra</label><div style="font-size:15px;line-height:1.6;white-space:pre-wrap;border:1px solid var(--linea);border-radius:10px;padding:14px;background:var(--crema);max-height:420px;overflow:auto;">' + esc(sel.script || '—') + '</div></div>' +
           razonesHtml +
-          '<div style="margin-top:16px;"><label>Nota para el redactor (viaja con la pieza)</label><textarea id="mesa_nota" rows="2" placeholder="qué cambiar o por qué se rechaza — el redactor la lee al regenerar">' + esc(sel.gestor_nota || '') + '</textarea></div>' +
+          '<div style="margin-top:16px;"><label>Nota para el escritor (viaja con la pieza — feedback para reescribir o contexto para la próxima redacción)</label><textarea id="mesa_nota" rows="2" placeholder="qué cambiar y por qué — el escritor la lee al reescribir o al redactar">' + esc(sel.gestor_nota || '') + '</textarea></div>' +
           '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:14px;">' +
             '<button class="btn" id="mesa_ok">' + ico('check') + ' Aprobar</button>' +
             '<button class="btn sec" id="mesa_no" style="color:var(--rojo);border-color:var(--rojo);">' + ico('x') + ' Rechazar</button>' +
+            '<button class="btn sec" id="mesa_fbesc">' + ico('refresco') + ' Feedback y reescribir</button>' +
             (sel.review_status === 'rechazado' ? '<button class="btn sec" id="mesa_reg">' + ico('refresco') + ' Regenerar (vuelve a la mesa)</button>' : '') +
             '<button class="btn sec mini" id="mesa_tabla">Editar en la tabla →</button>' +
           '</div></section>';
@@ -1671,8 +1673,20 @@ export function adminPage() {
         gn.disabled = true;
         try {
           await api('/api/admin/pieces/' + sel.id + '/guion-ok', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ok: false, nota: $('#mesa_nota').value }) });
-          await refescar('Pieza rechazada — usa Regenerar o edítala en la tabla');
+          await refescar('Pieza rechazada — usa Feedback y reescribir o edítala en la tabla');
         } catch (e) { gn.disabled = false; fb('#mesa_fb', e.message, false); }
+      };
+      // feedback-escritor (2026-10-03): guarda el aprendizaje y deja la reescritura en cola del
+      // runner (la pieza vuelve a 'pendiente' — el contador de la mesa ya la refleja).
+      const gf = $('#mesa_fbesc');
+      if (gf) gf.onclick = async () => {
+        const feedback = ($('#mesa_nota') ? $('#mesa_nota').value : '').trim();
+        if (feedback.length < 10) return fb('#mesa_fb', 'Escribe el feedback en la nota (mínimo 10 caracteres): qué cambiar y por qué — es lo que leerá el escritor.', false);
+        gf.disabled = true;
+        try {
+          await api('/api/admin/pieces/' + sel.id + '/feedback-escritor', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ feedback }) });
+          await refescar('Aprendizaje guardado — el escritor reescribe en ≤5 min (runner */5); la pieza vuelve a la mesa');
+        } catch (e) { gf.disabled = false; fb('#mesa_fb', e.message, false); }
       };
       const gr = $('#mesa_reg');
       if (gr) gr.onclick = async () => {

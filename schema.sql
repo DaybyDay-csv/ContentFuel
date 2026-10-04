@@ -7,6 +7,9 @@
 -- Actualizado 2026-10-02 (build YouTube/TikTok): pieces.review_status/razones y la tabla
 -- forense (revisión de piezas, ya en D1 remoto), pieces.titulo_b/capitulos/tags/thumbnail/
 -- shorts/thumb_key (capa long del redactor-YT) y clients.yt_playbook (etapa F1 YT).
+-- Actualizado 2026-10-03 (feedback-escritor): tabla aprendizajes (memoria por cliente:
+-- feedback de la mesa tipo 'guion' con reescritura en cola aplicada=0, y aprendizaje
+-- validado de la forense tipo 'forense').
 -- Orden de columnas, tipos, defaults y constraints son los reales de producción:
 -- las columnas añadidas por ALTER TABLE conservan su posición al final (p.ej.
 -- clients: nicho..notas y luego tier..style_ref_key tras created_at).
@@ -252,6 +255,25 @@ CREATE TABLE IF NOT EXISTS pipeline_recoleccion (
   material TEXT DEFAULT '',                       -- material recolectado del handle
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- Feedback-escritor (2026-10-03): memoria de aprendizajes por cliente.
+-- tipo 'guion'   → feedback del gestor en la mesa sobre una pieza (piece_id); aplicada=0
+--                  = REESCRITURA EN COLA (el runner la ejecuta en su ciclo y marca aplicada=1
+--                  por POST /api/hooks/aprendizaje-ok). La pieza vuelve a review_status
+--                  'pendiente' (gate de mesa) hasta que la reescritura la reemplace por day.
+-- tipo 'forense' → aprendizaje validado por Ana al aprobar el análisis (además de volcarse
+--                  al playbook); aplicada=1 porque no genera reescritura: es memoria que el
+--                  escritor recibe junto a los de tipo 'guion' en cada reescritura.
+CREATE TABLE IF NOT EXISTS aprendizajes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  client_id INTEGER NOT NULL REFERENCES clients(id),
+  tipo TEXT NOT NULL DEFAULT 'guion',             -- guion | forense
+  piece_id INTEGER,                               -- pieza objetivo (guion) | null (forense)
+  texto TEXT NOT NULL,
+  aplicada INTEGER NOT NULL DEFAULT 0,            -- 0 = reescritura en cola | 1 = aplicada/memoria
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_aprendizajes_pendientes ON aprendizajes(client_id) WHERE aplicada = 0;
 
 CREATE TABLE IF NOT EXISTS requests (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

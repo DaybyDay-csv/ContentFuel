@@ -1555,6 +1555,19 @@ async function handle(req, env, ctx) {
     return j({ ok: true, aplicadas, ignoradas });
   }
 
+  // ---------- feedback-escritor (2026-10-03) — el runner marca la reescritura aplicada ----------
+  // POST /api/hooks/aprendizaje-ok {id}: tras subir la pieza reescrita (stage='pieces'), el
+  // runner cierra su cola: aprendizajes.aplicada = 1. Solo acepta filas aún pendientes (idempotente).
+  if (method === "POST" && pathname === "/api/hooks/aprendizaje-ok") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const b = await req.json().catch(() => ({}));
+    const idAp = Number(b?.id);
+    if (!idAp) return err("id obligatorio");
+    const rAp = await db.prepare("UPDATE aprendizajes SET aplicada = 1 WHERE id = ? AND aplicada = 0").bind(idAp).run();
+    if (!((rAp.meta && rAp.meta.changes) > 0)) return err("Aprendizaje no encontrado o ya aplicado", 404);
+    return j({ ok: true, id: idAp, aplicada: 1 });
+  }
+
   // ---------- P1: pipeline de análisis (máquina de estados en clients.pipeline_status) ----------
   // '' → 'recoleccion' → 'informe' → 'perfil' → 'playbook' → 'estrategia' → 'redaccion' → 'plan_propuesto'.
   // Rama YouTube largo (F1/F2): 'yt_recoleccion' → 'yt_redaccion' → 'plan_propuesto' (mismo runner,
@@ -1563,6 +1576,11 @@ async function handle(req, env, ctx) {
   // por /api/hooks/pipeline-result. El worker solo guarda estados y sirve material.
   // GET /api/hooks/pipeline-queue — clientes con etapa activa, con TODO el contexto que cualquier
   // etapa pueda necesitar (ficha, referentes, material, recolección, onboarding, resultados previos).
+  // Feedback-escritor (2026-10-03): también entran en cola los clientes con REESCRITURAS PENDIENTES
+  // (aprendizajes.aplicada=0 con piece_id, tipo 'guion') aunque su pipeline esté cerrado o en
+  // plan_propuesto — el job lleva el bloque `reescritura` (la más antigua: id, feedback y pieza
+  // completa) y `aprendizajes` (memoria del cliente, últimos 30) para que el runner ejecute UNA
+  // reescritura en vez de la etapa normal.
   if (method === "GET" && pathname === "/api/hooks/pipeline-queue") {
     if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
     const { results } = await db.prepare(
@@ -1574,14 +1592,39 @@ async function handle(req, env, ctx) {
               c.ficha_estado, c.referentes_estado,
               o.call_transcript, o.ana_form, o.investigacion, o.notas, o.web
        FROM clients c LEFT JOIN onboarding o ON o.client_id = c.id
-       WHERE c.status = 'active' AND c.pipeline_status IN
+       WHERE c.status = 'active' AND (c.pipeline_status IN
              ('ficha','referentes','recoleccion','informe','perfil','playbook','estrategia','redaccion','yt_recoleccion','yt_redaccion')
+             OR EXISTS (SELECT 1 FROM aprendizajes ax
+                        WHERE ax.client_id = c.id AND ax.aplicada = 0
+                          AND ax.piece_id IS NOT NULL AND ax.tipo = 'guion'))
        ORDER BY c.id`
     ).all();
     const jobs = [];
     for (const c of results || []) {
       const rec = await db.prepare(
         "SELECT id, handle, estado, material, created_at FROM pipeline_recoleccion WHERE client_id = ? ORDER BY id"
+      ).bind(c.id).all();
+      // feedback-escritor: la reescritura más antigua en cola + memoria de aprendizajes (últimos 30)
+      const reescRow = await db.prepare(
+        "SELECT id, piece_id, texto AS feedback, created_at FROM aprendizajes WHERE client_id = ? AND aplicada = 0 AND piece_id IS NOT NULL AND tipo = 'guion' ORDER BY id LIMIT 1"
+      ).bind(c.id).first();
+      let reescritura = { pendientes: 0, id: null, feedback: "", pieza: null };
+      if (reescRow) {
+        const reescCount = await db.prepare(
+          "SELECT COUNT(*) AS n FROM aprendizajes WHERE client_id = ? AND aplicada = 0 AND piece_id IS NOT NULL AND tipo = 'guion'"
+        ).bind(c.id).first();
+        const piezaR = await db.prepare(
+          "SELECT id, day, title, stage, why, bullets, script, format, caption, gestor_nota, video_ref FROM pieces WHERE id = ?"
+        ).bind(reescRow.piece_id).first();
+        reescritura = {
+          pendientes: reescCount?.n || 0,
+          id: reescRow.id,
+          feedback: reescRow.feedback || "",
+          pieza: piezaR ? { ...piezaR, bullets: jsonArr(piezaR.bullets) } : null,
+        };
+      }
+      const aps = await db.prepare(
+        "SELECT tipo, texto, created_at FROM aprendizajes WHERE client_id = ? ORDER BY id DESC LIMIT 30"
       ).bind(c.id).all();
       jobs.push({
         id: c.id, name: c.name, slug: c.slug,
@@ -1602,6 +1645,8 @@ async function handle(req, env, ctx) {
         yt_playbook: c.yt_playbook || "", // F1/F2: playbook YT (entrada de la etapa yt_redaccion)
         estrategia_medios: c.estrategia_medios || "", estrategia_funnel: c.estrategia_funnel || "",
         estrategia_estado: c.estrategia_estado || "", kw_default: c.kw_default || "",
+        reescritura: reescritura, // feedback-escritor: reescritura pendiente despachable (o vacía)
+        aprendizajes: (aps.results || []).map((a) => ({ tipo: a.tipo, texto: a.texto, created_at: a.created_at })),
       });
     }
     return j({ jobs });
@@ -2623,6 +2668,10 @@ async function handle(req, env, ctx) {
       if (!c) return err("Cliente no encontrado", 404);
       const mesa = await mesaDe(db, id);
       const forense = await forenseResumen(db, id);
+      // feedback-escritor: reescrituras en cola del escritor (aprendizajes aplicada=0 con pieza)
+      const reescP = await db.prepare(
+        "SELECT COUNT(*) AS n FROM aprendizajes WHERE client_id = ? AND aplicada = 0 AND piece_id IS NOT NULL AND tipo = 'guion'"
+      ).bind(id).first();
       const recol = await db.prepare(
         "SELECT COUNT(*) AS total, SUM(CASE WHEN estado = 'hecha' THEN 1 ELSE 0 END) AS hechas FROM pipeline_recoleccion WHERE client_id = ?"
       ).bind(id).first();
@@ -2695,6 +2744,7 @@ async function handle(req, env, ctx) {
       return j({
         client: { id: c.id, name: c.name, slug: c.slug, status: c.status, pipeline_status: ps, pipeline_note: c.pipeline_note || "" },
         etapas, accion, mesa, forense,
+        reescrituras_pendientes: reescP?.n || 0,
         referentes: { estado: c.referentes_estado || "" },
         material: { ready: c.material_ready || 0, size: (c.material_bruto || "").length, kw_default: c.kw_default || "" },
         estrategia: { estado: c.estrategia_estado || "", medios: jsonArr(c.estrategia_medios).length, funnel: (c.estrategia_funnel || "").length },
@@ -2797,6 +2847,27 @@ async function handle(req, env, ctx) {
       const nota = String(b?.nota ?? "").slice(0, 4000);
       await db.prepare("UPDATE pieces SET gestor_nota = ?, updated_at = datetime('now') WHERE id = ?").bind(nota, id).run();
       return j({ ok: true, piece_id: id, client_id: p.client_id });
+    }
+
+    // feedback-escritor (2026-10-03) — PATCH /api/admin/pieces/:id/feedback-escritor {feedback}:
+    // guarda el aprendizaje del gestor (aprendizajes tipo 'guion', aplicada=0 = REESCRITURA EN COLA
+    // para el runner), devuelve la pieza a review_status='pendiente' (gate de mesa) y fija
+    // gestor_nota=feedback (contexto que lee el escritor al reescribir). La reescritura reemplazará
+    // la pieza por day vía stage='pieces' y el runner marcará aplicada=1 (/api/hooks/aprendizaje-ok).
+    const mFE = pathname.match(/^\/api\/admin\/pieces\/(\d+)\/feedback-escritor$/);
+    if (mFE && method === "PATCH") {
+      const id = Number(mFE[1]);
+      const p = await db.prepare("SELECT id, client_id FROM pieces WHERE id = ?").bind(id).first();
+      if (!p) return err("Pieza no encontrada", 404);
+      const b = await req.json().catch(() => ({}));
+      const feedback = String(b?.feedback ?? "").trim();
+      if (feedback.length < 10) return err("feedback obligatorio (mínimo 10 caracteres: qué cambiar y por qué)");
+      const ins = await db.prepare(
+        "INSERT INTO aprendizajes (client_id, piece_id, tipo, texto, aplicada) VALUES (?,?, 'guion', ?, 0)"
+      ).bind(p.client_id, id, feedback.slice(0, 8000)).run();
+      await db.prepare("UPDATE pieces SET review_status = 'pendiente', gestor_nota = ?, updated_at = datetime('now') WHERE id = ?")
+        .bind(feedback.slice(0, 4000), id).run();
+      return j({ ok: true, piece_id: id, client_id: p.client_id, aprendizajes_id: ins.meta?.last_row_id, review_status: "pendiente" });
     }
 
     // gates de guiones (2026-10-02) — PATCH /api/admin/pieces/:id/guion-ok {ok, nota?}: aprobar
@@ -3185,6 +3256,12 @@ async function handle(req, env, ctx) {
         cicloCerrado = true;
       }
       await db.prepare(`UPDATE clients SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, p.client_id).run();
+      // feedback-escritor (2026-10-03): memoria unificada — el aprendizaje validado también entra
+      // en aprendizajes (tipo 'forense', aplicada=1: no genera reescritura en cola; el escritor lo
+      // recibe junto a los de tipo 'guion' en cada reescritura).
+      await db.prepare(
+        "INSERT INTO aprendizajes (client_id, piece_id, tipo, texto, aplicada) VALUES (?,?, 'forense', ?, 1)"
+      ).bind(p.client_id, pieceId, aprendizaje.slice(0, 8000)).run();
       return j({ ok: true, piece_id: pieceId, aprobada: 1, aprendizaje_volcado: true, aprendizaje: entrada.aprendizaje, pendientes_forense: pendientes, ciclo_cerrado: cicloCerrado });
     }
 

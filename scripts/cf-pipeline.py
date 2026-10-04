@@ -58,6 +58,19 @@ LLM: 1 llamada por etapa contra AGENT_API_BASE (OpenAI-compatible
 objeto balanceado de la respuesta, con o sin fences) y UN reintento simple. En
 fallo → POST stage='error' {message} y el estado NO avanza.
 
+Reescritura (feedback-escritor, 2026-10-03): el job de pipeline-queue lleva el
+bloque `reescritura` (pendientes, id, feedback y pieza completa) cuando hay
+aprendizajes aplicada=0 con pieza (tipo 'guion'). Si el cliente está en un estado
+DESPACHABLE ('', 'plan_propuesto' o 'redaccion'), el runner ejecuta UNA
+reescritura en vez de la etapa normal: PROMPT-AGENTE-REDACCTOR.md + ficha +
+informe + playbook + estrategia + TODOS los aprendizajes del cliente (guion +
+forense, últimos 30) + la pieza actual + el feedback concreto → valida que vuelve
+UNA pieza con la MISMA day (misma quincena, no se reubica) → POST stage='pieces'
+(el upsert la reemplaza por day y vuelve a 'pendiente', gate de mesa) → POST
+/api/hooks/aprendizaje-ok {id} (aplicada=1). En estados de gate (ficha,
+referentes, recoleccion, informe, perfil, playbook, estrategia, yt_*) la
+reescritura NO salta la cola: se espera a que el ciclo esté despachable.
+
 Idempotente: flock sobre su lock + re-GET de la cola justo antes del POST (si el
 estado ya avanzó respecto a la lectura inicial, NO postea — otra pasada o instancia
 ya lo hizo). Cero secretos hardcodeados: todo por env.
@@ -103,6 +116,11 @@ USER_AGENT = "contentflow-pipeline/1.0 (+https://contentflow.daybydayconsulting.
 ETAPAS_LLM = ["informe", "perfil", "playbook", "estrategia", "redaccion"]
 # PLAN-YOUTUBE-LARGO F2: etapas long — requieren estados yt_* en el worker (ver docstring)
 ETAPAS_YT = ["yt_recoleccion", "yt_redaccion"]
+# Feedback-escritor (2026-10-03): estados en los que una reescritura pendiente puede despacharse
+# en vez de la etapa normal. NO en gates abiertos (ficha/referentes/recoleccion/informe/perfil/
+# playbook/estrategia/yt_*): una reescritura postearía pieces y saltaría la máquina a
+# plan_propuesto pisando el gate. Tampoco en plan_enviado/forense (ciclo ya enviado o en revisión).
+ESTADOS_REESCRITURA = {"", "plan_propuesto", "redaccion"}
 
 
 def log(msg: str) -> None:
@@ -653,17 +671,27 @@ FIXTURE_LLM = {
                  "cuerpos": ["proclamación → mecanismo 2-3 frases → pasos → CTA suave — fuente: estructura «Mito → mecanismo»"],
                  "huecos": []},
     "estrategia": {"medios": ["Instagram"],
-                   "funnel": "TIPO DE FUNNEL: orgánico IG → DM → llamada de cierre (dijo: «me escriben, les mando el link de una llamada»).\nMAIN OFFER: plan 12 semanas 390 € · INVERSIÓN PUB: NO CONSTA como gasto (dijo: «en ads no estoy metida») · CRM: NO CONSTA · ETAPAS: IG → DM → llamada · HUECOS: sin CRM ni ads.",
-                   "huecos": ["CRM: preguntar en onboarding."]},
-    "redaccion": {"diagnostico": "awareness 3 · sofisticación 3 · jugada: mechanism propio",
+                   "funnel": "TIPO DE FUNNEL: orgánico IG → DM → llamada de cierre (dijo: «me escriben, les mando el link de una llamada»).\nMAIN OFFER: plan 12 semanas 390 € · INVERSIÓN PUB: NO CONSTA como gasto (dijo: «en ads no estoy metida») · CRM: NO CONSTA · ETAPAS: IG → DM → llamada · HUECOS: sin CRM ni ads.\nREPARTO: educar 60% · entretener 20% · conectar 10% · convertir 10% [PROPUESTA]",
+                   "huecos": ["CRM: preguntar en onboarding.", "REPARTO [PROPUESTA]: validar su mezcla real de contenido en el primer seguimiento."]},
+    "redaccion": {"diagnostico": "awareness 3 · sofisticación 3 · jugada: mechanism propio · REPARTO [PROPUESTA] 60/20/10/10 sobre 10 piezas de la quincena → educar 6 · entretener 2 · conectar 1 · convertir 1 (redondeo: mayor resto primero); muestra del fixture: 1 educar + 1 entretener",
                   "client_id": 1,
                   "pieces": [
                       {"day": "2026-10-01", "title": "A los 45 no necesitas motivación. Necesitas esto.", "stage": "educar",
                        "why": "Apertura de quincena, sin conversión dura.", "bullets": ["la motivación no es sistema", "qué cambia a los 40", "mínimo viable"],
                        "script": "Si llevas meses esperando tener ganas, te digo algo incómodo: las ganas no vienen…", "format": "reel",
-                       "caption": "Las ganas no vienen. El sistema sí se construye."},
-                      {"day": "2026-10-02", "title": "El ejercicio que tus rodillas agradecen a los 50", "stage": "educar",
-                       "why": "Mecanismo propio (diferenciador).", "bullets": ["rodillas y edad", "el ejercicio", "progresión"], "script": "Tus rodillas no fallan por la edad…", "format": "reel", "caption": "Rodillas fuertes sin milagros."},
+                       "caption": "Las ganas no vienen. El sistema sí se construye.",
+                       "razones": {"hook": "anti-creencia del informe [O1] (mito → mecanismo): promete mecanismo, no ánimo.",
+                                   "tema": "mecanismo propio de la ficha — pieza 1 de las 6 educar del REPARTO (60%); prepara las conectar/convertir del final.",
+                                   "tono": "directa y sin humo, voz del perfil; sin skill-copy en el fixture.",
+                                   "cta": "guardar/seguir (CTA fija de educar): el link/DM solo va en las convertir del funnel (DM → llamada)."}},
+                      {"day": "2026-10-02", "title": "El ejercicio que tus rodillas agradecen a los 50", "stage": "entretener",
+                       "why": "Mini-reto visual (entretener según el REPARTO [PROPUESTA]): demo que invita a probar — sin conversión dura.",
+                       "bullets": ["rodillas y edad", "el ejercicio", "progresión"], "script": "Tus rodillas no fallan por la edad…", "format": "reel",
+                       "caption": "Rodillas fuertes sin milagros. ¿Cuántos segundos aguantas en la última? Cuéntamelo en comentarios.",
+                       "razones": {"hook": "patrón «nadie te dice que…» del material [O1]: demo jugable que invita a probar en casa.",
+                                   "tema": "entretener con mini-reto — 1 de las 2 entretener del REPARTO (20%); el patrón sale del playbook, cero invención.",
+                                   "tono": "enérgico y directo, coherente con el perfil; sin skill-copy en el fixture.",
+                                   "cta": "comentar/reaccionar (CTA fija de entretener): el micro-reto en comentarios, sin pedir venta."}},
                   ]},
     "yt_recoleccion": {
         "metricas": {"universo_videos": 2,
@@ -695,6 +723,22 @@ FIXTURE_LLM = {
              "thumbnail": "señalando la rodilla, gesto «aquí está el problema»; texto: «NO ES LA EDAD»",
              "shorts": [{"n": 1, "titulo": "No es la edad: es esto", "hook": "Bajas las escaleras y te duelen las rodillas. Todos te dicen que es la edad. Mienten.", "rango": "2:10-2:45", "cta": "Guarda esto para tu próxima subida de escaleras."}]},
         ]},
+    # feedback-escritor (2026-10-03): respuesta LLM simulada de la reescritura — UNA pieza,
+    # MISMA day que la original (contrato de reescritura), razones citando el feedback.
+    "reescritura": {"diagnostico": "reescritura id=77 · feedback aplicado: CTA única + tono bajado en la segunda frase",
+                    "client_id": 1,
+                    "pieces": [
+                        {"day": "2026-10-01", "title": "A los 45 no necesitas motivación. Necesitas esto.", "stage": "educar",
+                         "why": "Reescrita por feedback del gestor: misma day, cierre reescrito sin segundo ask.",
+                         "bullets": ["la motivación no es sistema", "qué cambia a los 40", "mínimo viable"],
+                         "script": "Si llevas meses esperando tener ganas, te digo algo incómodo: las ganas no vienen. Nadie se levanta un martes con ganas de sentadillas. Lo que sí puedes construir es un sistema que no dependa de las ganas…",
+                         "format": "reel",
+                         "caption": "Las ganas no vienen. El sistema sí se construye.\n\nGuarda esto para tu próximo martes sin energía.",
+                         "razones": {"hook": "se mantiene: el patrón anti-creencia [O1] es el de mejor retención (aprendizaje forense).",
+                                     "tema": "misma pieza y day (2026-10-01) — el feedback solo pide tono y CTA, no reubica la pieza.",
+                                     "tono": "segunda frase bajada de intensidad como pide el feedback del gestor.",
+                                     "cta": "guardar/seguir, UNA sola acción (aprendizaje guion: las CTAs dobles rinden menos)"}},
+                    ]},
 }
 
 
@@ -750,6 +794,107 @@ def ejecutar_etapa(stage: str, job: dict, cfg: dict, prompt_dir: str, simulada_l
     stage_post = "pieces" if stage in ("redaccion", "yt_redaccion") else stage
     data_out = {"pieces": data["pieces"]} if stage in ("redaccion", "yt_redaccion") else data
     return {"client_id": cliente, "stage": stage_post, "data": data_out}
+
+
+# ---------- feedback-escritor (2026-10-03): reescritura de UNA pieza con feedback ----------
+
+def compone_reescritura(job: dict) -> str:
+    """Mensaje user del LLM para UNA reescritura: mismo prompt maestro que la redacción
+    (PROMPT-AGENTE-REDACCTOR.md) + aprendizajes del cliente + pieza actual + feedback."""
+    reesc = job.get("reescritura") or {}
+    pieza = reesc.get("pieza") or {}
+    partes = [
+        '<INPUT tipo="ficha">' + bloque_ficha(job) + '</INPUT>',
+        f'<INPUT tipo="informe-exito">{job.get("nicho_informe") or ""}</INPUT>',
+        f'<INPUT tipo="skill-nicho">playbook validado: {job.get("playbook") or ""}</INPUT>',
+        f'<INPUT tipo="objetivo">estrategia confirmada — medios: {job.get("estrategia_medios") or "NO CONSTA"} · funnel: {job.get("estrategia_funnel") or "NO CONSTA"}</INPUT>',
+    ]
+    skill = job.get("_skill_copy")
+    if skill:
+        partes.append(f'<INPUT tipo="skill-copy">{skill}</INPUT>')
+    aps = job.get("aprendizajes") or []
+    if aps:
+        lineas = "\n".join(f'- [{a.get("tipo", "?")}] {a.get("texto", "")} ({a.get("created_at", "s/f")})' for a in aps)
+        partes.append(
+            f'<INPUT tipo="aprendizajes">memoria del cliente — últimos {len(aps)} aprendizajes (feedback de la mesa '
+            f"[guion] y veredictos validados de la forense [forense]). OBLIGATORIO respetarlos:\n{lineas}</INPUT>"
+        )
+    partes.append('<INPUT tipo="pieza_actual">' + json.dumps(pieza, ensure_ascii=False) + '</INPUT>')
+    partes.append(f'<INPUT tipo="feedback_gestor">{reesc.get("feedback") or ""}</INPUT>')
+    partes.append(
+        '[CONTEXTO] REESCRITURA (feedback-escritor): reescribe SOLO esta pieza aplicando el feedback del gestor. '
+        'Devuelves {"client_id": N, "pieces": [UNA pieza]} con las 8 claves + razones. La day es OBLIGATORIAMENTE '
+        f'la misma ({pieza.get("day", "?")}) — la pieza ocupa su día, misma quincena, no se reubica. El stage puede '
+        'cambiar si el feedback lo pide; si no, respeta el REPARTO de la estrategia y los aprendizajes. '
+        'Cero invención: solo ficha + informe + playbook + estrategia + aprendizajes.'
+    )
+    return "\n\n".join(partes)
+
+
+def valida_reescritura(d: dict, client_id: int, day_original: str | None) -> str | None:
+    """Contrato de la reescritura: el de la redacción + EXACTAMENTE 1 pieza + misma day (misma quincena)."""
+    fallo = valida_redaccion(d, client_id)
+    if fallo:
+        return fallo
+    piezas = d.get("pieces") or []
+    if len(piezas) != 1:
+        return f"reescritura: se espera EXACTAMENTE 1 pieza (llegan {len(piezas)})"
+    if day_original and str(piezas[0].get("day")) != str(day_original):
+        return f"reescritura: day obligatoria {day_original} — la pieza no se reubica (llegó {piezas[0].get('day')!r})"
+    return None
+
+
+def ejecutar_reescritura(job: dict, cfg: dict, prompt_dir: str, cf_key: str | None, cf_base: str) -> bool:
+    """UNA reescritura completa: LLM → valida contrato → POST stage='pieces' (vuelve a 'pendiente',
+    gate de mesa) → POST /api/hooks/aprendizaje-ok (aplicada=1). Devuelve True si cerró su ciclo."""
+    cliente = job["id"]
+    reesc = job.get("reescritura") or {}
+    pieza = reesc.get("pieza") or {}
+    log(f"[REESCRITURA] job={cliente} pieza={pieza.get('id', '?')} day={pieza.get('day', '?')} · "
+        f"reescritura id={reesc.get('id')} · feedback={len(reesc.get('feedback') or '')} chars")
+    job = dict(job)
+    job["_skill_copy"] = skill_copy_si_existe(prompt_dir, job.get("slug", ""))
+    system = cargar_prompt(prompt_dir, "redaccion")
+    user = compone_reescritura(job)
+    log(f"[LLM] etapa=reescritura model={cfg['model']} prompt=PROMPT-AGENTE-REDACCTOR.md user={len(user)} chars")
+    try:
+        texto = llamar_llm(cfg["base"], cfg["key"], cfg["model"], system, user)
+        data = extraer_json(texto)
+        if data is None or not isinstance(data, dict):
+            raise RuntimeError("la respuesta del LLM no contiene un objeto JSON parseable")
+    except (RuntimeError, OSError) as e:
+        log(f"[ERROR] reescritura job {cliente}: {e}")
+        http_json(f"{cf_base}/api/hooks/pipeline-result", method="POST", api_key=cf_key,
+                  body={"client_id": cliente, "stage": "error", "data": {"message": f"reescritura: {str(e)[:1900]}"}})
+        return False
+    fallo = valida_reescritura(data, cliente, pieza.get("day"))
+    if fallo:
+        log(f"[ERROR] {fallo}")
+        http_json(f"{cf_base}/api/hooks/pipeline-result", method="POST", api_key=cf_key,
+                  body={"client_id": cliente, "stage": "error", "data": {"message": str(fallo)[:2000]}})
+        return False
+    log(f"[JSON] contrato de reescritura OK ({len(json.dumps(data))} bytes)")
+    # idempotencia: re-GET — si esta reescritura ya no está pendiente, otra pasada la hizo
+    st3, cola3 = http_json(f"{cf_base}/api/hooks/pipeline-queue", api_key=cf_key)
+    if st3 == 200 and isinstance(cola3, dict):
+        actual = next((j2 for j2 in cola3.get("jobs") or [] if j2.get("id") == cliente), None)
+        pend = (actual or {}).get("reescritura") or {}
+        if not pend.get("pendientes") or pend.get("id") != reesc.get("id"):
+            log(f"[SKIP] la reescritura {reesc.get('id')} ya no está pendiente — NO repito")
+            return True
+    st4, resp = http_json(f"{cf_base}/api/hooks/pipeline-result", method="POST", api_key=cf_key,
+                          body={"client_id": cliente, "stage": "pieces", "data": {"pieces": data["pieces"]}})
+    if st4 != 200 or not resp:
+        log(f"[ERROR] pipeline-result respondió {st4} — {str(resp)[:300]}")
+        return False
+    log(f"[PORTAL] pieza reescrita subida (stage=pieces) → review_status='pendiente', de nuevo en la mesa")
+    st5, _ = http_json(f"{cf_base}/api/hooks/aprendizaje-ok", method="POST", api_key=cf_key,
+                       body={"id": reesc.get("id")})
+    if st5 != 200:
+        log(f"[WARN] aprendizaje-ok respondió {st5} — la reescritura se aplicó pero la cola sigue abierta (reintento con idempotencia)")
+        return False
+    log(f"[PORTAL] aprendizaje {reesc.get('id')} marcado aplicada=1 — cola cerrada")
+    return True
 
 
 def main() -> int:
@@ -869,6 +1014,37 @@ def main() -> int:
                 job["yt_playbook"] = json.dumps(body["data"], ensure_ascii=False)  # como haría el worker (columna yt_playbook)
             elif body["stage"] == "pieces":
                 log(f"  [EFECTO] el worker haría el upsert de {len(body['data']['pieces'])} pieza(s) yt_long (mismo código que POST /api/admin/pieces) y pasaría a plan_propuesto")
+
+        # ciclo REESCRITURA (feedback-escritor 2026-10-03): fixture mínimo del dispatch — compone el
+        # prompt de reescritura y valida el contrato con la respuesta simulada, SIN llamar a nada
+        # (los POST se muestran, no se envían; así se valida el guardarraíl same-day sin saldo).
+        job_reesc = dict(job)
+        job_reesc["pipeline_status"] = "plan_propuesto"
+        job_reesc["reescritura"] = {
+            "pendientes": 1, "id": 77,
+            "feedback": "La CTA suena a anuncio (dos asks: guardar y comentar). Cambia el cierre a UNA acción (guardar) y baja el tono de la segunda frase.",
+            "pieza": {"id": 101, "day": "2026-10-01", "title": "A los 45 no necesitas motivación. Necesitas esto.",
+                      "stage": "educar", "why": "Apertura de quincena, sin conversión dura.",
+                      "bullets": ["la motivación no es sistema", "qué cambia a los 40", "mínimo viable"],
+                      "script": "Si llevas meses esperando tener ganas, te digo algo incómodo: las ganas no vienen…",
+                      "format": "reel", "caption": "Las ganas no vienen. El sistema sí se construye.",
+                      "gestor_nota": "", "video_ref": "CF_0001"},
+        }
+        job_reesc["aprendizajes"] = [
+            {"tipo": "guion", "texto": "Las CTAs dobles (guardar Y comentar) rinden menos que una sola acción.", "created_at": "2026-10-02 10:00"},
+            {"tipo": "forense", "texto": "El hook anti-creencia («no necesitas X») es el patrón con mejor retención del nicho [O1].", "created_at": "2026-10-01 12:00"},
+        ]
+        log("\n[CICLO-REESCRITURA] pipeline_status=plan_propuesto · reescritura pendiente id=77 (feedback del gestor en la mesa)")
+        user_reesc = compone_reescritura(job_reesc)
+        fallo_reesc = valida_reescritura(FIXTURE_LLM["reescritura"], job_reesc["id"], job_reesc["reescritura"]["pieza"]["day"])
+        if fallo_reesc:
+            log(f"  [ERROR] {fallo_reesc}")
+        else:
+            log(f"  [LLM] etapa=reescritura prompt=PROMPT-AGENTE-REDACCTOR.md user={len(user_reesc)} chars (respuesta simulada del fixture)")
+            log(f"  [VALIDA] contrato de reescritura OK — 1 pieza, misma day 2026-10-01 (misma quincena), razones citan el feedback")
+            log(f"  [POST] POST {cf_base}/api/hooks/pipeline-result {{client_id: 1, stage: 'pieces', pieces: [la pieza reescrita]}} → review_status='pendiente' (gate de mesa)")
+            log(f"  [POST] POST {cf_base}/api/hooks/aprendizaje-ok {{id: 77}} → aplicada=1 (cola cerrada)")
+            total_post += 1
         log(f"\n[RESUMEN] etapas ejecutadas en el ciclo={total_post} modo=DRY-RUN (usa --apply con las env del portal y del agent-api)")
         return 0
 
@@ -881,6 +1057,21 @@ def main() -> int:
     if not jobs:
         log("[OK] cola vacía — ningún cliente con etapa activa")
         return 0
+    # feedback-escritor (2026-10-03): si algún job trae reescritura pendiente DESPACHABLE,
+    # se ejecuta UNA reescritura en vez de la etapa normal de ese job (la cola de reescrituras
+    # va primero; en estados de gate la reescritura espera — ver ESTADOS_REESCRITURA).
+    reesc_job = next((j2 for j2 in jobs
+                      if (j2.get("reescritura") or {}).get("pendientes")
+                      and (j2.get("reescritura") or {}).get("pieza")
+                      and (j2.get("pipeline_status") or "") in ESTADOS_REESCRITURA), None)
+    if reesc_job is not None:
+        log(f"[COLA] {len(jobs)} job(s) — reescritura pendiente en id={reesc_job['id']} {reesc_job['name']} "
+            f"(estado={reesc_job.get('pipeline_status') or ''}): despacho UNA reescritura")
+        ok_r = ejecutar_reescritura(reesc_job, {"base": agent_base, "key": agent_key, "model": model},
+                                    prompt_dir, cf_key, cf_base)
+        log(f"[RESUMEN] job={reesc_job['id']} etapa=reescritura modo=APPLY "
+            f"{'OK (aplicada=1)' if ok_r else 'CON FALLO (revisar log; la cola sigue abierta)'}")
+        return 0 if ok_r else 1
     job = jobs[0]  # UNA etapa por ciclo: el primer job de la cola
     estado = job.get("pipeline_status", "")
     log(f"[COLA] {len(jobs)} job(s) — procesando id={job['id']} {job['name']} en estado={estado}")

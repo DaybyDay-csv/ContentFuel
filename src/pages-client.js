@@ -653,7 +653,7 @@ export function appPage() {
         sdrop.onclick = () => sinp.click();
         sdrop.ondragover = (e) => { e.preventDefault(); sdrop.classList.add('over'); };
         sdrop.ondragleave = () => sdrop.classList.remove('over');
-        sdrop.ondrop = (e) => { e.preventDefault(); sdrop.classList.remove('over'); if (e.dataTransfer.files[0]) subirEstilo(e.dataTransfer.files[0]); };
+        sdrop.ondrop = (e) => { e.preventDefault(); e.stopPropagation(); dragDepth = 0; $('#dragov').classList.remove('on'); sdrop.classList.remove('over'); if (e.dataTransfer.files[0]) subirEstilo(e.dataTransfer.files[0]); }; // stopPropagation: mismo doble-fallo que bindDrop (comentario en bindDrop)
         sinp.onchange = () => { if (sinp.files[0]) subirEstilo(sinp.files[0]); };
       }
       cablearDrop(p || nx);
@@ -700,7 +700,10 @@ export function appPage() {
       zone.onclick = () => inp.click();
       zone.ondragover = (e) => { e.preventDefault(); zone.classList.add('over'); };
       zone.ondragleave = () => zone.classList.remove('over');
-      zone.ondrop = (e) => { e.preventDefault(); zone.classList.remove('over'); if (e.dataTransfer.files.length) subirLote(e.dataTransfer.files, getPiece(), zone.querySelector('.progreso i'), okMsg); };
+      // stopPropagation: sin esto el drop burbujea al listener global de window, que re-subía
+      // los mismos ficheros vía getUploadPiece() → 1 drop = 2 tomas (dos _T1 por la carrera
+      // de nextTakeN). dragDepth/overlay se resetean aquí porque el global ya no llega.
+      zone.ondrop = (e) => { e.preventDefault(); e.stopPropagation(); dragDepth = 0; $('#dragov').classList.remove('on'); zone.classList.remove('over'); if (e.dataTransfer.files.length) subirLote(e.dataTransfer.files, getPiece(), zone.querySelector('.progreso i'), okMsg); };
       inp.onchange = () => { if (inp.files.length) { subirLote(inp.files, getPiece(), zone.querySelector('.progreso i'), okMsg); inp.value = ''; } };
     }
     function cablearDrop(p) {

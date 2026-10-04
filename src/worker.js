@@ -1614,7 +1614,7 @@ async function handle(req, env, ctx) {
           "SELECT COUNT(*) AS n FROM aprendizajes WHERE client_id = ? AND aplicada = 0 AND piece_id IS NOT NULL AND tipo = 'guion'"
         ).bind(c.id).first();
         const piezaR = await db.prepare(
-          "SELECT id, day, title, stage, why, bullets, script, format, caption, gestor_nota, video_ref FROM pieces WHERE id = ?"
+          "SELECT id, day, title, stage, why, bullets, script, format, caption, gestor_nota, razones, video_ref FROM pieces WHERE id = ?"
         ).bind(reescRow.piece_id).first();
         reescritura = {
           pendientes: reescCount?.n || 0,

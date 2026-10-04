@@ -818,6 +818,12 @@ def compone_reescritura(job: dict) -> str:
     skill = job.get("_skill_copy")
     if skill:
         partes.append(f'<INPUT tipo="skill-copy">{skill}</INPUT>')
+    # logistica: el prompt maestro exige client_id (si falta el bloque, escribiría <CLIENT_ID_D1>
+    # y valida_redaccion lo rechazaría — lo cazó el verificador; misma solución que la redacción)
+    partes.append(
+        f'<INPUT tipo="logistica">client_id {job.get("id")} · cliente {job.get("name")} '
+        f'(slug {job.get("slug")}) · reescritura por feedback del gestor</INPUT>'
+    )
     aps = job.get("aprendizajes") or []
     if aps:
         lineas = "\n".join(f'- [{a.get("tipo", "?")}] {a.get("texto", "")} ({a.get("created_at", "s/f")})' for a in aps)
@@ -829,7 +835,7 @@ def compone_reescritura(job: dict) -> str:
     partes.append(f'<INPUT tipo="feedback_gestor">{reesc.get("feedback") or ""}</INPUT>')
     partes.append(
         '[CONTEXTO] REESCRITURA (feedback-escritor): reescribe SOLO esta pieza aplicando el feedback del gestor. '
-        'Devuelves {"client_id": N, "pieces": [UNA pieza]} con las 8 claves + razones. La day es OBLIGATORIAMENTE '
+        f'Devuelves {{"client_id": {job.get("id")}, "pieces": [UNA pieza]}} con las 8 claves + razones. La day es OBLIGATORIAMENTE '
         f'la misma ({pieza.get("day", "?")}) — la pieza ocupa su día, misma quincena, no se reubica. El stage puede '
         'cambiar si el feedback lo pide; si no, respeta el REPARTO de la estrategia y los aprendizajes. '
         'Cero invención: solo ficha + informe + playbook + estrategia + aprendizajes.'

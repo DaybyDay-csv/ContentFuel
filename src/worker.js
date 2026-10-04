@@ -811,7 +811,14 @@ function normReferentes(b) {
   if (!fiables || !fiables.length || fiables.length > 3 || fiables.some((x) => !x)) return { error: "fiables: entre 1 y 3 entradas, cada una con handle y nombre" };
   const mapa = Array.isArray(b.mapa) ? b.mapa.map((x) => persona(x, false)) : [];
   if (mapa.length > 5 || mapa.some((x) => !x)) return { error: "mapa: entre 0 y 5 entradas, cada una con handle y nombre" };
-  return { ok: { fiables, mapa } };
+  const webs = Array.isArray(b.webs) ? b.webs.map((x) => {
+    if (!x || typeof x !== "object") return null;
+    const url = String(x.url ?? "").trim().slice(0, 300);
+    if (!/^https?:\/\//.test(url)) return null;
+    return { url, nombre: clean(x.nombre, 120) };
+  }) : [];
+  if (webs.length > 6 || webs.some((x) => !x)) return { error: "webs: hasta 6 entradas con url válida (https://)" };
+  return { ok: { fiables, mapa, webs } };
 }
 
 // P1 — valida el payload de estrategia {medios:[strings ≤12], funnel ≤20000}. Compartido por
@@ -1581,6 +1588,40 @@ async function handle(req, env, ctx) {
   // plan_propuesto — el job lleva el bloque `reescritura` (la más antigua: id, feedback y pieza
   // completa) y `aprendizajes` (memoria del cliente, últimos 30) para que el runner ejecute UNA
   // reescritura en vez de la etapa normal.
+  // ---------- JEV (2026-10-04): cola de recolección con URL exacta + ingesta de material ----------
+  // GET /api/hooks/recoleccion-queue — filas pendientes con la URL EXACTA del perfil (la que JEV
+  // necesita para scrapear): instagram.com/{handle}/ · youtube.com/@canal. JEV polla aquí,
+  // scrapea cada URL y postea el material por recoleccion-material.
+  if (method === "GET" && pathname === "/api/hooks/recoleccion-queue") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const { results } = await db.prepare(
+      `SELECT r.id, r.client_id, c.name AS cliente, r.handle, r.plataforma, r.url
+       FROM pipeline_recoleccion r JOIN clients c ON c.id = r.client_id
+       WHERE c.status = 'active' AND r.estado != 'hecha' AND r.url != ''
+       ORDER BY r.id`
+    ).all();
+    return j({ tareas: results || [] });
+  }
+  // POST /api/hooks/recoleccion-material {client_id, handle, material} — JEV (o el equipo) entrega
+  // el material scrapeado del perfil: marca la fila 'hecha' con el material ([O*]/[Y*] + textos,
+  // transcripciones…). El bloque <MATERIAL> del runner lo consume desde D1 (datos reales).
+  if (method === "POST" && pathname === "/api/hooks/recoleccion-material") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const b = await req.json().catch(() => ({}));
+    const clientId = Number(b.client_id);
+    const handle = String(b.handle || "").trim().slice(0, 61);
+    const material = String(b.material ?? "").slice(0, 400000);
+    if (!clientId || !handle || !material.trim()) return err("client_id, handle y material obligatorios");
+    const row = await db.prepare(
+      "SELECT id FROM pipeline_recoleccion WHERE client_id = ? AND handle = ? AND estado != 'hecha' LIMIT 1"
+    ).bind(clientId, handle).first();
+    if (!row) return err("No hay fila pendiente para ese client_id + handle", 404);
+    await db.prepare(
+      "UPDATE pipeline_recoleccion SET estado = 'hecha', material = ? WHERE id = ?"
+    ).bind(material, row.id).run();
+    return j({ ok: true, fila: row.id, handle });
+  }
+
   if (method === "GET" && pathname === "/api/hooks/pipeline-queue") {
     if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
     const { results } = await db.prepare(
@@ -1602,7 +1643,7 @@ async function handle(req, env, ctx) {
     const jobs = [];
     for (const c of results || []) {
       const rec = await db.prepare(
-        "SELECT id, handle, estado, material, created_at FROM pipeline_recoleccion WHERE client_id = ? ORDER BY id"
+        "SELECT id, handle, estado, material, created_at, plataforma, url FROM pipeline_recoleccion WHERE client_id = ? ORDER BY id"
       ).bind(c.id).all();
       // feedback-escritor: la reescritura más antigua en cola + memoria de aprendizajes (últimos 30)
       const reescRow = await db.prepare(
@@ -1638,7 +1679,7 @@ async function handle(req, env, ctx) {
         ficha_estado: c.ficha_estado || "", referentes_estado: c.referentes_estado || "",
         material_bruto: c.material_bruto || "", material_ready: c.material_ready || 0,
         style_proposal: c.style_proposal || "", // P3: para la etapa perfil (voz/estilo del cliente)
-        recoleccion: (rec.results || []).map((r) => ({ id: r.id, handle: r.handle, estado: r.estado, material: r.material || "", created_at: r.created_at })),
+        recoleccion: (rec.results || []).map((r) => ({ id: r.id, handle: r.handle, estado: r.estado, material: r.material || "", created_at: r.created_at, plataforma: r.plataforma || "instagram", url: r.url || "" })),
         call_transcript: c.call_transcript || "", ana_form: c.ana_form || "",
         investigacion: c.investigacion || "", onb_notas: c.notas || "", web: c.web || "",
         nicho_informe: c.nicho_informe || "", perfil_cliente: c.perfil_cliente || "", playbook: c.playbook || "",
@@ -2373,9 +2414,9 @@ async function handle(req, env, ctx) {
         `SELECT f.piece_id, f.vote FROM feedback f JOIN pieces p ON p.id = f.piece_id WHERE p.client_id = ?`
       ).bind(c.id).all();
       const onb = await db.prepare("SELECT * FROM onboarding WHERE client_id = ?").bind(c.id).first();
-      // P2: tareas de recolección del pipeline (handle + estado) para la ficha del admin
+      // P2: tareas de recolección del pipeline (handle + plataforma + URL exacta para JEV) para la ficha del admin
       const recol = await db.prepare(
-        "SELECT id, handle, estado, created_at FROM pipeline_recoleccion WHERE client_id = ? ORDER BY id"
+        "SELECT id, handle, estado, created_at, plataforma, url FROM pipeline_recoleccion WHERE client_id = ? ORDER BY id"
       ).bind(c.id).all();
       return j({
         client: c,
@@ -2484,7 +2525,7 @@ async function handle(req, env, ctx) {
         const cur = await db.prepare("SELECT referentes_propuestos FROM clients WHERE id = ?").bind(id).first();
         try { data = JSON.parse((cur && cur.referentes_propuestos) || ""); } catch (_) { data = null; }
         if (!data || !Array.isArray(data.fiables) || !data.fiables.length) return err("No hay propuesta válida que aprobar");
-        data = { fiables: data.fiables, mapa: Array.isArray(data.mapa) ? data.mapa : [] };
+        data = { fiables: data.fiables, mapa: Array.isArray(data.mapa) ? data.mapa : [], webs: Array.isArray(data.webs) ? data.webs : [] };
       }
       const json = JSON.stringify({ ...data, updated_at: new Date().toISOString().slice(0, 19).replace("T", " ") });
       await db.prepare("UPDATE clients SET referentes_propuestos = ?, referentes_estado = 'aprobada' WHERE id = ?")
@@ -2573,7 +2614,13 @@ async function handle(req, env, ctx) {
         const pend = await db.prepare(
           "SELECT id FROM pipeline_recoleccion WHERE client_id = ? AND handle = ? AND estado != 'hecha'"
         ).bind(id, handle).first();
-        if (!pend) await db.prepare("INSERT INTO pipeline_recoleccion (client_id, handle) VALUES (?,?)").bind(id, handle).run();
+        if (!pend) await db.prepare("INSERT INTO pipeline_recoleccion (client_id, handle, plataforma, url) VALUES (?,?,?,?)").bind(
+          id, handle,
+          ramaYt ? "youtube" : "instagram",
+          ramaYt
+            ? (/youtube\.com/.test(handle) ? handle : "https://www.youtube.com/@" + handle.replace(/^@/, ""))
+            : "https://www.instagram.com/" + handle.replace(/^@/, "") + "/"
+        ).run();
       }
       const pendientes = await db.prepare(
         "SELECT COUNT(*) AS n FROM pipeline_recoleccion WHERE client_id = ? AND estado != 'hecha'"

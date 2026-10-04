@@ -250,10 +250,12 @@ CREATE INDEX IF NOT EXISTS idx_pieces_pendientes ON pieces(client_id) WHERE revi
 CREATE TABLE IF NOT EXISTS pipeline_recoleccion (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   client_id INTEGER NOT NULL REFERENCES clients(id),
-  handle TEXT NOT NULL,                           -- @handle del referente fiable
+  handle TEXT NOT NULL,                           -- @handle del referente fiable (IG) o canal YT
   estado TEXT NOT NULL DEFAULT 'pendiente',       -- pendiente | hecha
   material TEXT DEFAULT '',                       -- material recolectado del handle
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  plataforma TEXT DEFAULT 'instagram',            -- añadida por ALTER (2026-10-04): instagram | youtube | web
+  url TEXT DEFAULT ''                             -- añadida por ALTER (2026-10-04): URL EXACTA del perfil — la que JEV necesita para scrapear
 );
 
 -- Feedback-escritor (2026-10-03): memoria de aprendizajes por cliente.

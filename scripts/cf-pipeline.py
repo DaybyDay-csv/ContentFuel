@@ -359,6 +359,12 @@ def valida_referentes(d: dict) -> str | None:
     for m in mapa:
         if not isinstance(m, dict) or not str(m.get("handle") or "").strip() or not str(m.get("nombre") or "").strip():
             return "referentes: cada entrada del mapa necesita handle y nombre"
+    webs = d.get("webs") or []
+    if not isinstance(webs, list) or len(webs) > 6:
+        return "referentes: webs debe ser una lista de hasta 6"
+    for w in webs:
+        if not isinstance(w, dict) or not re.match(r"^https?://", str(w.get("url") or "").strip()):
+            return "referentes: cada web necesita url (https://)"
     return None
 
 
@@ -414,9 +420,10 @@ def bloque_material(job: dict) -> str:
             sin_material.append(handle)
             continue
         partes.append(
-            f'<MATERIAL tipo="organico" referente="{handle}">\n'
+            f'<MATERIAL tipo="organico" referente="{handle}" plataforma="{fila.get("plataforma", "instagram")}">\n'
             f"  captura: recolección pipeline (manual/JEV), fila #{fila.get('id', '?')} creada {fila.get('created_at', 's/f')}\n"
-            f"  posts:\n{material}\n</MATERIAL>"
+            + (f"  perfil: {fila.get('url')}\n" if fila.get("url") else "")
+            + f"  posts:\n{material}\n</MATERIAL>"
         )
     bruto = (job.get("material_bruto") or "").strip()
     if job.get("material_ready") == 1 and bruto:

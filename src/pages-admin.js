@@ -835,10 +835,16 @@ export function adminPage() {
     // ================= REFERENTES DEL NICHO (T3.1/T3.2) =================
     // El agente investigador propone 3 fiables + mapa de 5 (hook /api/hooks/referentes-propuesta);
     // aquí Pablo los edita y aprueba o descarta. Estados en clients.referentes_estado: '' | 'propuesta' | 'aprobada'.
+    // enlace del referente: URL completa si el handle es una URL (YouTube) o perfil IG si es @handle
+    const refUrl = (h) => {
+      const s = String(h || '').trim();
+      if (/^https?:\\/\\//.test(s)) return s;
+      return 'https://instagram.com/' + s.replace(/^@/, '');
+    };
     function parseReferentes(raw) {
       try {
         const d = JSON.parse(raw || '');
-        if (d && Array.isArray(d.fiables)) return { fiables: d.fiables, mapa: Array.isArray(d.mapa) ? d.mapa : [] };
+        if (d && Array.isArray(d.fiables)) return { fiables: d.fiables, mapa: Array.isArray(d.mapa) ? d.mapa : [], webs: Array.isArray(d.webs) ? d.webs : [] };
       } catch (e) {}
       return null;
     }
@@ -855,6 +861,11 @@ export function adminPage() {
         const h = $('#ref_m_h_' + i), n = $('#ref_m_n_' + i);
         if (h) m.handle = h.value.trim();
         if (n) m.nombre = n.value.trim();
+      });
+      d.webs.forEach((w, i) => {
+        const u = $('#ref_w_u_' + i), n = $('#ref_w_n_' + i);
+        if (u) w.url = u.value.trim();
+        if (n) w.nombre = n.value.trim();
       });
     }
     function renderReferentes() {
@@ -879,10 +890,12 @@ export function adminPage() {
           '<p style="font-size:15px;color:#2E6B4F;">' + ico('check') + ' Referentes aprobados — fijados para el análisis de guiones y la skill del nicho.</p>' +
           '<label style="margin-top:12px;">Fiables (van a análisis profundo)</label>' +
           d.fiables.map((f) => '<div class="refitem"><span class="tipochip">FIABLE</span>' +
-            '<a class="reflink" target="_blank" rel="noopener" href="https://instagram.com/' + esc(String(f.handle || '').replace(/^@/, '')) + '">' + esc(f.handle) + '</a> — ' + esc(f.nombre) +
+            '<a class="reflink" target="_blank" rel="noopener" href="' + esc(refUrl(f.handle)) + '">' + esc(f.handle) + '</a>' + (f.plataforma ? ' <span class="hint" style="display:inline;">' + esc(f.plataforma) + '</span>' : '') + ' — ' + esc(f.nombre) +
             (f.razon ? '<div class="hint">' + esc(f.razon) + '</div>' : '') + '</div>').join('') +
           (d.mapa.length ? '<label style="margin-top:14px;">Mapa del nicho</label>' +
-            d.mapa.map((m) => '<div class="refitem"><a class="reflink" target="_blank" rel="noopener" href="https://instagram.com/' + esc(String(m.handle || '').replace(/^@/, '')) + '">' + esc(m.handle) + '</a> — ' + esc(m.nombre) + '</div>').join('') : '') +
+            d.mapa.map((m) => '<div class="refitem"><a class="reflink" target="_blank" rel="noopener" href="' + esc(refUrl(m.handle)) + '">' + esc(m.handle) + '</a> — ' + esc(m.nombre) + '</div>').join('') : '') +
+          ((d.webs || []).length ? '<label style="margin-top:14px;">Webs del nicho (investigación)</label>' +
+            d.webs.map((w) => '<div class="refitem"><a class="reflink" target="_blank" rel="noopener" href="' + esc(w.url) + '">' + esc(w.url) + '</a> — ' + esc(w.nombre) + '</div>').join('') : '') +
           '<p style="margin-top:14px;"><button class="btn sec mini" id="ref_editar">Editar</button></p>' +
           '<div class="fb" id="ref_fb"></div>';
         $('#ref_editar').onclick = () => { S.ref.edit = true; renderReferentes(); };
@@ -903,6 +916,13 @@ export function adminPage() {
         '<input id="ref_m_n_' + i + '" value="' + esc(m.nombre || '') + '" placeholder="Nombre">' +
         '<button class="refdel" data-refdel="m' + i + '" title="Quitar del mapa">' + ico('x') + '</button>' +
         '</div>';
+      const cardW = (w, i) =>
+        '<div class="refcard">' +
+        '<span class="tipochip" style="border-color:var(--linea);color:var(--gris);">WEB</span>' +
+        '<input id="ref_w_u_' + i + '" value="' + esc(w.url || '') + '" placeholder="https://…">' +
+        '<input id="ref_w_n_' + i + '" value="' + esc(w.nombre || '') + '" placeholder="Nombre">' +
+        '<button class="refdel" data-refdel="w' + i + '" title="Quitar web">' + ico('x') + '</button>' +
+        '</div>';
       box.innerHTML =
         (estado === 'propuesta'
           ? '<p style="font-size:15px;">Propuesta del agente investigador — los <b>fiables</b> van a análisis profundo; el <b>mapa</b> da el panorama del nicho. Edita, añade o quita antes de aprobar.</p>'
@@ -913,33 +933,39 @@ export function adminPage() {
         '<label style="margin-top:16px;">Mapa del nicho (hasta 5)</label>' +
         (d.mapa.length ? d.mapa.map(cardM).join('') : '<p style="color:var(--gris);font-size:14px;">Vacío.</p>') +
         (d.mapa.length < 5 ? '<p style="margin-top:6px;"><button class="btn sec mini" id="ref_addm">+ Añadir al mapa</button></p>' : '') +
+        '<label style="margin-top:16px;">Webs del nicho (0-6 — alimentan la investigación)</label>' +
+        ((d.webs || []).length ? d.webs.map(cardW).join('') : '<p style="color:var(--gris);font-size:14px;">Vacío.</p>') +
+        ((d.webs || []).length < 6 ? '<p style="margin-top:6px;"><button class="btn sec mini" id="ref_addw">+ Añadir web</button></p>' : '') +
         '<div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap;">' +
         '<button class="btn" id="ref_aprobar">' + (estado === 'propuesta' ? ico('check') + ' Aprobar referentes' : 'Guardar referentes') + '</button>' +
         (estado === 'propuesta'
           ? '<button class="btn sec" id="ref_descartar" style="color:var(--rojo);border-color:var(--rojo);">' + ico('x') + ' Descartar propuesta</button>'
           : '<button class="btn sec" id="ref_cancelar">Cancelar edición</button>') +
-        '</div><p class="hint">Al aprobar quedan fijados para el análisis (top 10 % orgánico de cada cuenta, ads de Meta Ad Library) y la skill del nicho.</p>' +
+        '</div><p class="hint">Al aprobar quedan fijados para el análisis (top 10 % orgánico de cada cuenta en IG/YouTube, ads de Meta Ad Library) y la skill del nicho; las webs pasan a la investigación.</p>' +
         '<div class="fb" id="ref_fb"></div>';
       document.querySelectorAll('[data-refdel]').forEach((b) => b.onclick = () => {
         const tipo = b.dataset.refdel[0], i = Number(b.dataset.refdel.slice(1));
         if (tipo === 'f' && d.fiables.length <= 1) { fb('#ref_fb', 'Tiene que quedar al menos un fiable', false); return; }
         sincronizarReferentes();
-        if (tipo === 'f') d.fiables.splice(i, 1); else d.mapa.splice(i, 1);
+        if (tipo === 'f') d.fiables.splice(i, 1); else if (tipo === 'm') d.mapa.splice(i, 1); else d.webs.splice(i, 1);
         renderReferentes();
       });
       const af = $('#ref_addf');
       if (af) af.onclick = () => { sincronizarReferentes(); d.fiables.push({ handle: '', nombre: '', razon: '' }); renderReferentes(); };
       const am = $('#ref_addm');
       if (am) am.onclick = () => { sincronizarReferentes(); d.mapa.push({ handle: '', nombre: '' }); renderReferentes(); };
+      const aw = $('#ref_addw');
+      if (aw) aw.onclick = () => { sincronizarReferentes(); d.webs.push({ url: '', nombre: '' }); renderReferentes(); };
       $('#ref_aprobar').onclick = async () => {
         sincronizarReferentes();
         const fiables = d.fiables.filter((f) => f.handle && f.nombre);
         const mapa = d.mapa.filter((m) => m.handle && m.nombre);
+        const webs = (d.webs || []).filter((w) => /^https?:\\/\\//.test(w.url || ''));
         if (!fiables.length) { fb('#ref_fb', 'Tiene que haber al menos un fiable con handle y nombre', false); return; }
         try {
-          const r = await api('/api/admin/client/' + S.cid + '/referentes/aprobar', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({fiables, mapa})});
+          const r = await api('/api/admin/client/' + S.cid + '/referentes/aprobar', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({fiables, mapa, webs})});
           S.D.client.referentes_estado = 'aprobada';
-          S.D.client.referentes_propuestos = JSON.stringify({ fiables: r.referentes.fiables, mapa: r.referentes.mapa });
+          S.D.client.referentes_propuestos = JSON.stringify({ fiables: r.referentes.fiables, mapa: r.referentes.mapa, webs: r.referentes.webs || [] });
           S.ref.edit = false;
           renderReferentes();
           fb('#ref_fb', 'Referentes aprobados', true);
@@ -1020,7 +1046,7 @@ export function adminPage() {
           '<span class="resumen">' + ico('usuario') + ' referentes: ' + (M.referentes.estado === 'aprobada' ? 'aprobados' : (M.referentes.estado === 'propuesta' ? 'propuesta por revisar' : 'sin propuesta')) + '</span>' +
           '<span class="resumen">' + ico('grafico') + ' material: ' + (M.material.ready ? 'listo (' + M.material.size + ' car.)' : 'sin material manual') + '</span>' +
         '</div>' +
-        (estado === 'recoleccion'
+        ((estado === 'recoleccion' || estado === 'yt_recoleccion')
           ? '<div style="margin-top:16px;border:1px dashed var(--linea);border-radius:10px;padding:16px;">' +
             '<label>Material manual (fallback mientras JEV no corre)</label>' +
             '<textarea id="pipe_material" rows="8" placeholder="Pega capturas en texto, comentarios, avisos, datos del nicho… lo que alimente al agente de análisis.">' + esc(c.material_bruto || '') + '</textarea>' +
@@ -1030,7 +1056,9 @@ export function adminPage() {
               ? '<label style="margin-top:16px;">Tareas de recolección</label>' +
                 (S.D.recoleccion || []).map((r) => {
                   const col = r.estado === 'hecha' ? '#2E6B4F' : '#B07D2B';
-                  return '<div class="refitem"><span class="tipochip" style="border-color:' + col + ';color:' + col + ';">' + (r.estado === 'hecha' ? 'HECHA' : 'PENDIENTE') + '</span>' + esc(r.handle) + '</div>';
+                  return '<div class="refitem"><span class="tipochip" style="border-color:' + col + ';color:' + col + ';">' + (r.estado === 'hecha' ? 'HECHA' : 'PENDIENTE') + '</span>' + esc(r.handle) +
+                    (r.plataforma ? ' <span class="hint" style="display:inline;">' + esc(r.plataforma) + '</span>' : '') +
+                    (r.url ? ' <a class="reflink" target="_blank" rel="noopener" href="' + esc(r.url) + '">' + esc(r.url) + '</a>' : '') + '</div>';
                 }).join('')
               : '<p class="hint" style="margin-top:12px;">Sin tareas de recolección.</p>') +
             '<div class="fb" id="pipe_fb"></div></div>'

@@ -1657,6 +1657,7 @@ async function handle(req, env, ctx) {
   //   yt_recoleccion → yt_playbook (rama YT F1) + 'yt_redaccion';
   //   estrategia → estrategia_medios/funnel + estado='propuesta' + 'redaccion';
   //   pieces → mismas piezas que POST /api/admin/pieces (upsertPieces, status inicial planned) + 'plan_propuesto'
+  //            (excepción feedback-escritor: POST marcado reescritura:true NO avanza la máquina);
   //            (también las yt_long de yt_redaccion: el runner postea stage='pieces');
   //   error {message} → pipeline_note='ERROR: …' sin cambiar el estado (para reintento).
   if (method === "POST" && pathname === "/api/hooks/pipeline-result") {
@@ -1722,6 +1723,12 @@ async function handle(req, env, ctx) {
       // la mesa (PATCH /api/admin/pieces/:id/guion-ok) y 'Enviar quincena' las publica al cliente.
       const r = await upsertPieces(db, env, ctx, clientId, list, "pendiente");
       if (r.error) return err(r.error, 400);
+      // feedback-escritor (2026-10-04): el POST de una REESCRITURA (el runner lo marca con
+      // reescritura:true) NO avanza la máquina — la pieza reescrita vuelve a 'pendiente' (mesa)
+      // y el pipeline se queda como esté (un avance pisaría p. ej. la 'redaccion' del plan nuevo).
+      if (b.reescritura) {
+        return j({ ok: true, stage, pipeline_status: c.pipeline_status, reescritura: true, inserted: r.inserted });
+      }
       await db.prepare("UPDATE clients SET pipeline_status = 'plan_propuesto', pipeline_note = ? WHERE id = ?")
         .bind("pieces OK " + ts, clientId).run();
       return j({ ok: true, stage, pipeline_status: "plan_propuesto", inserted: r.inserted });

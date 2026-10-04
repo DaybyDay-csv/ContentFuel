@@ -61,15 +61,19 @@ fallo → POST stage='error' {message} y el estado NO avanza.
 Reescritura (feedback-escritor, 2026-10-03): el job de pipeline-queue lleva el
 bloque `reescritura` (pendientes, id, feedback y pieza completa) cuando hay
 aprendizajes aplicada=0 con pieza (tipo 'guion'). Si el cliente está en un estado
-DESPACHABLE ('', 'plan_propuesto' o 'redaccion'), el runner ejecuta UNA
-reescritura en vez de la etapa normal: PROMPT-AGENTE-REDACCTOR.md + ficha +
-informe + playbook + estrategia + TODOS los aprendizajes del cliente (guion +
-forense, últimos 30) + la pieza actual + el feedback concreto → valida que vuelve
-UNA pieza con la MISMA day (misma quincena, no se reubica) → POST stage='pieces'
-(el upsert la reemplaza por day y vuelve a 'pendiente', gate de mesa) → POST
+DESPACHABLE ('' o 'plan_propuesto'), el runner ejecuta UNA reescritura en vez de
+la etapa normal: PROMPT-AGENTE-REDACCTOR.md + ficha + informe + playbook +
+estrategia + TODOS los aprendizajes del cliente (guion + forense, últimos 30) +
+la pieza actual + el feedback concreto → valida que vuelve UNA pieza con la MISMA
+day (misma quincena, no se reubica) → POST stage='pieces' marcado
+reescritura:true (el upsert la reemplaza por day y vuelve a 'pendiente', gate de
+mesa; el worker NO avanza la máquina en ese POST) → POST
 /api/hooks/aprendizaje-ok {id} (aplicada=1). En estados de gate (ficha,
-referentes, recoleccion, informe, perfil, playbook, estrategia, yt_*) la
-reescritura NO salta la cola: se espera a que el ciclo esté despachable.
+referentes, recoleccion, informe, perfil, playbook, estrategia, redaccion, yt_*)
+la reescritura NO salta la cola: se espera a que el ciclo esté despachable.
+'redaccion' se excluyó el 2026-10-04: allí la etapa pendiente es la redacción del
+plan nuevo y una reescritura la pisaría (bug: la máquina saltaba a
+plan_propuesto y el plan nuevo nunca se redactaba).
 
 Idempotente: flock sobre su lock + re-GET de la cola justo antes del POST (si el
 estado ya avanzó respecto a la lectura inicial, NO postea — otra pasada o instancia
@@ -120,7 +124,9 @@ ETAPAS_YT = ["yt_recoleccion", "yt_redaccion"]
 # en vez de la etapa normal. NO en gates abiertos (ficha/referentes/recoleccion/informe/perfil/
 # playbook/estrategia/yt_*): una reescritura postearía pieces y saltaría la máquina a
 # plan_propuesto pisando el gate. Tampoco en plan_enviado/forense (ciclo ya enviado o en revisión).
-ESTADOS_REESCRITURA = {"", "plan_propuesto", "redaccion"}
+# NI en 'redaccion' (2026-10-04): allí la etapa pendiente es la redacción del plan nuevo — una
+# reescritura se despacharía ANTES que ella y su POST pisaría la máquina (fix: ver reescritura:true).
+ESTADOS_REESCRITURA = {"", "plan_propuesto"}
 
 
 def log(msg: str) -> None:
@@ -845,8 +851,9 @@ def valida_reescritura(d: dict, client_id: int, day_original: str | None) -> str
 
 
 def ejecutar_reescritura(job: dict, cfg: dict, prompt_dir: str, cf_key: str | None, cf_base: str) -> bool:
-    """UNA reescritura completa: LLM → valida contrato → POST stage='pieces' (vuelve a 'pendiente',
-    gate de mesa) → POST /api/hooks/aprendizaje-ok (aplicada=1). Devuelve True si cerró su ciclo."""
+    """UNA reescritura completa: LLM → valida contrato → POST stage='pieces' reescritura:true
+    (vuelve a 'pendiente', gate de mesa; el worker NO avanza la máquina) → POST
+    /api/hooks/aprendizaje-ok (aplicada=1). Devuelve True si cerró su ciclo."""
     cliente = job["id"]
     reesc = job.get("reescritura") or {}
     pieza = reesc.get("pieza") or {}
@@ -883,7 +890,8 @@ def ejecutar_reescritura(job: dict, cfg: dict, prompt_dir: str, cf_key: str | No
             log(f"[SKIP] la reescritura {reesc.get('id')} ya no está pendiente — NO repito")
             return True
     st4, resp = http_json(f"{cf_base}/api/hooks/pipeline-result", method="POST", api_key=cf_key,
-                          body={"client_id": cliente, "stage": "pieces", "data": {"pieces": data["pieces"]}})
+                          body={"client_id": cliente, "stage": "pieces", "reescritura": True,
+                                "data": {"pieces": data["pieces"]}})
     if st4 != 200 or not resp:
         log(f"[ERROR] pipeline-result respondió {st4} — {str(resp)[:300]}")
         return False
@@ -1042,7 +1050,7 @@ def main() -> int:
         else:
             log(f"  [LLM] etapa=reescritura prompt=PROMPT-AGENTE-REDACCTOR.md user={len(user_reesc)} chars (respuesta simulada del fixture)")
             log(f"  [VALIDA] contrato de reescritura OK — 1 pieza, misma day 2026-10-01 (misma quincena), razones citan el feedback")
-            log(f"  [POST] POST {cf_base}/api/hooks/pipeline-result {{client_id: 1, stage: 'pieces', pieces: [la pieza reescrita]}} → review_status='pendiente' (gate de mesa)")
+            log(f"  [POST] POST {cf_base}/api/hooks/pipeline-result {{client_id: 1, stage: 'pieces', reescritura: true, pieces: [la pieza reescrita]}} → review_status='pendiente' (gate de mesa; el worker NO avanza la máquina)")
             log(f"  [POST] POST {cf_base}/api/hooks/aprendizaje-ok {{id: 77}} → aplicada=1 (cola cerrada)")
             total_post += 1
         log(f"\n[RESUMEN] etapas ejecutadas en el ciclo={total_post} modo=DRY-RUN (usa --apply con las env del portal y del agent-api)")

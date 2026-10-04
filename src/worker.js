@@ -793,6 +793,11 @@ async function crearLink(db, env, { clientId, videoRef, kw, destino, fuente }) {
 
 // T3.1/T3.2 — normaliza la propuesta de referentes: { fiables:[{handle,nombre,razon?}] (1-3), mapa:[{handle,nombre}] (0-5) }
 // El handle se normaliza con @ inicial. Devuelve { ok: data } o { error } (→ 400 en los endpoints).
+// limpiarHandle: quita el sufijo [SIN VERIFICAR] (candidatos del investigador en modo sin búsqueda) —
+// el sufijo es una marca de revisión, no parte del handle: se limpia al aprobar y antes de construir URLs.
+function limpiarHandle(x) {
+  return String(x ?? "").replace(/\s*\[SIN VERIFICAR\]\s*$/i, "").trim();
+}
 function normReferentes(b) {
   const clean = (x, max) => String(x ?? "").trim().slice(0, max);
   const handle = (x) => {
@@ -2527,6 +2532,12 @@ async function handle(req, env, ctx) {
         if (!data || !Array.isArray(data.fiables) || !data.fiables.length) return err("No hay propuesta válida que aprobar");
         data = { fiables: data.fiables, mapa: Array.isArray(data.mapa) ? data.mapa : [], webs: Array.isArray(data.webs) ? data.webs : [] };
       }
+      // el sufijo [SIN VERIFICAR] se limpia al aprobar (contrato del prompt): lo aprobado queda canónico
+      data = {
+        ...data,
+        fiables: data.fiables.map((f) => ({ ...f, handle: limpiarHandle(f && f.handle) })),
+        mapa: (Array.isArray(data.mapa) ? data.mapa : []).map((m) => ({ ...m, handle: limpiarHandle(m && m.handle) })),
+      };
       const json = JSON.stringify({ ...data, updated_at: new Date().toISOString().slice(0, 19).replace("T", " ") });
       await db.prepare("UPDATE clients SET referentes_propuestos = ?, referentes_estado = 'aprobada' WHERE id = ?")
         .bind(json.slice(0, 100000), id).run();
@@ -2607,7 +2618,9 @@ async function handle(req, env, ctx) {
       let refs;
       try { refs = JSON.parse(c.referentes_propuestos || ""); } catch (_) { refs = null; }
       const fiables = refs && Array.isArray(refs.fiables) ? refs.fiables : [];
-      const handles = [...new Set(fiables.map((f) => String(f?.handle || "").trim()).filter(Boolean))];
+      // el sufijo [SIN VERIFICAR] (modo sin búsqueda del investigador) no es parte del handle:
+      // fuera antes de construir la URL que JEV scrapea (aprobaciones previas a la limpieza en /aprobar)
+      const handles = [...new Set(fiables.map((f) => limpiarHandle(f?.handle)).filter(Boolean))];
       if (!handles.length) return err("La propuesta aprobada no tiene referentes fiables con handle", 400);
       for (const h of handles) {
         const handle = h.slice(0, 61); // mismo techo que normReferentes

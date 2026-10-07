@@ -81,7 +81,10 @@ def shortcode(url):
 
 def descarga(url, destino: Path, cookies_browser=None, cookies_file=None):
     """yt-dlp → destino/video.mp4. Devuelve (ok, mensaje)."""
-    cmd = ["yt-dlp", "--no-playlist", "-f", "mp4/best", "-o", str(destino / "video.%(ext)s"), url]
+    # bestvideo+bestaudio fuerza el merge con audio (algunos reels llegan en vp9 sin pista de audio
+    # si se pide "mp4/best" directo); --merge-output-format deja un mp4 reproducible para ffmpeg.
+    cmd = ["yt-dlp", "--no-playlist", "-f", "bestvideo*+bestaudio/best",
+           "--merge-output-format", "mp4", "-o", str(destino / "video.%(ext)s"), url]
     if cookies_file:
         cmd += ["--cookies", cookies_file]
     elif cookies_browser:
@@ -273,11 +276,12 @@ def main():
             log("  [OK] descargado " + video.name)
         dur = duracion(video)
         audio = work / "audio.wav"
-        if not extrae_audio(video, audio):
-            log("  [ERROR] extracción de audio")
-            continue
-        log(f"  [OK] audio (duración {dur:.1f}s)")
-        ok_asr, segs_or_msg, idioma = transcribe(audio, args.whisper_model)
+        hay_audio = extrae_audio(video, audio)
+        if not hay_audio:
+            log("  [AVISO] sin pista de audio extraíble — se sigue con frames (el material lo declara)")
+        else:
+            log(f"  [OK] audio (duración {dur:.1f}s)")
+        ok_asr, segs_or_msg, idioma = (False, "sin pista de audio", None) if not hay_audio else transcribe(audio, args.whisper_model)
         if ok_asr:
             segs = segs_or_msg
             guion = guion_con_timestamps(segs)
@@ -306,6 +310,8 @@ def main():
             partes.append(f"views={views[i]}")
         meta = ", ".join(partes)
         avisos = []
+        if not hay_audio:
+            avisos.append("sin pista de audio en la descarga (posible vídeo mudo)")
         if not guion or len(guion) < 40:
             avisos.append("sin voz transcribible clara (música/texto en pantalla) — la transcripción sale mínima"
                           if guion else "ASR no disponible en esta ejecución")

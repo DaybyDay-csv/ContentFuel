@@ -610,6 +610,7 @@ export function adminPage() {
         '<section><h2>Pago</h2><div id="pagobox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
         '<section><h2>Referentes del nicho</h2><div id="refbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
         '<section><h2>Desglose de sus vídeos (experiencia propia)</h2><div id="fclbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
+        '<section><h2>Informe de nicho</h2><div id="infbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
         '<section><h2>Centro de mandos</h2><div id="mandosbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
         '<section><h2>Estrategia de cliente</h2><div id="estrbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
         '<section><h2>Estilo predefinido (pre-onboarding)</h2>' +
@@ -730,6 +731,7 @@ export function adminPage() {
       if ($('#ficha_run')) $('#ficha_run').onclick = (e) => completarFicha(e.currentTarget);
       renderReferentes();
       renderForenseCliente();
+      renderInforme();
       renderPropuestaFicha();
       renderMandos();
       renderEstrategia();
@@ -1011,6 +1013,69 @@ export function adminPage() {
       } catch (e) {}
       return null;
     }
+    const campo = (lbl, val) => val ? '<div class="razgrid"><span class="rlbl">' + lbl + '</span><span style="font-size:14px;">' + esc(val) + '</span><span></span></div>' : '';
+    // campos de una pieza desglosada — formato v3 (11 apartados); tolera el formato anterior
+    function piezaCampos(v) {
+      const h = v.hook || {}, es = v.estructura_guion || v.estructura || {}, ct = v.cta || {}, ed = v.edicion || {};
+      const arr = [];
+      if (v.intro) arr.push(['Intro', v.intro]);
+      arr.push(['Hook', [h.tipo, h.veredicto, h.verbatim ? '— ' + h.verbatim : '', h.mecanica, h.como_se_ve].filter(Boolean).join(' · ')]);
+      if (v.time_to_value) arr.push(['Time to value', v.time_to_value]);
+      const beats = Array.isArray(es.beats) ? es.beats.join(' · ') : (es.esqueleto || '');
+      arr.push(['Estructura', [es.tipo, beats, es.re_hooks, es.cobertura].filter(Boolean).join(' — ')]);
+      if (v.distribucion_valor) arr.push(['Distribución', v.distribucion_valor]);
+      if (v.valor) arr.push(['Valor', v.valor]);
+      if (v.output_value) arr.push(['Output value', v.output_value]);
+      if (v.autoridad) arr.push(['Autoridad', v.autoridad]);
+      if (v.why_should_see || v.why) arr.push(['Why (viewer)', v.why_should_see || v.why]);
+      const edTxt = [ed.ritmo_cortes, ed.texto_pantalla, ed.broll, ed.subtitulos].filter(Boolean).join(' · ');
+      if (edTxt) arr.push(['Edición', edTxt]);
+      arr.push(['CTA', [ct.tipo, ct.verbatim ? '— ' + ct.verbatim : '', ct.momento].filter(Boolean).join(' · ')]);
+      if (v.destino_cta) arr.push(['Destino CTA', v.destino_cta]);
+      if (v.elementos_estrategia) arr.push(['Estrategia', v.elementos_estrategia]);
+      if (Array.isArray(v.tiene) && v.tiene.length) arr.push(['Tiene', v.tiene.join(' · ')]);
+      if (Array.isArray(v.falta) && v.falta.length) arr.push(['Falta', v.falta.join(' · ')]);
+      return arr;
+    }
+    // sección «Informe de nicho»: renderiza el JSON de la etapa informe (piezas[] del top +
+    // diagnóstico + estructuras + destilado + perfiles + huecos) — transparencia del criterio.
+    function renderInforme() {
+      const box = $('#infbox');
+      if (!box) return;
+      const raw = S.D.client.nicho_informe || '';
+      if (!raw) {
+        box.innerHTML = '<p style="color:var(--gris);">Sin informe aún: se genera en la etapa «informe» tras la recolección (necesita material de los referentes del nicho).</p>';
+        return;
+      }
+      if (!S.inf || S.inf.raw !== raw) {
+        let dd = null;
+        try { dd = JSON.parse(raw); } catch (e) {}
+        S.inf = { raw: raw, data: dd };
+      }
+      const d = S.inf.data;
+      if (!d) { box.innerHTML = '<p style="color:var(--rojo);">Informe ilegible.</p>'; return; }
+      const diag = d.diagnostico || {}, mat = d.material || {};
+      const piezas = Array.isArray(d.piezas) ? d.piezas : [];
+      const est = Array.isArray(d.estructuras) ? d.estructuras : [];
+      const dest = d.destilado || {};
+      const perf = Array.isArray(d.perfiles) ? d.perfiles : [];
+      const huecos = Array.isArray(d.huecos) ? d.huecos : [];
+      const piezasHtml = piezas.map((v) => '<div class="fcard">' +
+        '<p style="font-size:15px;"><b>' + esc(v.ref || '') + '</b> ' + esc(v.titulo || '') + ' <span class="hint" style="display:inline;">' + esc(v.metricas || '') + '</span></p>' +
+        (v.url ? '<p class="hint"><a class="reflink" target="_blank" rel="noopener" href="' + esc(v.url) + '">' + esc(v.url) + '</a></p>' : '') +
+        piezaCampos(v).map(([l, x]) => campo(l, x)).join('') + '</div>').join('');
+      box.innerHTML =
+        '<p style="font-size:15px;">' + (mat.captura ? '<span class="hint" style="display:inline;">' + esc(mat.captura) + '</span>' : '') + '</p>' +
+        (mat.avisos ? '<p class="hint">Avisos: ' + esc(mat.avisos) + '</p>' : '') +
+        '<label style="margin-top:12px;">Diagnóstico del nicho</label>' +
+        campo('Deseo', diag.deseo_dominante) + campo('Awareness', diag.awareness) + campo('Sofisticación', diag.sofisticacion) + campo('Evidencia', diag.evidencia) +
+        (piezas.length ? '<label style="margin-top:16px;">Desglose por pieza del top (' + piezas.length + ') — el criterio aplicado, apartado a apartado</label>' + piezasHtml : '<p class="hint" style="margin-top:10px;">Sin piezas desglosadas en este informe (el material no traía guiones/visuales suficientes — mira los huecos).</p>') +
+        (est.length ? '<label style="margin-top:16px;">Estructuras que se repiten</label>' + est.map((e) => '<div class="refitem"><b>' + esc(e.nombre || '') + '</b> — ' + esc(e.esqueleto || '') + (e.ejemplo_verbatim ? '<div class="hint">' + esc(e.ejemplo_verbatim) + '</div>' : '') + '<div class="hint">' + esc(e.fuentes || '') + '</div></div>').join('') : '') +
+        '<label style="margin-top:16px;">Destilado (reglas para redactar)</label>' +
+        campo('Reglas', dest.reglas) + campo('Ángulos', dest.angulos) + campo('Hooks', dest.hooks) + campo('Temas', dest.temas) + campo('Tabúes', dest.tabues) +
+        (perf.length ? '<label style="margin-top:16px;">Perfiles de referentes</label>' + perf.map((pf) => '<div class="refitem"><b>' + esc(pf.handle || '') + '</b><div class="hint">voz: ' + esc(pf.voz || '') + ' · formato: ' + esc(pf.formato || '') + ' · ángulos: ' + esc(pf.angulos || '') + ' · frecuencia: ' + esc(pf.frecuencia || '') + '</div></div>').join('') : '') +
+        (huecos.length ? '<label style="margin-top:16px;">Huecos</label>' + huecos.map((x) => '<div class="refitem">' + esc(x) + '</div>').join('') : '');
+    }
     function renderForenseCliente() {
       const box = $('#fclbox');
       if (!box) return;
@@ -1043,24 +1108,10 @@ export function adminPage() {
         : estado === 'aprobada' ? chip('APROBADA — alimenta al redactor', '#2E6B4F')
         : estado === 'descartada' ? chip('DESCARTADA', 'var(--gris)')
         : chip('SIN RESOLVER', 'var(--gris)');
-      const campo = (lbl, val) => val ? '<div class="razgrid"><span class="rlbl">' + lbl + '</span><span style="font-size:14px;">' + esc(val) + '</span><span></span></div>' : '';
-      const vidHtml = vids.map((v) => {
-        const h = v.hook || {}, es = v.estructura || {}, cta = v.cta || {};
-        return '<div class="fcard">' +
-          '<p style="font-size:15px;"><b>' + esc(v.ref || '') + '</b> ' + esc(v.titulo || '') + ' <span class="hint" style="display:inline;">' + esc(v.metricas || '') + '</span></p>' +
-          (v.url ? '<p class="hint"><a class="reflink" target="_blank" rel="noopener" href="' + esc(v.url) + '">' + esc(v.url) + '</a></p>' : '') +
-          campo('Hook', (h.tipo || '') + (h.veredicto ? ' · ' + h.veredicto : '') + (h.verbatim ? ' — ' + h.verbatim : '') + (h.mecanica ? ' · ' + h.mecanica : '')) +
-          campo('Estructura', (es.tipo || '') + (es.esqueleto ? ' — ' + es.esqueleto : '')) +
-          campo('Cobertura', es.cobertura || '') +
-          campo('Why', v.why || '') +
-          campo('Autoridad', v.autoridad || '') +
-          campo('Valor', v.valor || '') +
-          campo('Output value', v.output_value || '') +
-          campo('CTA', (cta.tipo || '') + (cta.verbatim ? ' — ' + cta.verbatim : '') + (cta.momento ? ' · ' + cta.momento : '')) +
-          campo('Tiene', (Array.isArray(v.tiene) ? v.tiene : []).join(' · ')) +
-          campo('Falta', (Array.isArray(v.falta) ? v.falta : []).join(' · ')) +
-          '</div>';
-      }).join('');
+      const vidHtml = vids.map((v) => '<div class="fcard">' +
+        '<p style="font-size:15px;"><b>' + esc(v.ref || '') + '</b> ' + esc(v.titulo || '') + ' <span class="hint" style="display:inline;">' + esc(v.metricas || '') + '</span></p>' +
+        (v.url ? '<p class="hint"><a class="reflink" target="_blank" rel="noopener" href="' + esc(v.url) + '">' + esc(v.url) + '</a></p>' : '') +
+        piezaCampos(v).map(([l, x]) => campo(l, x)).join('') + '</div>').join('');
       const tipsHtml = editando
         ? TIPS_ORDEN.map(([k, lbl]) => '<div style="margin-top:10px;"><label>' + lbl + '</label><textarea id="fcl_t_' + k + '" rows="4" placeholder="Una instrucción por línea (con su — fuente: [C#])">' + esc(tipsVal(k).join('\\n')) + '</textarea></div>').join('')
         : TIPS_ORDEN.map(([k, lbl]) => tipsVal(k).length

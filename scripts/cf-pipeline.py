@@ -206,13 +206,15 @@ def extraer_json(texto: str):
 
 # ---------- validadores por etapa (contrato de cada prompt) ----------
 
-CLAVES_INFORME = ["material", "diagnostico", "estructuras", "destilado", "perfiles", "huecos"]
+CLAVES_INFORME = ["material", "piezas", "diagnostico", "estructuras", "destilado", "perfiles", "huecos"]
 
 
 def valida_informe(d: dict) -> str | None:
     faltan = [k for k in CLAVES_INFORME if k not in d]
     if faltan:
-        return f"informe sin las 6 claves del maestro ANALISIS — faltan: {', '.join(faltan)}"
+        return f"informe sin las 7 claves del maestro ANALISIS — faltan: {', '.join(faltan)}"
+    if not isinstance(d.get("piezas"), list):
+        return "informe: piezas debe ser una lista (el desglose por pieza del top)"
     return None
 
 
@@ -407,11 +409,15 @@ def valida_forense_cliente(d: dict) -> str | None:
         return "forense_cliente: huecos debe ser una lista"
     if not d["videos"] and not d["huecos"]:
         return "forense_cliente: sin videos ni huecos — si el material no trae transcripciones hay que declararlo en huecos"
+    CAMPOS_PIEZA = ["intro", "time_to_value", "distribucion_valor", "autoridad", "why_should_see", "destino_cta", "elementos_estrategia"]
     for v in d["videos"]:
         if not isinstance(v, dict) or not str(v.get("ref") or "").strip():
             return "forense_cliente: cada vídeo necesita ref (p. ej. [C2])"
-        if not isinstance(v.get("hook"), dict) or not isinstance(v.get("estructura"), dict) or not isinstance(v.get("cta"), dict):
-            return "forense_cliente: cada vídeo necesita hook/estructura/cta (objetos)"
+        faltan_v = [k for k in CAMPOS_PIEZA if k not in v]
+        if faltan_v:
+            return f"forense_cliente: al vídeo {v.get('ref')} le faltan apartados del estándar — {', '.join(faltan_v)}"
+        if not isinstance(v.get("hook"), dict) or not isinstance(v.get("estructura_guion"), dict) or not isinstance(v.get("edicion"), dict) or not isinstance(v.get("cta"), dict):
+            return "forense_cliente: cada vídeo necesita hook/estructura_guion/edicion/cta (objetos)"
         if not isinstance(v.get("tiene"), list) or not isinstance(v.get("falta"), list):
             return "forense_cliente: cada vídeo necesita tiene[] y falta[]"
     tips = d.get("tips")
@@ -723,14 +729,17 @@ FIXTURE_LLM = {
         "metricas": {"universo": "2 piezas; views 42.000 y 18.500; mediana 30.250.", "top": "[C1] 42.000 (score ≈ 0,075).", "criterio": "IG T3.3 (likes+3×comments)/views con piso mediana; 1 transcripción recibida (fixture) — [C2] top por views sin guion → huecos."},
         "videos": [{"ref": "[C1]", "url": "https://instagram.com/reel/demo1", "titulo": "El error que casi todas cometen con la sentadilla",
                     "metricas": "42.000 views · 2.600 likes · 180 comments",
-                    "hook": {"tipo": "H-03 · Coste / error revelado", "verbatim": "«No es tu rodilla, es tu cadera.»", "mecanica": "Reencuadre del culpable en 6 palabras, 2ª persona.", "veredicto": "fuerte"},
-                    "estructura": {"tipo": "S-13 · Mito→Verdad→Aplicación", "esqueleto": "culpable falso → prueba en una pierna → ajuste de 10 s → CTA guardado", "cobertura": "why sí · autoridad sí · valor sí · output value sí · CTA sí"},
-                    "why": "Dolor real de la alumna 40+ que ya culpó a la rodilla ([C1]).",
-                    "autoridad": "Demo grabada en sesión con la alumna real ([C1]).",
-                    "valor": "El ajuste de cadera en 10 segundos, probado en cámara.",
-                    "output_value": "«Sentadilla sin molestia hoy mismo» — pagado con el paso final.",
+                    "intro": "0-2 s: alumna de espaldas en sentadilla; rótulo «no es tu rodilla» ([C1] visual).",
+                    "hook": {"tipo": "H-03 · Coste / error revelado", "verbatim": "«No es tu rodilla, es tu cadera.»", "mecanica": "Reencuadre del culpable en 6 palabras, 2ª persona.", "como_se_ve": "Cara a cámara + corte a la alumna; texto en pantalla.", "veredicto": "fuerte"},
+                    "time_to_value": "[00:04] — primer valor con la prueba en una pierna.",
+                    "estructura_guion": {"tipo": "S-13 · Mito→Verdad→Aplicación", "beats": ["[00:00] culpable falso", "[00:04] prueba en una pierna", "[00:12] ajuste de pelvis", "[00:24] CTA"], "re_hooks": "Re-hook en [00:12]."},
+                    "distribucion_valor": "Dosis escalonada rápida; todo el valor en el primer tercio.",
+                    "autoridad": "Demo con la alumna real en sesión ([C1]).",
+                    "why_should_see": "Alumna 40+ que ya culpó a la rodilla sin resultado ([C1]).",
+                    "edicion": {"ritmo_cortes": "5 cortes en 24 s", "texto_pantalla": "hook 0-4 s; «pelvis» [00:12]", "broll": "detalle de pies y pelvis", "subtitulos": "sí ES"},
                     "cta": {"tipo": "C-02 · Guardado", "verbatim": "«Guárdalo para tu próximo entrenamiento»", "momento": "final"},
-                    "tiene": ["hook de reencuadre con culpable falso", "demo con alumna = autoridad sin decirla"],
+                    "destino_cta": "SIN DATOS (caption sin link).", "elementos_estrategia": "Ninguno visible.",
+                    "tiene": ["hook de reencuadre con culpable falso", "time-to-value de 4 s", "demo con alumna = autoridad sin decirla"],
                     "falta": ["sin CTA de serie para enganchar el siguiente vídeo"]}],
         "tips": {"hooks": ["Abrir reencuadrando el culpable («no es X, es Y») — fuente: [C1]"],
                  "cuerpos": ["Culpable falso → prueba en cámara → ajuste accionable → CTA — fuente: [C1]"],
@@ -740,6 +749,17 @@ FIXTURE_LLM = {
                  "explainers": []},
         "huecos": ["[C2] es top por views pero llegó sin transcripción — pedir su guion para desglosarla.", "Con 1 vídeo transcrito los patrones son señal única — provisional (fixture)."]},
     "informe": {"material": {"captura": "Save2Skill manual, 2026-09-30", "avisos": ""},
+                "piezas": [{"ref": "[O1]", "url": "https://instagram.com/reel/demo", "metricas": "310000 views",
+                            "intro": "0-2 s: alumna cargando la barra; rótulo «no es tu edad» ([O1] visual).",
+                            "hook": {"tipo": "H-05 · Verdad inesperada", "verbatim": "«Nadie te dice que…»", "mecanica": "Mito-verdad 2.ª persona.", "como_se_ve": "Cara a cámara + texto en pantalla.", "veredicto": "fuerte"},
+                            "time_to_value": "[00:06] — primer valor con el mecanismo.",
+                            "estructura_guion": {"tipo": "S-13 · Mito→Verdad→Aplicación", "beats": ["[00:00] mito", "[00:06] mecanismo", "[00:18] mini-plan", "[00:42] CTA"], "re_hooks": "Re-hook en [00:18]."},
+                            "distribucion_valor": "Dosis escalonadas; payoff completo en el primer tercio.",
+                            "autoridad": "Demostración con clientas reales.", "why_should_see": "Mujer 40+ que ya entrena con molestias.",
+                            "edicion": {"ritmo_cortes": "rápido 10 s; medio después", "texto_pantalla": "hook + palabras clave", "broll": "inserts de barra", "subtitulos": "sí ES"},
+                            "cta": {"tipo": "C-02 · Guardado", "verbatim": "«Guárdalo…»", "momento": "final"},
+                            "destino_cta": "SIN DATOS", "elementos_estrategia": "Ninguno visible.",
+                            "tiene": ["hook mito-verdad", "valor escalonado"], "falta": ["destino medible del CTA"]}],
                 "diagnostico": {"deseo_dominante": "fuerza sin lesionarse", "awareness": "3 de 5 — comparan soluciones [O2]",
                                 "sofisticacion": "3 de 5 — mecanismo gana a claim plana [O1]", "evidencia": "[O1] [O2]"},
                 "estructuras": [{"nombre": "Mito → mecanismo → mini-plan", "esqueleto": "proclamación → mecanismo → pasos → CTA",

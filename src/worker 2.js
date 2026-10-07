@@ -1,0 +1,3414 @@
+// worker.js — Portal de contenido DaybyDay (API + páginas, sin dependencias)
+// Endpoints cliente: /api/login /api/logout /api/me /api/today /api/plan /api/assets /api/upload /api/analysis
+// Endpoints admin:   /api/admin/login /api/admin/overview /api/admin/clients /api/admin/pieces
+//                    /api/admin/pieces/:id /api/admin/metrics /api/admin/drops
+//                    /api/admin/links (nuevo/lista/borrar: kw → vídeo → link con UTM, atribución)
+//                    /api/admin/attribucion (links + winners con views, panel ATRIBUCIÓN)
+//                    Stripe (P1): /api/admin/stripe/setup (producto + 4 prices + 4 payment links,
+//                    idempotente) · /api/admin/stripe/links · PATCH /api/admin/{client,lead}/:id/pago
+//                    P1 pipeline: /api/admin/client/:id/analizar (arranca recolección; {rama:"yt"}
+//                    arranca la rama YouTube largo: yt_recoleccion → yt_redaccion)
+//                    /api/admin/client/:id/estrategia (PATCH medios/funnel) · /api/admin/client/:id/material
+//                    /api/admin/pieces/:id/gestor-nota (nota del gestor para el redactor)
+//                    /api/admin/pieces/:id/thumb (POST sube el diseño de thumbnail a R2 · GET lo sirve)
+// Gates de guiones (2026-10-02):  GET /api/admin/client/:id/mandos (journey consolidado + mesa
+//                    + forense + acción contextual) · PATCH /api/admin/pieces/:id/guion-ok {ok,nota?}
+//                    (aprobado|rechazado) · POST /api/admin/client/:id/plan-enviar (0 sin aprobar
+//                    en la quincena propuesta → plan_enviado + resyncCal)
+// Forense (vista de Ana): GET /api/admin/forense (global, por cliente: publicadas con métricas +
+//                    winners + razones AI) · POST /api/admin/forense/:piece_id (veredictos +
+//                    aprendizaje) · POST /api/admin/forense/:piece_id/aprobar (volcado del
+//                    aprendizaje a clients.playbook → loop de la redacción)
+// Gating cliente:    solo ve piezas review_status='aprobado' (/api/plan, /api/today, /api/assets,
+//                    /api/analysis, feed .ics y calendario conectado). El hook pipeline-result
+//                    stage='pieces' las crea en 'pendiente'; la mesa las aprueba.
+// Redirect público:  GET /l/{slug} → +1 click y 301 al final_url (sin auth, antes de rutas protegidas)
+// Hook n8n:          /api/hooks/pending-drops (header X-API-KEY = env.N8N_KEY; con brief T6.7)
+//                    /api/hooks/editing (fuerza «en edición» desde la cadena NAS/ClickUp, T6.8)
+//                    /api/hooks/referentes-propuesta (propuesta de referentes del agente, T3.1)
+//                    /api/hooks/ficha-propuesta (propuesta de ficha del agente, T2.1)
+//                    /api/hooks/approved (toma aprobada NAS → slot L-V + scheduled, T7.1-T7.3; auto-link kw_default)
+//                    /api/hooks/winners-sync (conversión/revenue por vídeo — totales, UPSERT winners)
+//                    P1 pipeline: /api/hooks/pipeline-queue (contexto completo del cliente en etapa activa)
+//                    /api/hooks/pipeline-result (router de etapas → columnas + siguiente estado;
+//                    incluye yt_recoleccion → yt_playbook → yt_redaccion)
+// YouTube (F4):      /api/myyt · /api/yt/connect · /api/yt/callback (OAuth client de GCAL, scopes
+//                    youtube.upload + youtube.force-ssl; tokens en social_accounts platform='youtube')
+//                    /api/yt/disconnect · /api/admin/yt/upload/:pieceId (trigger manual)
+//                    /api/hooks/yt-queue + /api/hooks/yt-run (ramas n8n nuevas; publisher IG intacto)
+// TikTok (TT):       /api/mytiktok · /api/tiktok/connect · /api/tiktok/callback · /api/tiktok/disconnect
+//                    (Login Kit v2; tokens en social_accounts platform='tiktok'; sin TT_CLIENT_KEY/SECRET
+//                    los endpoints devuelven 503 con instrucción). Borradores vía Content Posting API
+//                    inbox (scope video.upload): POST /api/tiktok/post {piece_id} (cliente, sus piezas) +
+//                    /api/admin/tiktok/draft/:pieceId (trigger manual de prueba; el post real se cablea
+//                    a la cola tipo social-queue cuando pase el audit).
+
+import { head, ico } from "./brand.js";
+import { loginPage, appPage, landingPage, privacyPage, termsPage } from "./pages-client.js";
+import { adminLoginPage, adminPage } from "./pages-admin.js";
+
+const enc = new TextEncoder();
+const JSONH = { "content-type": "application/json; charset=utf-8" };
+const COOKIE = "psid";
+const MAX_UPLOAD = 250 * 1024 * 1024; // 250 MB
+
+const j = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { ...JSONH, "cache-control": "no-store" } });
+const err = (msg, status = 400) => j({ error: msg }, status);
+const escHtml = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+async function sha256hex(s) {
+  const b = await crypto.subtle.digest("SHA-256", enc.encode(s));
+  return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+const randHex = (n = 32) => [...crypto.getRandomValues(new Uint8Array(n))].map((x) => x.toString(16).padStart(2, "0")).join("");
+// slug corto de links de atribución: 7 chars base62 (62^7 ≈ 3.5e12 combinaciones) — crypto + reintentos por colisión
+const B62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+const randSlug = () => [...crypto.getRandomValues(new Uint8Array(7))].map((b) => B62[b % 62]).join("");
+function cookies(req) {
+  const raw = req.headers.get("cookie") || "";
+  return Object.fromEntries(raw.split(";").map((p) => p.trim().split("=")).filter((p) => p[0]));
+}
+const u2 = (u) => new URL(u);
+function madridToday() {
+  return new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Madrid" }); // YYYY-MM-DD
+}
+
+async function createSession(db, subject, role) {
+  const token = randHex();
+  const exp = Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 30;
+  await db.prepare("INSERT INTO sessions (token, subject, role, exp) VALUES (?,?,?,?)").bind(token, subject, role, exp).run();
+  const res = new Response(null, { status: 302, headers: { location: role === "admin" ? "/admin" : "/app" } });
+  res.headers.append("set-cookie", `${COOKIE}=${token}; Path=/; HttpOnly; Secure; Max-Age=${60 * 60 * 24 * 30}; SameSite=Lax`);
+  return res;
+}
+
+async function session(db, req) {
+  const t = cookies(req)[COOKIE];
+  if (!t) return null;
+  const row = await db.prepare("SELECT subject, role FROM sessions WHERE token = ? AND exp > ?").bind(t, Math.floor(Date.now() / 1000)).first();
+  return row || null;
+}
+async function requireRole(db, req, role) {
+  const s = await session(db, req);
+  if (!s || s.role !== role) return null;
+  return s;
+}
+async function clientFromSession(db, req) {
+  const s = await requireRole(db, req, "client");
+  if (!s) return null;
+  const id = Number(s.subject.split(":")[1]);
+  return db.prepare("SELECT id, name, slug, email, strategy, status, tier, style_status, style_proposal FROM clients WHERE id = ? AND status = 'active'").bind(id).first();
+}
+
+// objeto JSON de una columna TEXT (razones de la pieza): nunca lanza; {} si falta o está corrupto
+const jsonObj = (s) => { try { const o = JSON.parse(s || ""); return o && typeof o === "object" && !Array.isArray(o) ? o : {}; } catch (_) { return {}; } };
+const pieceShape = (p) => p && ({
+  id: p.id, day: p.day, title: p.title, stage: p.stage, why: p.why,
+  bullets: JSON.parse(p.bullets || "[]"), script: p.script, format: p.format, status: p.status,
+  caption: p.caption || "", video_ref: p.video_ref || "", staging: p.staging || "",
+  // gates de guiones (2026-10-02): estado de revisión (aprobado|pendiente|rechazado) y razones AI
+  review_status: p.review_status || "aprobado",
+  razones: jsonObj(p.razones),
+});
+// array JSON de una columna TEXT (tags/shorts de la capa long): nunca lanza; [] si está corrupto
+const jsonArr = (s) => { try { const a = JSON.parse(s || "[]"); return Array.isArray(a) ? a : []; } catch (_) { return []; } };
+
+// asigna el siguiente CF_NNNN del contador del cliente (T6.1, fase F: underscores; antes CF-XXXX)
+async function nextVideoRef(db, clientId) {
+  const r = await db.prepare("UPDATE clients SET video_counter = video_counter + 1 WHERE id = ? RETURNING video_counter").bind(clientId).first();
+  const n = r ? r.video_counter : 1;
+  return "CF_" + String(n).padStart(4, "0");
+}
+
+// T6.1 (fase F, decisión 30-09) — convención de nombrado para NUEVAS tomas:
+//   raw:      SLUG_CF_NNNN_Tn.ext   (p. ej. LAURA_CF_0007_T2.mp4)
+//   aprobado: SLUG_CF_NNNN_Vn.ext   (versiones del flujo 2-REVIEW / 3-CLIENTE_APPROVED del NAS)
+//   carpetas R2 nuevas: <slug>/CF_NNNN/ (sin guión; NNNN = clients.video_counter del cliente)
+// Piezas anteriores a la fase F (video_ref CF-NNNN): sus keys R2 NO se migran — la lectura es por
+// r2_key de la tabla assets, intacta. Las tomas nuevas de esas piezas normalizan el guión a
+// underscore al subir (los keys previos quedan como están).
+// Mapping para el watcher NAS (fase G): 1-RAW_CONTENT/CF_<NNNN>/<SLUG>_CF_<NNNN>_Tn/<archivo>
+//   → pieza = pieces del cliente con REPLACE(video_ref,'-','_') = 'CF_' || NNNN.
+const canonRef = (ref, pieceId) => String(ref || "CF_" + pieceId).replace(/-/g, "_");
+
+// siguiente número de toma de una pieza: MAX(_Tn) de los filenames existentes + 1.
+// COUNT(*)+1 colisionaba con el flujo "Reemplazar" (sube la nueva ANTES de borrar la
+// vieja): tras cada reemplazo el contador volvía a dar el mismo Tn → todas las tomas
+// acababan con el mismo nombre/key y cada subida sobrescribía la anterior en R2.
+// El bump por head() de R2 cubre además subidas concurrentes a la misma pieza.
+async function nextTakeN(db, env, pieceId, slug, ref, ext) {
+  const { results } = await db.prepare("SELECT filename FROM assets WHERE piece_id = ?").bind(pieceId).all();
+  let n = 0;
+  for (const r of results || []) {
+    const m = /_T(\d+)\.[^./]+$/.exec(String(r.filename || ""));
+    if (m) n = Math.max(n, Number(m[1]));
+  }
+  n += 1;
+  const nombre = (k) => `${slug.toUpperCase()}_${ref}_T${k}.${ext}`;
+  while (env && env.DROPS && (await env.DROPS.head(`${slug}/${ref}/${nombre(n)}`))) n += 1;
+  return n;
+}
+
+// ---------- motor de quincenas: fase 7/7/1 ----------
+// quincena 1 = días 1-15 del mes; quincena 2 = días 16-31
+// días 1-7 de la quincena actual: GRABACIÓN (para la quincena siguiente)
+// días 8-14: EDICIÓN · día 15: CALENDARIZACIÓN
+function quincenaInfo(today) {
+  const [y, m, d] = today.split("-").map(Number);
+  const esQ1 = d <= 15;
+  const diaQuincena = esQ1 ? d : d - 15;
+  let fase, faseLabel;
+  if (diaQuincena <= 7) { fase = "grabacion"; faseLabel = "Ventana de grabación abierta (día " + diaQuincena + " de 7)"; }
+  else if (diaQuincena <= 14) { fase = "edicion"; faseLabel = "Semana de edición (día " + (diaQuincena - 7) + " de 7)"; }
+  else { fase = "calendarizacion"; faseLabel = "Calendarización — tu contenido se programa"; }
+  const quincenaActual = esQ1 ? 1 : 2;
+  return {
+    fase, faseLabel, diaQuincena, quincenaActual,
+    // la quincena para la que se está grabando (siempre la siguiente a la actual)
+    quincenaGrabacion: esQ1 ? 2 : 1,
+    mesGrabacion: esQ1 ? m : (m === 12 ? 1 : m + 1),
+    anioGrabacion: esQ1 ? y : (m === 12 ? y + 1 : y),
+    inicioGrabacion: null, // se calcula abajo
+    finGrabacion: null,
+  };
+}
+
+async function aviso(db, clientId, pieceId, texto) {
+  await db.prepare("INSERT INTO avisos (client_id, piece_id, texto) VALUES (?,?,?)").bind(clientId, pieceId, texto).run();
+}
+
+// P1 — upsert de piezas de un plan, compartido por POST /api/admin/pieces y el hook
+// /api/hooks/pipeline-result (stage='pieces'): pieza nueva → INSERT con video_ref nuevo
+// (status inicial 'planned' por el DEFAULT de la tabla); pieza del día existente → UPDATE.
+// Devuelve {ok, inserted} o {error}.
+// F2/F4 — capa long del redactor-YT: las 5 claves extra del contrato yt_long (titulo_b,
+// capitulos, tags, thumbnail, shorts) se persisten aquí en columnas propias para que el
+// uploader (ytUpload) las use al publicar (antes se descartaban). tags/shorts llegan como
+// arrays y se guardan JSON (igual que bullets).
+const longFields = (p) => ({
+  titulo_b: String(p.titulo_b ?? "").slice(0, 300),
+  capitulos: String(p.capitulos ?? "").slice(0, 4000),
+  tags: JSON.stringify(Array.isArray(p.tags) ? p.tags.slice(0, 20).map((t) => String(t).slice(0, 100)) : []),
+  thumbnail: String(p.thumbnail ?? "").slice(0, 2000),
+  shorts: JSON.stringify(Array.isArray(p.shorts) ? p.shorts.slice(0, 8) : []),
+  caption: String(p.caption ?? "").slice(0, 5000), // el redactor la manda en el contrato; sin persistir, ytUpload publicaría sin descripción
+});
+// gates de guiones (2026-10-02): `review` opcional — el hook /api/hooks/pipeline-result
+// (stage='pieces') entra en 'pendiente' (la mesa de guiones la aprueba Pablo antes de que el
+// cliente la vea); el alta manual (POST /api/admin/pieces) y ⚡propose se quedan en 'aprobado'
+// (default de la columna) para no romper el flujo demo/manual. Un re-upsert del runner sobre una
+// pieza ya aprobada la devuelve a 'pendiente' (contenido nuevo = vuelve a pasar el gate).
+async function upsertPieces(db, env, ctx, clientId, list, review = "aprobado") {
+  if (!Array.isArray(list) || !list.length) return { error: "pieces[] obligatorio" };
+  const rs = review === "pendiente" ? "pendiente" : "aprobado";
+  let n = 0;
+  for (const p of list) {
+    if (!p || !p.day || !p.title) return { error: "Pieza sin day/title: " + JSON.stringify(p) };
+    const existe = await db.prepare("SELECT id FROM pieces WHERE client_id = ? AND day = ?").bind(clientId, p.day).first();
+    const L = longFields(p);
+    // razones AI {hook,tema,tono,cta} (hipótesis de éxito): solo se pisan si vienen —
+    // un edit manual posterior no las borra.
+    const tieneRz = !!(p.razones && typeof p.razones === "object" && !Array.isArray(p.razones));
+    const rz = tieneRz ? JSON.stringify(p.razones).slice(0, 8000) : "";
+    if (!existe) {
+      const vref = await nextVideoRef(db, clientId);
+      await db.prepare(
+        `INSERT INTO pieces (client_id, day, title, stage, why, bullets, script, format, staging, video_ref, caption, titulo_b, capitulos, tags, thumbnail, shorts, razones, review_status)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+      ).bind(clientId, p.day, p.title, p.stage || "educar", p.why || "", JSON.stringify(p.bullets || []), p.script || "", p.format || "reel", p.staging || "", vref, L.caption, L.titulo_b, L.capitulos, L.tags, L.thumbnail, L.shorts, rz, rs).run();
+    } else {
+      await db.prepare(
+        `UPDATE pieces SET title=?, stage=?, why=?, bullets=?, script=?, format=?, staging=?, caption=?, titulo_b=?, capitulos=?, tags=?, thumbnail=?, shorts=?, ${tieneRz ? "razones=?, " : ""}review_status=?, updated_at=datetime('now') WHERE id=?`
+      ).bind(p.title, p.stage || "educar", p.why || "", JSON.stringify(p.bullets || []), p.script || "", p.format || "reel", p.staging || "", L.caption, L.titulo_b, L.capitulos, L.tags, L.thumbnail, L.shorts, ...(tieneRz ? [rz] : []), rs, existe.id).run();
+    }
+    n++;
+  }
+  resyncCal(db, env, ctx, clientId);
+  return { ok: true, inserted: n };
+}
+
+const htmlAviso = (msg, ok) => `<meta charset='utf-8'><body style='font-family:Helvetica,Arial,sans-serif;background:#FAF8F3;color:#14131A;padding:40px;max-width:560px;margin:0 auto;'><h2>${ok ? ico("check") + " Listo" : "Ups"}</h2><p>${msg}</p><p><a href='/app#funcionalidades'>Volver a ContentFlow</a></p></body>`;
+
+// Solicitud de llamada de cualificación (landing) → contact@daybydayconsulting.com
+// El binding SEND_EMAIL exige el dominio onboarded en Email Sending; si no lo está,
+// la solicitud queda guardada en D1 y visible en /admin (buzón) de todos modos.
+async function sendLeadEmail(env, l) {
+  if (!env.SEND_EMAIL) return false;
+  const fila = (k, v) => `<tr><td style="padding:4px 14px 4px 0;color:#6E6C75;vertical-align:top;">${k}</td><td style="padding:4px 0;">${escHtml(v || "—")}</td></tr>`;
+  const html = `<div style="font-family:Helvetica,Arial,sans-serif;max-width:560px;color:#14131A;">
+    <h2 style="font-weight:600;">Nueva solicitud de llamada de cualificación</h2>
+    <table style="border-collapse:collapse;font-size:15px;">
+      ${fila("Nombre", l.nombre)}${fila("Email", l.email)}${fila("Teléfono", l.telefono)}
+      ${fila("Marca / nicho", l.marca)}${fila("Instagram", l.instagram)}${fila("Mensaje", l.mensaje)}
+      ${fila("Recibida", l.created_at + " UTC")}
+    </table></div>`;
+  const text = `Nueva solicitud de llamada de cualificación\nNombre: ${l.nombre}\nEmail: ${l.email}\nTeléfono: ${l.telefono || "—"}\nMarca/nicho: ${l.marca}\nInstagram: ${l.instagram || "—"}\nMensaje: ${l.mensaje || "—"}\nRecibida: ${l.created_at} UTC`;
+  try {
+    await env.SEND_EMAIL.send({
+      to: "contact@daybydayconsulting.com",
+      from: { email: "no-reply@daybydayconsulting.com", name: "ContentFlow" },
+      replyTo: l.email,
+      subject: "Solicitud de llamada — " + l.marca + " (" + l.nombre + ")",
+      html, text,
+    });
+    return true;
+  } catch (e) {
+    console.error("SEND_EMAIL error:", (e && e.message) || e);
+    return false;
+  }
+}
+
+async function upsertCal(db, env, clientId, provider, email, refreshToken) {
+  await db.prepare(
+    `INSERT INTO cal_accounts (client_id, provider, email, refresh_enc, status)
+     VALUES (?,?,?,?, 'activa')
+     ON CONFLICT(client_id, provider) DO UPDATE SET email = excluded.email,
+       refresh_enc = excluded.refresh_enc, status = 'activa', updated_at = datetime('now')`
+  ).bind(clientId, provider, email, await encryptToken(env, refreshToken)).run();
+}
+
+// ---------- crypto de tokens sociales (AES-GCM con SOCIAL_KEY hex) ----------
+function socialKey(env) {
+  if (!env.SOCIAL_KEY) throw new Error("Falta SOCIAL_KEY");
+  const raw = new Uint8Array(env.SOCIAL_KEY.match(/.{2}/g).map((b) => parseInt(b, 16)));
+  return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+}
+async function encryptToken(env, plain) {
+  const key = await socialKey(env);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const buf = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, enc.encode(plain));
+  return [...iv].map((x) => x.toString(16).padStart(2, "0")).join("") + ":" + [...new Uint8Array(buf)].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+async function decryptToken(env, stored) {
+  const key = await socialKey(env);
+  const [ivH, dataH] = stored.split(":");
+  const iv = new Uint8Array(ivH.match(/.{2}/g).map((b) => parseInt(b, 16)));
+  const buf = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, new Uint8Array(dataH.match(/.{2}/g).map((b) => parseInt(b, 16))));
+  return new TextDecoder().decode(buf);
+}
+
+// ---------- fetch saliente con allowlist de hosts (anti-SSRF) ----------
+// Todo fetch del worker a internet debe pasar por aquí: https + host de la lista.
+// Añadir un proveedor nuevo = añadir su host a OUTBOUND_HOSTS, nunca un fetch directo.
+const OUTBOUND_HOSTS = new Set([
+  "oauth2.googleapis.com",
+  "www.googleapis.com",
+  "upload.googleapis.com", // F4: Location del resumable upload de YouTube (devuelta por www.googleapis.com)
+  "open.tiktokapis.com", // TikTok: token, user info, Content Posting API y su upload_url
+  "open.tiktok.com", // TikTok: hosts de API alternativos (previsión de la doc)
+  "login.microsoftonline.com",
+  "graph.microsoft.com",
+  "api.instagram.com",
+  "graph.instagram.com",
+  "graph.facebook.com",
+  "api.stripe.com",
+]);
+function sfFetch(url, init) {
+  const u = new URL(url);
+  if (u.protocol !== "https:" || !OUTBOUND_HOSTS.has(u.hostname)) {
+    throw new Error("Destino externo no permitido: " + u.hostname);
+  }
+  return fetch(u.toString(), init);
+}
+
+// ---------- YouTube long-form (F4/F5, PLAN-YOUTUBE-LARGO) ----------
+// Mismo OAuth client que GCAL (secrets GCAL_CLIENT_ID/SECRET). Tokens del cliente en la
+// mini-tabla social_accounts (platform='youtube', cifrado AES-GCM/SOCIAL_KEY, igual que IG):
+// token_enc = JSON {refresh_token, access_token, exp}. El upload usa resumable (init POST a
+// /upload/... + PUT del body leído de R2 al Location, que vive en upload.googleapis.com), manda
+// la capa long del redactor-YT (tags al snippet, capítulos a la descripción, thumbnails.set con
+// el diseño subido a la pieza) y tras publicar deja el comentario con el link UTM
+// (youtube.force-ssl → commentThreads; el «fijado»/pin no existe en la API, es manual).
+const LINK_ATRIBUCION = "[LINK-ATRIBUCION]"; // placeholder del redactor-YT: ytUpload lo sustituye por el link real
+async function ytAccessToken(db, env, clientId) {
+  if (!env.GCAL_CLIENT_ID || !env.GCAL_CLIENT_SECRET) return null;
+  const row = await db.prepare("SELECT id, token_enc FROM social_accounts WHERE client_id = ? AND platform = 'youtube' AND status = 'activa'").bind(clientId).first();
+  if (!row) return null;
+  let tok;
+  try { tok = JSON.parse(await decryptToken(env, row.token_enc)); } catch (_) { return null; }
+  if (tok.access_token && tok.exp && tok.exp - Math.floor(Date.now() / 1000) > 60) return tok.access_token;
+  if (!tok.refresh_token) return null;
+  const tk = await sfFetch("https://oauth2.googleapis.com/token", {
+    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: env.GCAL_CLIENT_ID, client_secret: env.GCAL_CLIENT_SECRET, refresh_token: tok.refresh_token, grant_type: "refresh_token" }),
+  }).then((r) => r.json()).catch(() => null);
+  if (!tk || !tk.access_token) {
+    // el refresh falló (permiso revocado o expirado): la conexión queda caducada hasta reconectar
+    await db.prepare("UPDATE social_accounts SET status = 'caducada', updated_at = datetime('now') WHERE id = ?").bind(row.id).run();
+    return null;
+  }
+  const nuevo = { refresh_token: tok.refresh_token, access_token: tk.access_token, exp: Math.floor(Date.now() / 1000) + (tk.expires_in || 3600) };
+  await db.prepare("UPDATE social_accounts SET token_enc = ?, updated_at = datetime('now') WHERE id = ?")
+    .bind(await encryptToken(env, JSON.stringify(nuevo)), row.id).run();
+  return nuevo.access_token;
+}
+
+// ytUpload: sube la toma de la pieza a YouTube (resumable), guarda videoId en pieces.yt_video_id
+// y deja el comentario con el link UTM. Idempotente (si ya tiene yt_video_id, no repite).
+// Vídeos con day futuro: se suben como private con publishAt = día de la pieza a las 08:00 UTC
+// (YouTube los hace públicos solos a esa hora). Devuelve {ok,...} o {error, status}.
+async function ytUpload(db, env, clientId, pieceId) {
+  const p = await db.prepare("SELECT id, title, titulo_b, caption, capitulos, tags, thumb_key, day, status, format, video_ref, yt_video_id FROM pieces WHERE id = ? AND client_id = ?").bind(pieceId, clientId).first();
+  if (!p) return { error: "Pieza no encontrada", status: 404 };
+  if (p.format !== "yt_long") return { error: "La pieza no es yt_long (format: " + p.format + ")", status: 400 };
+  if (!["scheduled", "published"].includes(p.status)) return { error: "La pieza no está scheduled/published (status: " + p.status + ")", status: 400 };
+  if (p.yt_video_id) return { ok: true, ya_subido: true, video_id: p.yt_video_id };
+  const toma = await db.prepare("SELECT r2_key, filename FROM assets WHERE piece_id = ? ORDER BY id DESC LIMIT 1").bind(pieceId).first();
+  if (!toma) return { error: "La pieza no tiene tomas en R2", status: 400 };
+  const obj = await env.DROPS.get(toma.r2_key);
+  if (!obj) return { error: "Objeto R2 no encontrado: " + toma.r2_key, status: 404 };
+  const token = await ytAccessToken(db, env, clientId);
+  if (!token) return { error: "El cliente no tiene YouTube conectado (o su token está caducado — reconectar en Conexiones)", status: 400 };
+  // F5 — link UTM de atribución: se reutiliza el de la pieza (lo crea el auto-link del hook
+  // approved) y, si no existe, se crea AQUÍ con el kw_default del cliente (misma lógica): antes
+  // solo se buscaba, y una pieza que no pasó por approved publicaba sin link y sin avisar.
+  let linkUrl = null;
+  const cli = await db.prepare("SELECT kw_default FROM clients WHERE id = ?").bind(clientId).first();
+  const kw = String((cli && cli.kw_default) || "").trim();
+  if (p.video_ref) {
+    const l = await db.prepare("SELECT slug FROM links WHERE client_id = ? AND video_ref = ? LIMIT 1").bind(clientId, p.video_ref).first();
+    if (l) {
+      linkUrl = env.PUBLIC_BASE + "/l/" + l.slug;
+    } else if (kw) {
+      const nl = await crearLink(db, env, { clientId, videoRef: p.video_ref, kw: kw.slice(0, 120), destino: env.PUBLIC_BASE, fuente: "youtube" });
+      if (!nl.error) linkUrl = nl.url;
+    }
+  }
+  const publicarYa = !p.day || p.day <= madridToday();
+  const status = { privacyStatus: publicarYa ? "public" : "private", selfDeclaredMadeForKids: false };
+  if (!publicarYa) status.publishAt = p.day + "T08:00:00Z"; // ~09:00-10:00 Madrid según horario
+  // Descripción: caption del redactor-YT con el placeholder [LINK-ATRIBUCION] SUSTITUIDO por el
+  // link real (el prompt lo deja como placeholder — si no se sustituye, viaja literal a YouTube)
+  // + capítulos (líneas «MM:SS Título»; YouTube los detecta en la descripción, el 1º debe ser 00:00).
+  let desc = String(p.caption || p.title || "");
+  if (linkUrl) {
+    desc = desc.includes(LINK_ATRIBUCION) ? desc.split(LINK_ATRIBUCION).join(linkUrl) : desc + "\n\n" + linkUrl;
+  } else {
+    // sin link (sin kw_default o sin video_ref): se quita el placeholder para no publicarlo literal
+    desc = desc.split(LINK_ATRIBUCION).join("").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  }
+  const caps = String(p.capitulos || "").trim();
+  if (caps) desc += (desc ? "\n\n" : "") + caps;
+  const snippet = {
+    title: String(p.title || "Vídeo").slice(0, 100),
+    description: desc.slice(0, 5000),
+    categoryId: "17", // Sports
+  };
+  // Tags: las del redactor-YT persistidas (columna tags) + kw_default; YouTube limita el total a
+  // 500 caracteres (~15 visibles) — se recorta con margen.
+  const tags = [];
+  try { for (const t of JSON.parse(p.tags || "[]")) { const s = String(t).trim().slice(0, 100); if (s && !tags.includes(s)) tags.push(s); } } catch (_) {}
+  if (kw && !tags.includes(kw)) tags.unshift(kw.slice(0, 100));
+  const tagsFinal = []; let tagsLen = 0;
+  for (const t of tags) { if (tagsLen + t.length + 1 > 450) break; tagsFinal.push(t); tagsLen += t.length + 1; }
+  if (tagsFinal.length) snippet.tags = tagsFinal;
+  const contentType = /\.webm$/i.test(toma.filename) ? "video/webm" : "video/mp4";
+  const init = await sfFetch("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status", {
+    method: "POST",
+    headers: { authorization: "Bearer " + token, "content-type": "application/json", "x-upload-content-length": String(obj.size), "x-upload-content-type": contentType },
+    body: JSON.stringify({ snippet, status }),
+  }).catch((e) => ({ ok: false, _err: e }));
+  if (!init.ok) return { error: "init resumable falló: HTTP " + (init.status || "?") + (init._err ? " " + init._err.message : " — " + (await init.text().catch(() => "")).slice(0, 300)), status: 502 };
+  const location = init.headers.get("location");
+  if (!location) return { error: "init resumable respondió sin Location", status: 502 };
+  // el Location apunta a upload.googleapis.com (en la allowlist): stream del body de R2, sin buffer.
+  // FixedLengthStream es OBLIGATORIO aquí (doc Workers runtime/Request): un content-length puesto a
+  // mano en headers se IGNORA y un ReadableStream cualquiera sale con chunked-encoding — el PUT de
+  // YouTube exige Content-Length real. FixedLengthStream(size) lo fija y mantiene el stream sin buffer.
+  const put = await sfFetch(location, { method: "PUT", headers: { "content-type": contentType }, body: obj.body.pipeThrough(new FixedLengthStream(obj.size)) });
+  if (!put.ok) return { error: "PUT del vídeo falló: HTTP " + put.status + " — " + (await put.text().catch(() => "")).slice(0, 300), status: 502 };
+  const vid = await put.json().catch(() => ({}));
+  if (!vid || !vid.id) return { error: "El upload terminó sin video id", status: 502 };
+  await db.prepare("UPDATE pieces SET yt_video_id = ?, updated_at = datetime('now') WHERE id = ?").bind(vid.id, pieceId).run();
+  // Thumbnail por API (F4): si el diseño está subido a la pieza (thumb_key en R2, ≤2 MB — límite
+  // de YouTube) se fija con thumbnails.set. Sin diseño, se omite (el brief de la pieza es la entrada).
+  let thumb = null;
+  if (p.thumb_key) {
+    const img = await env.DROPS.get(p.thumb_key);
+    if (!img) {
+      thumb = "omitida (objeto R2 no encontrado: " + p.thumb_key + ")";
+    } else if (img.size > 2 * 1024 * 1024) {
+      thumb = "omitida (la imagen supera los 2 MB que acepta YouTube)";
+    } else {
+      const ct = /\.png$/i.test(p.thumb_key) ? "image/png" : /\.webp$/i.test(p.thumb_key) ? "image/webp" : "image/jpeg";
+      const tr = await sfFetch("https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=" + encodeURIComponent(vid.id) + "&uploadType=media", {
+        method: "POST", headers: { authorization: "Bearer " + token, "content-type": ct }, body: img.body,
+      }).catch((e) => ({ ok: false, _err: e }));
+      thumb = tr.ok ? "puesta" : "error (HTTP " + (tr.status || "?") + (typeof tr.text === "function" ? " — " + (await tr.text().catch(() => "")).slice(0, 200) : tr._err ? " " + tr._err.message : "") + ")";
+    }
+  }
+  let comentario = null;
+  if (linkUrl) {
+    const cm = await sfFetch("https://www.googleapis.com/youtube/v3/commentThreads?part=snippet", {
+      method: "POST", headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+      body: JSON.stringify({ snippet: { videoId: vid.id, topLevelComment: { snippet: { textOriginal: "El link que menciono en el vídeo: " + linkUrl } } } }),
+    }).then((r) => r.ok).catch(() => false);
+    comentario = cm ? "creado" : "error (se puede repetir el comentario desde un reintento de ytUpload, el videoId ya está guardado)";
+  } else {
+    comentario = "sin link de atribución (la pieza no tiene video_ref o el cliente no tiene kw_default): descripción y comentario publicados sin UTM";
+  }
+  return { ok: true, video_id: vid.id, privacy: status.privacyStatus, publish_at: status.publishAt || null, comentario, link: linkUrl, thumbnail: thumb, tags: tagsFinal.length };
+}
+
+// ---------- TikTok Content Posting API (TT-BUILD) ----------
+// DECISIÓN DOCUMENTADA (SOP-TIKTOK-CONEXION.md): borradores por el endpoint de INBOX
+// (/v2/post/publish/inbox/video/init/, scope video.upload) — es el modo «draft» real: el vídeo cae
+// en la bandeja del creador y él lo termina de publicar en la app; el Direct Post público exige el
+// audit de TikTok y con la app sin auditar queda restringido a privado. Fuente de vídeo:
+// FILE_UPLOAD troceado (chunks de 10 MB, 5-64 MB permitido, en orden; 206 intermedios, 200/201 el
+// último) en vez de PULL_FROM_URL — esa exige verificar la propiedad del dominio en el portal de
+// TikTok (paso manual) y FILE_UPLOAD es autocontenido. El post REAL (Direct Post audited) se cablea
+// al mismo sitio que IG (cola social-queue) cuando la app pase el audit; aquí solo hay trigger manual.
+function ttConfigurado(env) { return !!(env.TT_CLIENT_KEY && env.TT_CLIENT_SECRET); }
+const TT_FALTA = "TikTok no está configurado todavía: faltan los secrets TT_CLIENT_KEY y TT_CLIENT_SECRET. Súbelas con «npx wrangler secret put TT_CLIENT_KEY» y «npx wrangler secret put TT_CLIENT_SECRET» (ver negocio/sistema-contenido-marcas/SOP-TIKTOK-CONEXION.md) y vuelve a desplegar.";
+
+async function ttAccessToken(db, env, clientId) {
+  const row = await db.prepare("SELECT id, token_enc FROM social_accounts WHERE client_id = ? AND platform = 'tiktok' AND status = 'activa'").bind(clientId).first();
+  if (!row) return null;
+  let tok;
+  try { tok = JSON.parse(await decryptToken(env, row.token_enc)); } catch (_) { return null; }
+  if (tok.access_token && tok.exp && tok.exp - Math.floor(Date.now() / 1000) > 120) return tok.access_token;
+  if (!tok.refresh_token) return null;
+  // refresh grant: TikTok puede rotar el refresh_token — se guarda SIEMPRE el que devuelva
+  const tk = await sfFetch("https://open.tiktokapis.com/v2/oauth/token/", {
+    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_key: env.TT_CLIENT_KEY, client_secret: env.TT_CLIENT_SECRET, grant_type: "refresh_token", refresh_token: tok.refresh_token }),
+  }).then((r) => r.json()).catch(() => null);
+  if (!tk || !tk.access_token) {
+    await db.prepare("UPDATE social_accounts SET status = 'caducada', updated_at = datetime('now') WHERE id = ?").bind(row.id).run();
+    return null;
+  }
+  const nuevo = {
+    access_token: tk.access_token,
+    refresh_token: tk.refresh_token || tok.refresh_token, // la doc: puede venir distinto → usar el nuevo
+    exp: Math.floor(Date.now() / 1000) + (tk.expires_in || 86400),
+    refresh_exp: Math.floor(Date.now() / 1000) + (tk.refresh_expires_in || 31536000),
+    open_id: tk.open_id || tok.open_id || "",
+  };
+  await db.prepare("UPDATE social_accounts SET token_enc = ?, status = 'activa', updated_at = datetime('now') WHERE id = ?")
+    .bind(await encryptToken(env, JSON.stringify(nuevo)), row.id).run();
+  return nuevo.access_token;
+}
+
+// ttPostDraft: envía la toma de la pieza a la bandeja de TikTok como BORRADOR (inbox, FILE_UPLOAD
+// troceado). Idempotente por pieces.tt_publish_id (cap de 5 pendientes/24h en TikTok: no duplicar).
+// Devuelve {ok,...} o {error,status}.
+async function ttPostDraft(db, env, clientId, pieceId) {
+  if (!ttConfigurado(env)) return { error: TT_FALTA, status: 503 };
+  const p = await db.prepare("SELECT id, title, caption, day, status, tt_publish_id FROM pieces WHERE id = ? AND client_id = ?").bind(pieceId, clientId).first();
+  if (!p) return { error: "Pieza no encontrada", status: 404 };
+  if (p.tt_publish_id) return { ok: true, ya_enviado: true, publish_id: p.tt_publish_id };
+  const toma = await db.prepare("SELECT r2_key, filename FROM assets WHERE piece_id = ? ORDER BY id DESC LIMIT 1").bind(pieceId).first();
+  if (!toma) return { error: "La pieza no tiene tomas en R2", status: 400 };
+  const obj = await env.DROPS.get(toma.r2_key);
+  if (!obj || !obj.size) return { error: "Objeto R2 no encontrado o sin tamaño: " + toma.r2_key, status: 404 };
+  const token = await ttAccessToken(db, env, clientId);
+  if (!token) return { error: "El cliente no tiene TikTok conectado (o su token está caducado — reconectar en Conexiones)", status: 400 };
+  const size = obj.size;
+  const CHUNK = 10 * 1024 * 1024; // 10 MB: dentro del rango 5-64 MB de TikTok y seguro con el límite de memoria del worker
+  const chunkSize = size <= CHUNK ? size : CHUNK;
+  const total = Math.ceil(size / chunkSize);
+  const contentType = /\.webm$/i.test(toma.filename) ? "video/webm" : "video/mp4";
+  const init = await sfFetch("https://open.tiktokapis.com/v2/post/publish/inbox/video/init/", {
+    method: "POST",
+    headers: { authorization: "Bearer " + token, "content-type": "application/json; charset=UTF-8" },
+    body: JSON.stringify({ source_info: { source: "FILE_UPLOAD", video_size: size, chunk_size: chunkSize, total_chunk_count: total } }),
+  }).catch((e) => ({ ok: false, _err: e }));
+  const initJson = init.json ? await init.json().catch(() => null) : null;
+  const d = initJson && initJson.data;
+  const eInit = initJson && initJson.error;
+  if (!d || !d.publish_id || !d.upload_url) {
+    return { error: "init de TikTok falló: " + ((eInit && (eInit.message || eInit.code)) || (init._err ? init._err.message : "HTTP " + (init.status || "?"))), status: 502 };
+  }
+  // chunks secuenciales (TikTok NO admite paralelo): cada uno con Content-Range bytes a-b/total.
+  // El body es un TypedArray (longitud fija) → el runtime pone el Content-Length solo (los headers
+  // manuales de content-length se ignoran en Workers; ver mismo aviso en ytUpload).
+  const reader = obj.body.getReader();
+  let buf = new Uint8Array(chunkSize);
+  let filled = 0, sent = 0, n = 0;
+  const putChunk = async (bytes, start) => {
+    const len = bytes.length;
+    const r = await sfFetch(d.upload_url, {
+      method: "PUT",
+      headers: { "content-type": contentType, "content-range": `bytes ${start}-${start + len - 1}/${size}` },
+      body: bytes,
+    }).catch((e) => ({ ok: false, _err: e }));
+    if (!r.ok && r.status !== 206) {
+      return { error: "chunk " + n + " falló: " + (r._err ? r._err.message : "HTTP " + r.status + " — " + (await r.text().catch(() => "")).slice(0, 200)), status: 502 };
+    }
+    return { ok: true };
+  };
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    let off = 0;
+    while (off < value.length) {
+      const take = Math.min(chunkSize - filled, value.length - off);
+      buf.set(value.subarray(off, off + take), filled);
+      filled += take; off += take;
+      if (filled === chunkSize) {
+        const r = await putChunk(buf, sent);
+        if (r.error) return r;
+        sent += chunkSize; n++; filled = 0;
+      }
+    }
+  }
+  if (filled > 0) {
+    const r = await putChunk(buf.subarray(0, filled), sent);
+    if (r.error) return r;
+    n++;
+  }
+  if (sent + filled !== size) return { error: "Tamaño enviado (" + (sent + filled) + ") ≠ tamaño del objeto (" + size + ")", status: 500 };
+  await db.prepare("UPDATE pieces SET tt_publish_id = ?, updated_at = datetime('now') WHERE id = ?").bind(d.publish_id, pieceId).run();
+  return { ok: true, publish_id: d.publish_id, modo: "draft_inbox", chunks: n };
+}
+
+// ---------- Stripe (P1: setup de producto, prices y payment links por API) ----------
+// Toda llamada a Stripe pasa por stripeCall() → sfFetch (allowlist) con Authorization Bearer y
+// body form-encoded (la API de Stripe no acepta JSON). Sin STRIPE_SECRET_KEY los endpoints
+// devuelven 503 con la instrucción de subirla.
+const STRIPE_API = "https://api.stripe.com";
+// Catálogo de precios ContentFlow (decisión Pablo, 2026-10): recurring mensual con interval_count,
+// unit_amount en céntimos EUR. El nickname con ancla comercial es la clave de idempotencia:
+// la API no filtra GET /v1/prices por nickname (params: active/created/currency/limit/lookup_keys/
+// product/recurring/type), así que se lista el producto y se compara el nickname exacto en JS.
+const STRIPE_PRECIOS = {
+  "3m":      { nickname: "Trimestral — 2.997€", unit_amount: 299700, interval_count: 3 },
+  "6m":      { nickname: "Semestral — 6.660€ → 5.661€ (−15%)", unit_amount: 566100, interval_count: 6 },
+  "12m":     { nickname: "Anual — 13.320€ → 10.656€ (−20%)", unit_amount: 1065600, interval_count: 12 },
+  "monthly": { nickname: "Mensual — 999€/mes (fraccionado, mín. 3 meses)", unit_amount: 99900, interval_count: 1 },
+};
+// stripeCall: devuelve {ok, status, data}; data es SIEMPRE el JSON de Stripe ({error:{message}} si falla).
+async function stripeCall(env, method, path, params) {
+  if (!env.STRIPE_SECRET_KEY) return { ok: false, status: 503, data: { error: { message: "STRIPE_SECRET_KEY no configurada" } } };
+  const headers = { authorization: "Bearer " + env.STRIPE_SECRET_KEY };
+  const init = { method, headers };
+  if (params) {
+    headers["content-type"] = "application/x-www-form-urlencoded";
+    init.body = new URLSearchParams(params).toString();
+  }
+  try {
+    const r = await sfFetch(STRIPE_API + path, init);
+    return { ok: r.ok, status: r.status, data: await r.json().catch(() => ({})) };
+  } catch (e) {
+    return { ok: false, status: 0, data: { error: { message: (e && e.message) || "fallo de red contra Stripe" } } };
+  }
+}
+const stripeErrMsg = (q) => (q.data && q.data.error && (q.data.error.message || q.data.error.type)) || "HTTP " + q.status;
+// app_config: key/value del portal (ids de Stripe y fecha del setup).
+async function configGetAll(db, prefix) {
+  const { results } = await db.prepare("SELECT key, value FROM app_config WHERE key LIKE ?").bind(prefix + "%").all();
+  const out = {};
+  for (const r of results || []) out[r.key] = r.value;
+  return out;
+}
+async function configSet(db, key, value) {
+  await db.prepare("INSERT INTO app_config (key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+    .bind(key, value).run();
+}
+
+async function latestAssets(db, pieceIds) {
+  if (!pieceIds.length) return {};
+  const ph = pieceIds.map(() => "?").join(",");
+  const { results } = await db.prepare(
+    `SELECT a.* FROM assets a
+     JOIN (SELECT piece_id, MAX(id) AS mid FROM assets WHERE piece_id IN (${ph}) GROUP BY piece_id) t
+     ON a.id = t.mid`
+  ).bind(...pieceIds).all();
+  const out = {};
+  for (const a of results) out[a.piece_id] = { filename: a.filename, size: a.size, uploaded_at: a.uploaded_at };
+  return out;
+}
+
+async function latestMetrics(db, pieceIds) {
+  if (!pieceIds.length) return {};
+  const ph = pieceIds.map(() => "?").join(",");
+  const { results } = await db.prepare(
+    `SELECT m.* FROM metrics m
+     JOIN (SELECT piece_id, MAX(id) AS mid FROM metrics WHERE piece_id IN (${ph}) GROUP BY piece_id) t
+     ON m.id = t.mid`
+  ).bind(...pieceIds).all();
+  const out = {};
+  for (const m of results) out[m.piece_id] = { views: m.views, likes: m.likes, comments: m.comments, shares: m.shares, reach: m.reach, captured_at: m.captured_at };
+  return out;
+}
+
+// ---------- gates de guiones (2026-10-02): quincena propuesta, mesa y forense ----------
+// Clave de quincena de un día YYYY-MM-DD: 'YYYY-MM-A' (días 1-15) | 'YYYY-MM-B' (16-fin de mes).
+function quincenaKeyOf(day) {
+  const s = String(day || "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
+  return s.slice(0, 7) + (Number(s.slice(8, 10)) <= 15 ? "-A" : "-B");
+}
+const MESES_LARGO = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+// '2026-10-A' → '1ª quincena de octubre 2026'
+function quincenaLabelOf(key) {
+  const m = /^(\d{4})-(\d{2})-([AB])$/.exec(String(key || ""));
+  if (!m) return "";
+  return (m[3] === "A" ? "1ª" : "2ª") + " quincena de " + MESES_LARGO[Number(m[2]) - 1] + " " + m[1];
+}
+// rango [desde, hasta] de días de una clave de quincena (para filtrar por day)
+function rangoDeQ(key) {
+  const m = /^(\d{4})-(\d{2})-([AB])$/.exec(String(key || ""));
+  if (!m) return null;
+  const ultimo = new Date(Date.UTC(Number(m[1]), Number(m[2]), 0)).getUTCDate();
+  return m[3] === "A" ? [m[1] + "-" + m[2] + "-01", m[1] + "-" + m[2] + "-15"] : [m[1] + "-" + m[2] + "-16", m[1] + "-" + m[2] + "-" + ultimo];
+}
+// Mesa de guiones de un cliente: piezas de la quincena propuesta + contadores.
+// Quincena propuesta = la de las piezas sin aprobar más antiguas (FIFO: se envía antes la Q que
+// lleva más tiempo abierta); si ya no queda ninguna sin aprobar, la de la última pieza insertada
+// (el último lote de la redacción — los ids no cambian al aprobar, así la Q sobrevive al gate).
+async function mesaDe(db, clientId) {
+  const { results } = await db.prepare(
+    "SELECT id, day, title, stage, status, review_status FROM pieces WHERE client_id = ? ORDER BY day, id"
+  ).bind(clientId).all();
+  const rows = results || [];
+  const sinAprobar = rows.filter((p) => p.review_status !== "aprobado");
+  let key = null;
+  if (sinAprobar.length) {
+    key = quincenaKeyOf(sinAprobar[0].day);
+  } else if (rows.length) {
+    const ult = await db.prepare("SELECT day FROM pieces WHERE client_id = ? ORDER BY id DESC LIMIT 1").bind(clientId).first();
+    key = ult ? quincenaKeyOf(ult.day) : null;
+  }
+  const q = key ? rows.filter((p) => quincenaKeyOf(p.day) === key) : [];
+  const fuera = key ? rows.filter((p) => quincenaKeyOf(p.day) !== key && p.review_status !== "aprobado").length : 0;
+  return {
+    quincena: key ? { key, label: quincenaLabelOf(key) } : null,
+    total: q.length,
+    pendientes: q.filter((p) => p.review_status === "pendiente").length,
+    aprobadas: q.filter((p) => p.review_status === "aprobado").length,
+    rechazadas: q.filter((p) => p.review_status === "rechazado").length,
+    sin_aprobar: q.filter((p) => p.review_status !== "aprobado").length,
+    otras_q: fuera, // sin aprobar en OTRA quincena (informativo: no bloquea el envío de esta)
+    piezas: q.map((p) => ({ id: p.id, day: p.day, title: p.title, stage: p.stage, status: p.status, review_status: p.review_status })),
+  };
+}
+
+// Forense (vista de Ana): candidatas de un cliente = piezas publicadas CON métricas (Insights n8n)
+// de los últimos 60 días, top por views, con su ficha forense (si existe), winners (€ y
+// conversiones) y las razones AI (hipótesis de éxito) o, si la pieza es anterior, su why.
+// El «ciclo» de una pieza es su quincena (forense.ciclo).
+const FORENSE_DIAS = 60;
+async function forenseCandidatas(db, clientId) {
+  const hoy = madridToday();
+  const desde = new Date(Date.parse(hoy + "T00:00:00Z") - FORENSE_DIAS * 86400000).toISOString().slice(0, 10);
+  const { results } = await db.prepare(
+    `SELECT p.id, p.day, p.title, p.stage, p.format, p.why, p.razones, p.video_ref,
+            m.views, m.reach, m.likes, m.comments, m.shares, m.captured_at,
+            f.hook_ok, f.tema_ok, f.tono_ok, f.cta_ok, f.nota AS forense_nota, f.aprendizaje,
+            f.revisada, f.revisor, f.aprobada, f.ciclo, f.updated_at AS forense_updated_at
+     FROM pieces p
+     JOIN (SELECT piece_id, MAX(id) AS mid FROM metrics GROUP BY piece_id) t ON t.piece_id = p.id
+     JOIN metrics m ON m.id = t.mid
+     LEFT JOIN forense f ON f.piece_id = p.id
+     WHERE p.client_id = ? AND p.day >= ?
+     ORDER BY m.views DESC, p.day DESC
+     LIMIT 300`
+  ).bind(clientId, desde).all();
+  const w = await db.prepare("SELECT video_ref, kw, conversions, revenue FROM winners WHERE client_id = ?").bind(clientId).all();
+  const wmap = new Map();
+  for (const x of w.results || []) wmap.set(canonRef(x.video_ref, 0), x);
+  return (results || []).map((p) => {
+    const win = wmap.get(canonRef(p.video_ref, p.id)) || null;
+    const rz = jsonObj(p.razones);
+    const ciclo = p.ciclo || quincenaKeyOf(p.day) || "";
+    return {
+      piece_id: p.id, day: p.day, title: p.title, stage: p.stage, format: p.format, video_ref: p.video_ref || "",
+      ciclo, ciclo_label: quincenaLabelOf(ciclo),
+      metrics: { views: p.views || 0, reach: p.reach || 0, likes: p.likes || 0, comments: p.comments || 0, shares: p.shares || 0, captured_at: p.captured_at },
+      dinero: win ? { conversions: win.conversions || 0, revenue: win.revenue || 0, kw: win.kw || "" } : { conversions: null, revenue: null, kw: "" },
+      razones: Object.keys(rz).length ? rz : { hook: p.why || "", tema: "", tono: "", cta: "" },
+      razones_fuente: Object.keys(rz).length ? "ia" : "why",
+      forense: (p.revisada || p.aprobada) ? {
+        hook_ok: p.hook_ok || "", tema_ok: p.tema_ok || "", tono_ok: p.tono_ok || "", cta_ok: p.cta_ok || "",
+        nota: p.forense_nota || "", aprendizaje: p.aprendizaje || "", revisada: p.revisada || 0,
+        revisor: p.revisor || "", aprobada: p.aprobada || 0, updated_at: p.forense_updated_at || null,
+      } : null,
+    };
+  });
+}
+async function forenseResumen(db, clientId) {
+  const cands = await forenseCandidatas(db, clientId);
+  const pend = cands.filter((c) => !c.forense || !c.forense.aprobada).length;
+  return { total: cands.length, aprobadas: cands.length - pend, pendientes: pend };
+}
+
+// Volcado del aprendizaje validado al playbook del cliente (sección aprendizajes_validados).
+// El playbook es el JSON de la etapa playbook {temas,series,hooks,ctas,cuerpos,huecos}: se le añade
+// la clave; si el playbook es texto libre (no-JSON), se appendea una sección de texto; si está
+// vacío, nace ya como JSON con la sección. El pipeline-queue sirve el playbook tal cual a la
+// redacción → el aprendizaje validado entra en el siguiente ciclo (loop cerrado).
+function playbookConAprendizaje(playbook, entrada) {
+  const base = String(playbook || "").trim();
+  let obj = null;
+  if (base) { try { const o = JSON.parse(base); if (o && typeof o === "object" && !Array.isArray(o)) obj = o; } catch (_) {} }
+  if (!base) obj = {};
+  if (obj) {
+    const arr = Array.isArray(obj.aprendizajes_validados) ? obj.aprendizajes_validados : [];
+    arr.push(entrada);
+    obj.aprendizajes_validados = arr.slice(-30); // techo: los 30 últimos aprendizajes validados
+    return JSON.stringify(obj);
+  }
+  const line = "- [" + entrada.fecha + "] «" + entrada.titulo + "» (" + entrada.ciclo_label + "): " + entrada.aprendizaje;
+  return base + "\n\n## aprendizajes_validados (forense)\n" + line;
+}
+
+// links de atribución con nombre de cliente — compartido por GET /api/admin/links y /api/admin/attribucion
+async function listaLinks(db) {
+  const { results } = await db.prepare(
+    `SELECT l.id, l.slug, l.video_ref, l.kw, l.destino, l.final_url, l.clicks, l.created_at,
+            c.name AS client_name
+     FROM links l JOIN clients c ON c.id = l.client_id
+     ORDER BY l.id DESC LIMIT 200`
+  ).all();
+  return results || [];
+}
+
+// P1 — creación de un link de atribución: slug de 7 base62 con reintentos por colisión contra la
+// UNIQUE y UTM (utm_source / medium=organic / campaign=kw normalizado / content=video_ref).
+// La MISMA lógica antes inline en POST /api/admin/links/new; ahora compartida con el auto-link
+// del hook /api/hooks/approved (kw_default del cliente). El form del admin pasa la URL del funnel
+// en destino; el auto-link usa env.PUBLIC_BASE (única URL determinista sin campo por cliente —
+// la trazabilidad vive en los UTM: campaign=kw, content=video_ref). Devuelve {id,slug,url,final_url} o {error}.
+async function crearLink(db, env, { clientId, videoRef, kw, destino, fuente }) {
+  const kwNorm = String(kw || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const finalUrl = destino + (destino.includes("?") ? "&" : "?") +
+    "utm_source=" + encodeURIComponent(fuente) +
+    "&utm_medium=organic&utm_campaign=" + encodeURIComponent(kwNorm) +
+    "&utm_content=" + encodeURIComponent(videoRef);
+  let linkId = null, slug = "";
+  for (let i = 0; i < 5 && linkId === null; i++) {
+    slug = randSlug();
+    try {
+      const r = await db.prepare(
+        "INSERT INTO links (slug, client_id, video_ref, kw, destino, final_url) VALUES (?,?,?,?,?,?)"
+      ).bind(slug, clientId, videoRef, kw, destino, finalUrl).run();
+      linkId = r.meta?.last_row_id;
+    } catch (_) { /* colisión de slug → reintento */ }
+  }
+  if (!linkId) return { error: "No se pudo generar el slug (colisión repetida)" };
+  return { id: linkId, slug, url: env.PUBLIC_BASE + "/l/" + slug, final_url: finalUrl };
+}
+
+// T3.1/T3.2 — normaliza la propuesta de referentes: { fiables:[{handle,nombre,razon?}] (1-3), mapa:[{handle,nombre}] (0-5) }
+// El handle se normaliza con @ inicial. Devuelve { ok: data } o { error } (→ 400 en los endpoints).
+// limpiarHandle: quita el sufijo [SIN VERIFICAR] (candidatos del investigador en modo sin búsqueda) —
+// el sufijo es una marca de revisión, no parte del handle: se limpia al aprobar y antes de construir URLs.
+function limpiarHandle(x) {
+  return String(x ?? "").replace(/\s*\[SIN VERIFICAR\]\s*$/i, "").trim();
+}
+function normReferentes(b) {
+  const clean = (x, max) => String(x ?? "").trim().slice(0, max);
+  const handle = (x) => {
+    let h = String(x ?? "").trim();
+    if (!h) return null;
+    if (h[0] !== "@") h = "@" + h;
+    return h.length <= 61 ? h : null;
+  };
+  const persona = (x, conRazon) => {
+    if (!x || typeof x !== "object") return null;
+    const h = handle(x.handle), nombre = clean(x.nombre, 120);
+    if (!h || !nombre) return null;
+    return conRazon ? { handle: h, nombre, razon: clean(x.razon, 1000) } : { handle: h, nombre };
+  };
+  const fiables = Array.isArray(b.fiables) ? b.fiables.map((x) => persona(x, true)) : null;
+  if (!fiables || !fiables.length || fiables.length > 3 || fiables.some((x) => !x)) return { error: "fiables: entre 1 y 3 entradas, cada una con handle y nombre" };
+  const mapa = Array.isArray(b.mapa) ? b.mapa.map((x) => persona(x, false)) : [];
+  if (mapa.length > 5 || mapa.some((x) => !x)) return { error: "mapa: entre 0 y 5 entradas, cada una con handle y nombre" };
+  const webs = Array.isArray(b.webs) ? b.webs.map((x) => {
+    if (!x || typeof x !== "object") return null;
+    const url = String(x.url ?? "").trim().slice(0, 300);
+    if (!/^https?:\/\//.test(url)) return null;
+    return { url, nombre: clean(x.nombre, 120) };
+  }) : [];
+  if (webs.length > 6 || webs.some((x) => !x)) return { error: "webs: hasta 6 entradas con url válida (https://)" };
+  return { ok: { fiables, mapa, webs } };
+}
+
+// P1 — valida el payload de estrategia {medios:[strings ≤12], funnel ≤20000}. Compartido por
+// PATCH /api/admin/client/:id/estrategia y el hook /api/hooks/pipeline-result (stage='estrategia').
+// Devuelve {ok:{mediosJson, funnel}} (null = campo no enviado) o {error}.
+function normEstrategia(data) {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return { error: "payload inválido (objeto {medios, funnel})" };
+  let mediosJson = null, funnel = null;
+  if (data.medios !== undefined) {
+    if (!Array.isArray(data.medios) || data.medios.length > 12 || data.medios.some((m) => typeof m !== "string")) {
+      return { error: "medios: array de strings, máximo 12" };
+    }
+    mediosJson = JSON.stringify(data.medios.map((m) => m.slice(0, 500)));
+  }
+  if (data.funnel !== undefined) {
+    if (typeof data.funnel !== "string") return { error: "funnel: texto" };
+    funnel = data.funnel.slice(0, 20000);
+  }
+  if (mediosJson === null && funnel === null) return { error: "medios o funnel obligatorio" };
+  return { ok: { mediosJson, funnel } };
+}
+
+// P1 — valida el payload de pago {plan, status, promo} (compartido por PATCH
+// /api/admin/client/:id/pago y /api/admin/lead/:id/pago). plan ∈ (3m,6m,12m,monthly,none —
+// 'none' se guarda como '' = sin plan) y status ∈ (pendiente, pagado, '').
+// Devuelve {ok:{sets,vals}} para el UPDATE o {error}.
+function normPago(b) {
+  const PLANES = ["3m", "6m", "12m", "monthly", "none"];
+  const ESTADOS = ["pendiente", "pagado", ""];
+  const sets = [], vals = [];
+  if ("plan" in b) {
+    if (!PLANES.includes(b.plan)) return { error: "plan no válido (3m, 6m, 12m, monthly, none)" };
+    sets.push("pago_plan = ?"); vals.push(b.plan === "none" ? "" : b.plan);
+  }
+  if ("status" in b) {
+    if (!ESTADOS.includes(b.status)) return { error: "status no válido (pendiente, pagado, '')" };
+    sets.push("pago_status = ?"); vals.push(b.status);
+  }
+  if ("promo" in b) { sets.push("pago_promo = ?"); vals.push(String(b.promo ?? "").trim().slice(0, 100)); }
+  if (!sets.length) return { error: "Nada que actualizar" };
+  return { ok: { sets, vals } };
+}
+
+// T2.1/T2.2 — columnas de clients que el agente puede proponer en la ficha (whitelist cerrada).
+// Fuentes: transcript de venta (leads.venta_transcript / onboarding.call_transcript) + form de Ana
+// (leads.ana_form / onboarding.ana_form) + onboarding. Sin dato, «no consta» — nunca inventar.
+const FICHA_COLS = ["nicho", "voz", "diferenciador", "historia", "preferencias", "experiencia", "strategy", "contacto", "notas"];
+
+export default {
+  async fetch(req, env, ctx) {
+    // ctx real del runtime: sin él, todo waitUntil muere al devolver la respuesta (resync calendario)
+    if (!ctx || typeof ctx.waitUntil !== "function") ctx = { waitUntil: (p) => p.catch(() => {}) };
+    try { return await handle(req, env, ctx); }
+    catch (e) { return err("Error interno: " + (e?.message || e), 500); }
+  },
+};
+
+const CT_POR_EXT = { ".mp4": "video/mp4", ".mov": "video/mp4", ".m4v": "video/mp4", ".webm": "video/webm" };
+
+// resync del calendario conectado: borra nuestros eventos futuros y recrea los del plan
+// syncCal hace el trabajo y devuelve {ok, detalle}; resyncCal solo lo lanza en waitUntil
+async function syncCal(db, env, clientId) {
+  const acc = await db.prepare("SELECT provider, refresh_enc, status FROM cal_accounts WHERE client_id = ? AND status = 'activa'").bind(clientId).first();
+  if (!acc || acc.status !== "activa") return { ok: false, detalle: "sin conexión de calendario activa" };
+  const refresh = await decryptToken(env, acc.refresh_enc);
+  const today = madridToday();
+  // gates de guiones: el calendario conectado del cliente no recibe piezas sin aprobar
+  const futuras = await db.prepare("SELECT day, title, why, bullets FROM pieces WHERE client_id = ? AND day >= ? AND review_status = 'aprobado' ORDER BY day LIMIT 30").bind(clientId, today).all();
+  if (acc.provider === "google") {
+    const tok = await sfFetch("https://oauth2.googleapis.com/token", {
+      method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ client_id: env.GCAL_CLIENT_ID, client_secret: env.GCAL_CLIENT_SECRET, refresh_token: refresh, grant_type: "refresh_token" }),
+    }).then((r) => r.json()).catch(() => null);
+    if (!tok || !tok.access_token) return { ok: false, detalle: "token google fallido: " + ((tok && tok.error) || "sin respuesta") };
+    const nowIso = new Date().toISOString();
+    const list = await sfFetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=${nowIso}&maxResults=100&privateExtendedProperty=cf=1&showDeleted=false`, { headers: { authorization: "Bearer " + tok.access_token } }).then((r) => r.json()).catch(() => null);
+    for (const ev of (list && list.items) || []) await sfFetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${ev.id}`, { method: "DELETE", headers: { authorization: "Bearer " + tok.access_token } }).catch(() => {});
+    for (const p of futuras.results || futuras) {
+      const bullets = JSON.parse(p.bullets || "[]").map((b) => "• " + b).join("\n");
+      await sfFetch("https://www.googleapis.com/calendar/v3/calendars/primary/events", {
+        method: "POST", headers: { authorization: "Bearer " + tok.access_token, "content-type": "application/json" },
+        body: JSON.stringify({ summary: "🎬 Grabar: " + p.title, description: [p.why, bullets].filter(Boolean).join("\n\n"), start: { dateTime: p.day + "T09:00:00", timeZone: "Europe/Madrid" }, end: { dateTime: p.day + "T09:20:00", timeZone: "Europe/Madrid" }, extendedProperties: { private: { cf: "1" } } }),
+      }).catch(() => {});
+    }
+    return { ok: true, detalle: (futuras.results || futuras).length + " eventos en Google Calendar" };
+  } else if (acc.provider === "outlook") {
+    const tok = await sfFetch("https://login.microsoftonline.com/common/oauth2/v2.0/token", {
+      method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ client_id: env.MSCAL_CLIENT_ID, client_secret: env.MSCAL_CLIENT_SECRET, refresh_token: refresh, grant_type: "refresh_token" }),
+    }).then((r) => r.json()).catch(() => null);
+    if (!tok || !tok.access_token) return { ok: false, detalle: "token outlook fallido: " + ((tok && tok.error_description) || "sin respuesta") };
+    const H = { authorization: "Bearer " + tok.access_token, "content-type": "application/json" };
+    const nowIso = new Date().toISOString();
+    const list = await sfFetch(`https://graph.microsoft.com/v1.0/me/calendar/events?$filter=categories/any(a:a eq 'ContentFlow') and start/dateTime ge '${nowIso}'&$top=100`, { headers: H }).then((r) => r.json()).catch(() => null);
+    for (const ev of (list && list.value) || []) await sfFetch(`https://graph.microsoft.com/v1.0/me/events/${ev.id}`, { method: "DELETE", headers: H }).catch(() => {});
+    for (const p of futuras.results || futuras) {
+      const bullets = JSON.parse(p.bullets || "[]").map((b) => "• " + b).join("\n");
+      await sfFetch("https://graph.microsoft.com/v1.0/me/events", {
+        method: "POST", headers: H,
+        body: JSON.stringify({ subject: "🎬 Grabar: " + p.title, body: { contentType: "Text", content: [p.why, bullets].filter(Boolean).join("\n\n") }, start: { dateTime: p.day + "T09:00:00.000", timeZone: "Europe/Madrid" }, end: { dateTime: p.day + "T09:20:00.000", timeZone: "Europe/Madrid" }, categories: ["ContentFlow"] }),
+      }).catch(() => {});
+    }
+    return { ok: true, detalle: (futuras.results || futuras).length + " eventos en Outlook" };
+  }
+  return { ok: false, detalle: "proveedor desconocido: " + acc.provider };
+}
+
+async function resyncCal(db, env, ctx, clientId) {
+  if (!ctx || typeof ctx.waitUntil !== "function") return;
+  ctx.waitUntil((async () => {
+    try {
+      const r = await syncCal(db, env, clientId);
+      console.log("resyncCal", clientId, r.ok ? "OK:" : "FALLO:", r.detalle);
+    } catch (e) { console.log("resyncCal", clientId, "error", (e && e.message) || e); }
+  })());
+}
+
+async function handle(req, env, ctx) {
+  const { pathname, hostname } = new URL(req.url);
+  if (hostname === 'contenido.daybydayconsulting.com') {
+    return new Response(null, { status: 301, headers: { location: 'https://contentflow.daybydayconsulting.com' + pathname + (u2(req.url).search || '') } });
+  }
+  const db = env.DB;
+  const method = req.method;
+
+  // ---------- OAuth Business Login for Instagram (App Review) ----------
+  if (method === "GET" && pathname === "/api/ig/connect") {
+    const admin = await requireRole(db, req, "admin");
+    if (!admin) return err("Solo Pablo puede iniciar la conexión", 401);
+    const clientId = Number(new URL(req.url).searchParams.get("client"));
+    if (!clientId || !(await db.prepare("SELECT id FROM clients WHERE id = ?").bind(clientId).first())) return err("Cliente no válido", 400);
+    if (!env.IG_APP_ID || !env.IG_APP_SECRET) {
+      return new Response("<meta charset='utf-8'><body style='font-family:Helvetica,Arial;background:#FAF8F3;padding:40px;'><h2>OAuth todavía no configurado</h2><p>Faltan las variables IG_APP_ID e IG_APP_SECRET — se activan cuando la app de Meta tenga el producto Instagram + Business Login aprobado (App Review). Mientras tanto, usa la ruta manual: token largo en la ficha del cliente.</p></body>", { headers: { "content-type": "text/html; charset=utf-8" } });
+    }
+    const redirect = `${env.PUBLIC_BASE}/api/ig/callback`;
+    const state = `${randHex(8)}.${clientId}`;
+    const auth = new URL("https://www.instagram.com/oauth/authorize");
+    auth.searchParams.set("client_id", env.IG_APP_ID);
+    auth.searchParams.set("redirect_uri", redirect);
+    auth.searchParams.set("response_type", "code");
+    auth.searchParams.set("scope", "instagram_business_basic,instagram_business_content_publish,instagram_business_manage_insights");
+    auth.searchParams.set("state", state);
+    return new Response(null, { status: 302, headers: { location: auth.toString() } });
+  }
+  if (method === "GET" && pathname === "/api/ig/callback") {
+    const u = new URL(req.url);
+    const code = u.searchParams.get("code");
+    const clientId = Number((u.searchParams.get("state") || ".0").split(".").pop());
+    // state pinning: solo el navegador con sesión válida que inició la conexión puede completarla
+    const s = await session(db, req);
+    const html = (msg, ok) => new Response(`<meta charset='utf-8'><body style='font-family:Helvetica,Arial;background:#FAF8F3;color:#14131A;padding:40px;max-width:560px;margin:0 auto;'><h2>${ok ? "Instagram conectada" : "No se pudo conectar"}</h2><p>${msg}</p><p><a href='${s && s.role === "admin" ? "/admin" : "/app#funcionalidades"}'>Volver al portal</a></p></body>`, { status: ok ? 200 : 400, headers: { "content-type": "text/html; charset=utf-8" } });
+    if (!code || !clientId) return html("Faltan el código o el cliente en el callback (state).", false);
+    if (!s) return html("Tu sesión ha caducado — entra de nuevo en el portal y vuelve a pulsar «Conectar Instagram».", false);
+    if (s.role === "client" && Number(s.subject.split(":")[1]) !== clientId) return html("La sesión no coincide con la cuenta que se está conectando.", false);
+    if (!env.IG_APP_ID || !env.IG_APP_SECRET) return html("OAuth no configurado (faltan IG_APP_ID / IG_APP_SECRET).", false);
+    const redirect = `${env.PUBLIC_BASE}/api/ig/callback`;
+    const tk = await sfFetch("https://api.instagram.com/oauth/access_token", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ client_id: env.IG_APP_ID, client_secret: env.IG_APP_SECRET, grant_type: "authorization_code", redirect_uri: redirect, code }),
+    }).then((r) => r.json()).catch(() => null);
+    if (!tk || !tk.access_token) return html("Error canjeando el código: " + escHtml(tk?.error_message || "sin respuesta de Meta"), false);
+    const ll = await sfFetch(`https://graph.instagram.com/access_token?grant_type=ig_exchange_token&client_secret=${encodeURIComponent(env.IG_APP_SECRET)}&access_token=${encodeURIComponent(tk.access_token)}`).then((r) => r.json()).catch(() => null);
+    const token = (ll && ll.access_token) || tk.access_token;
+    const expIso = ll && ll.expires_in ? new Date(Date.now() + ll.expires_in * 1000).toISOString().slice(0, 10) : new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10);
+    const uid = String(tk.user_id);
+    const prof = await sfFetch(`https://graph.instagram.com/v21.0/${uid}?fields=username&access_token=${encodeURIComponent(token)}`).then((r) => r.json()).catch(() => null);
+    await db.prepare(
+      `INSERT INTO social_accounts (client_id, platform, ig_user_id, username, token_enc, token_exp, status)
+       VALUES (?,?,?,?,?,?, 'activa')
+       ON CONFLICT(client_id, platform) DO UPDATE SET ig_user_id = excluded.ig_user_id,
+         username = excluded.username, token_enc = excluded.token_enc, token_exp = excluded.token_exp,
+         status = 'activa', updated_at = datetime('now')`
+    ).bind(clientId, "instagram", uid, (prof && prof.username) || "", await encryptToken(env, token), expIso).run();
+    return html(`Cuenta <b>@${(prof && prof.username) || uid}</b> conectada. Caduca el ${expIso} — el portal te avisará antes.`, true);
+  }
+
+  // ---------- OAuth YouTube long-form (F4, PLAN-YOUTUBE-LARGO) ----------
+  // Mismo OAuth client web de Google que GCAL (proyecto contenflow-510018) con los scopes
+  // youtube.upload + youtube.force-ssl (force-ssl da commentThreads para el comentario fijado).
+  // El callback va a nivel top (como /api/ig/callback) porque Google llega SIN cookie de portal:
+  // hace su propia validación de sesión + state con HTML amable en vez del 401 JSON del área /api/.
+  if (method === "GET" && pathname === "/api/yt/callback") {
+    const u = new URL(req.url);
+    const code = u.searchParams.get("code");
+    const clientId = Number((u.searchParams.get("state") || ".0").split(".").pop());
+    // state pinning: solo el navegador con sesión válida que inició la conexión puede completarla
+    const s = await session(db, req);
+    const html = (msg, ok) => new Response(`<meta charset='utf-8'><body style='font-family:Helvetica,Arial;background:#FAF8F3;color:#14131A;padding:40px;max-width:560px;margin:0 auto;'><h2>${ok ? "Canal de YouTube conectado" : "No se pudo conectar"}</h2><p>${msg}</p><p><a href='${s && s.role === "admin" ? "/admin" : "/app#funcionalidades"}'>Volver al portal</a></p></body>`, { status: ok ? 200 : 400, headers: { "content-type": "text/html; charset=utf-8" } });
+    if (!code || !clientId) return html("Faltan el código o el cliente en el callback (state).", false);
+    if (!s) return html("Tu sesión ha caducado — entra de nuevo en el portal y vuelve a pulsar «Conectar YouTube».", false);
+    if (s.role === "client" && Number(s.subject.split(":")[1]) !== clientId) return html("La sesión no coincide con la cuenta que se está conectando.", false);
+    if (!env.GCAL_CLIENT_ID || !env.GCAL_CLIENT_SECRET) return html("OAuth no configurado (faltan GCAL_CLIENT_ID / GCAL_CLIENT_SECRET).", false);
+    const tk = await sfFetch("https://oauth2.googleapis.com/token", {
+      method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ code, client_id: env.GCAL_CLIENT_ID, client_secret: env.GCAL_CLIENT_SECRET, redirect_uri: `${env.PUBLIC_BASE}/api/yt/callback`, grant_type: "authorization_code" }),
+    }).then((r) => r.json()).catch(() => null);
+    if (!tk || !tk.refresh_token) return html("No se pudo completar el permiso: " + escHtml(tk?.error || tk?.error_description || "error de Google") + ". Vuelve a intentarlo — si Google no ofrece la casilla de permiso permanente, cierra sesión de Google en ese navegador y repite.", false);
+    let channelId = "", channelTitle = "";
+    try {
+      const ch = await sfFetch("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true", { headers: { authorization: "Bearer " + tk.access_token } }).then((r) => r.json());
+      if (ch && ch.items && ch.items[0]) { channelId = ch.items[0].id; channelTitle = (ch.items[0].snippet && ch.items[0].snippet.title) || ""; }
+    } catch (_) { /* sin canal info: el upload igual funcionará con el token */ }
+    const exp = Math.floor(Date.now() / 1000) + (tk.expires_in || 3600);
+    // tokens de YouTube en la mini-tabla social_accounts (mismo cifrado AES-GCM/SOCIAL_KEY que IG):
+    // ig_user_id = channelId de YT, username = título del canal, token_enc = JSON {refresh_token, access_token, exp}
+    await db.prepare(
+      `INSERT INTO social_accounts (client_id, platform, ig_user_id, username, token_enc, token_exp, status)
+       VALUES (?,?,?,?,?,?, 'activa')
+       ON CONFLICT(client_id, platform) DO UPDATE SET ig_user_id = excluded.ig_user_id,
+         username = excluded.username, token_enc = excluded.token_enc, token_exp = excluded.token_exp,
+         status = 'activa', updated_at = datetime('now')`
+    ).bind(clientId, "youtube", channelId, channelTitle, await encryptToken(env, JSON.stringify({ refresh_token: tk.refresh_token, access_token: tk.access_token || "", exp })), new Date(exp * 1000).toISOString().slice(0, 10)).run();
+    return html(`Canal <b>${escHtml(channelTitle || channelId || "de YouTube")}</b> conectado. Los vídeos largos se subirán solos al programarse — cierra esta pestaña.`, true);
+  }
+
+  // ---------- OAuth TikTok (TT-BUILD) ----------
+  // Login Kit v2 web: authorize en www.tiktok.com/v2/auth/authorize/ (solo redirect, no fetch) y
+  // canje del code en open.tiktokapis.com/v2/oauth/token/ (form-encoded, client_key/client_secret).
+  // Callback a nivel top (TikTok redirige al navegador): valida sesión + state pinning como IG/YT.
+  // Sin TT_CLIENT_KEY/SECRET → 503 con la instrucción exacta (patrón stripeCall sin key).
+  if (method === "GET" && pathname === "/api/tiktok/callback") {
+    const u = new URL(req.url);
+    const s = await session(db, req);
+    const html = (msg, ok, status) => new Response(`<meta charset='utf-8'><body style='font-family:Helvetica,Arial;background:#FAF8F3;color:#14131A;padding:40px;max-width:560px;margin:0 auto;'><h2>${ok ? "TikTok conectado" : "No se pudo conectar"}</h2><p>${msg}</p><p><a href='${s && s.role === "admin" ? "/admin" : "/app#funcionalidades"}'>Volver al portal</a></p></body>`, { status: status || (ok ? 200 : 400), headers: { "content-type": "text/html; charset=utf-8" } });
+    if (!ttConfigurado(env)) return html(escHtml(TT_FALTA), false, 503);
+    const code = u.searchParams.get("code");
+    const errQ = u.searchParams.get("error");
+    const clientId = Number((u.searchParams.get("state") || ".0").split(".").pop());
+    if (errQ) return html("TikTok devolvió un error: " + escHtml(errQ + " " + (u.searchParams.get("error_description") || "")), false);
+    if (!code || !clientId) return html("Faltan el código o el cliente en el callback (state).", false);
+    if (!s) return html("Tu sesión ha caducado — entra de nuevo en el portal y vuelve a pulsar «Conectar TikTok».", false);
+    if (s.role === "client" && Number(s.subject.split(":")[1]) !== clientId) return html("La sesión no coincide con la cuenta que se está conectando.", false);
+    const tk = await sfFetch("https://open.tiktokapis.com/v2/oauth/token/", {
+      method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ client_key: env.TT_CLIENT_KEY, client_secret: env.TT_CLIENT_SECRET, code, grant_type: "authorization_code", redirect_uri: `${env.PUBLIC_BASE}/api/tiktok/callback` }),
+    }).then((r) => r.json()).catch(() => null);
+    if (!tk || !tk.access_token) return html("No se pudo completar el permiso: " + escHtml((tk && (tk.error_description || tk.error)) || "sin respuesta de TikTok") + ". Vuelve a intentarlo.", false);
+    let displayName = "";
+    try {
+      const ui = await sfFetch("https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name", { headers: { authorization: "Bearer " + tk.access_token } }).then((r) => r.json());
+      displayName = (ui && ui.data && ui.data.user && ui.data.user.display_name) || "";
+    } catch (_) { /* sin display_name: la conexión vale igual */ }
+    const exp = Math.floor(Date.now() / 1000) + (tk.expires_in || 86400);
+    const refreshExp = Math.floor(Date.now() / 1000) + (tk.refresh_expires_in || 31536000);
+    // token_enc = JSON {access_token, refresh_token, exp, refresh_exp, open_id} (AES-GCM/SOCIAL_KEY);
+    // ig_user_id = open_id de TikTok (columna compartida de social_accounts), username = display_name
+    await db.prepare(
+      `INSERT INTO social_accounts (client_id, platform, ig_user_id, username, token_enc, token_exp, status)
+       VALUES (?,?,?,?,?,?, 'activa')
+       ON CONFLICT(client_id, platform) DO UPDATE SET ig_user_id = excluded.ig_user_id,
+         username = excluded.username, token_enc = excluded.token_enc, token_exp = excluded.token_exp,
+         status = 'activa', updated_at = datetime('now')`
+    ).bind(clientId, "tiktok", tk.open_id || "", displayName, await encryptToken(env, JSON.stringify({ access_token: tk.access_token, refresh_token: tk.refresh_token || "", exp, refresh_exp: refreshExp, open_id: tk.open_id || "" })), new Date(refreshExp * 1000).toISOString().slice(0, 10)).run();
+    return html(`Cuenta <b>${escHtml(displayName || tk.open_id || "de TikTok")}</b> conectada. Los borradores llegarán a tu bandeja de TikTok — cierra esta pestaña.`, true);
+  }
+
+  // ---------- feed ICS público del calendario del plan ----------
+  const mCal = pathname.match(/^\/api\/cal\/([0-9a-f]{16,64})\.ics$/);
+  if (method === "GET" && mCal) {
+    const c = await db.prepare("SELECT id, name FROM clients WHERE cal_token = ?").bind(mCal[1]).first();
+    if (!c) return err("Calendario no encontrado", 404);
+    const today = madridToday();
+    // gates de guiones: el feed ICS es una superficie pública del cliente — misma regla
+    const { results } = await db.prepare(
+      "SELECT day, title, stage, why, bullets, format FROM pieces WHERE client_id = ? AND day >= ? AND review_status = 'aprobado' ORDER BY day LIMIT 60"
+    ).bind(c.id, today).all();
+    const dt = (day, h, min) => day.replace(/-/g, "") + "T" + String(h).padStart(2, "0") + String(min).padStart(2, "0") + "00";
+    const escIcs = (x) => String(x || "").replace(/([,;])/g, "\\$1").replace(/\n/g, "\\n");
+    const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//ContentFlow//Plan//ES", "CALSCALE:GREGORIAN", "X-WR-CALNAME:ContentFlow — Grabaciones"];
+    for (const p of results || []) {
+      const bullets = JSON.parse(p.bullets || "[]").map((b) => "• " + b).join("\n");
+      const desc = [p.why, bullets].filter(Boolean).join("\n\n");
+      lines.push(
+        "BEGIN:VEVENT",
+        "UID:cf-" + c.id + "-" + p.day + "@contentflow",
+        "DTSTAMP:" + dt(today, 12, 0),
+        "DTSTART;TZID=Europe/Madrid:" + dt(p.day, 9, 0),
+        "DTEND;TZID=Europe/Madrid:" + dt(p.day, 9, 20),
+        "SUMMARY:🎬 Grabar: " + escIcs(p.title),
+        "DESCRIPTION:" + escIcs(desc),
+        "END:VEVENT",
+      );
+    }
+    lines.push("END:VCALENDAR");
+    return new Response(lines.join("\r\n"), { headers: { "content-type": "text/calendar; charset=utf-8" } });
+  }
+
+  // ---------- media público para el rastreador de Meta (claves aleatorias = inguessables) ----------
+  const mMedia = pathname.match(/^\/media\/(.+)$/);
+  if (method === "GET" && mMedia && env.DROPS) {
+    const obj = await env.DROPS.get(decodeURIComponent(mMedia[1]));
+    if (!obj) return err("No encontrado", 404);
+    const ext = (mMedia[1].match(/\.([a-z0-9]+)$/i) || [])[1]?.toLowerCase();
+    return new Response(obj.body, { headers: { "content-type": CT_POR_EXT["." + ext] || obj.httpMetadata?.contentType || "application/octet-stream" } });
+  }
+
+  // ---------- redirect público de links de atribución (sin auth; registrado antes de las rutas protegidas) ----------
+  // GET /l/{slug} → +1 click y 301 al final_url (destino + UTM del vídeo). Eslabón kw → vídeo → link trazable.
+  const mLink = pathname.match(/^\/l\/([A-Za-z0-9]{1,64})$/);
+  if (mLink && method === "GET") {
+    const l = await db.prepare("SELECT final_url FROM links WHERE slug = ?").bind(mLink[1]).first();
+    if (!l) return err("No encontrado", 404);
+    await db.prepare("UPDATE links SET clicks = clicks + 1 WHERE slug = ?").bind(mLink[1]).run();
+    return new Response(null, { status: 301, headers: { location: l.final_url } });
+  }
+
+  // ---------- páginas ----------
+  if (method === "GET" && pathname === "/") {
+    return new Response(landingPage(), { headers: { "content-type": "text/html; charset=utf-8" } });
+  }
+  if (method === "GET" && pathname === "/login") return new Response(loginPage(), { headers: { "content-type": "text/html; charset=utf-8" } });
+  if (method === "GET" && pathname === "/privacidad") return new Response(privacyPage(), { headers: { "content-type": "text/html; charset=utf-8" } });
+  if (method === "GET" && pathname === "/terminos") return new Response(termsPage(), { headers: { "content-type": "text/html; charset=utf-8" } });
+  if (method === "GET" && pathname === "/app") {
+    // Magic link: /app?token=<token de sesión> — valida, fija cookie y redirige limpio
+    const tk = new URL(req.url).searchParams.get("token");
+    if (tk) {
+      const row = await db.prepare("SELECT subject, role FROM sessions WHERE token = ? AND exp > ? AND role = 'client'")
+        .bind(tk, Math.floor(Date.now() / 1000)).first();
+      if (row) {
+        const res = new Response(null, { status: 302, headers: { location: "/app" } });
+        res.headers.append("set-cookie", `${COOKIE}=${tk}; Path=/; HttpOnly; Secure; Max-Age=${60 * 60 * 24 * 30}; SameSite=Lax`);
+        return res;
+      }
+    }
+    const s = await requireRole(db, req, "client");
+    if (!s) return new Response(null, { status: 302, headers: { location: "/login" } });
+    return new Response(appPage(), { headers: { "content-type": "text/html; charset=utf-8" } });
+  }
+  if (method === "GET" && pathname === "/admin") {
+    const tk = new URL(req.url).searchParams.get("token");
+    if (tk) {
+      const row = await db.prepare("SELECT subject, role FROM sessions WHERE token = ? AND exp > ? AND role = 'admin'")
+        .bind(tk, Math.floor(Date.now() / 1000)).first();
+      if (row) {
+        const res = new Response(null, { status: 302, headers: { location: "/admin" } });
+        res.headers.append("set-cookie", `${COOKIE}=${tk}; Path=/; HttpOnly; Secure; Max-Age=${60 * 60 * 24 * 30}; SameSite=Lax`);
+        return res;
+      }
+    }
+    const s = await requireRole(db, req, "admin");
+    return new Response(s ? adminPage() : adminLoginPage(), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+  }
+  if (method === "GET" && pathname === "/api/health") return j({ ok: true, time: new Date().toISOString(), r2: !!env.DROPS });
+
+  // ---------- auth cliente ----------
+  if (method === "POST" && pathname === "/api/login") {
+    const { email, code } = await req.json().catch(() => ({}));
+    if (!email || !code) return err("Email y código obligatorios");
+    const c = await db.prepare("SELECT id FROM clients WHERE lower(email) = lower(?) AND status = 'active'").bind(String(email).trim()).first();
+    if (!c) return err("Credenciales incorrectas", 401);
+    const h = await sha256hex(String(code));
+    const ok = await db.prepare("SELECT id FROM clients WHERE id = ? AND code_hash = ?").bind(c.id, h).first();
+    if (!ok) return err("Credenciales incorrectas", 401);
+    return createSession(db, `client:${c.id}`, "client");
+  }
+  if (method === "POST" && pathname === "/api/logout") {
+    const t = cookies(req)[COOKIE];
+    if (t) await db.prepare("DELETE FROM sessions WHERE token = ?").bind(t).run();
+    const res = new Response(null, { status: 302, headers: { location: "/login" } });
+    res.headers.append("set-cookie", `${COOKIE}=; Path=/; Max-Age=0`);
+    return res;
+  }
+
+  // ---------- solicitud de llamada de cualificación (público, landing) ----------
+  if (method === "POST" && pathname === "/api/lead") {
+    const b = await req.json().catch(() => ({}));
+    // honeypot: si el campo trampa viene relleno, responder OK sin guardar
+    if (b.web) return j({ ok: true });
+    const v = (x) => String(x ?? "").trim();
+    const nombre = v(b.nombre), email = v(b.email), marca = v(b.marca);
+    const telefono = v(b.telefono).slice(0, 40), instagram = v(b.instagram).slice(0, 60), mensaje = v(b.mensaje).slice(0, 1000);
+    if (nombre.length < 2 || nombre.length > 80 || marca.length < 2 || marca.length > 120) return err("Nombre y marca son obligatorios");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 120) return err("Email no válido");
+    // rate limit: máximo 5 solicitudes por IP en la última hora
+    const ipHash = await sha256hex((req.headers.get("cf-connecting-ip") || "") + (req.headers.get("user-agent") || ""));
+    const recientes = await db.prepare("SELECT COUNT(*) AS n FROM leads WHERE ip_hash = ? AND created_at > datetime('now', '-1 hour')").bind(ipHash).first();
+    if ((recientes?.n || 0) >= 5) return err("Demasiadas solicitudes desde esta conexión — prueba más tarde", 429);
+    const r = await db.prepare(
+      `INSERT INTO leads (nombre, email, telefono, marca, instagram, mensaje, ip_hash, status) VALUES (?,?,?,?,?,?,?, 'recibida')`
+    ).bind(nombre, email, telefono, marca, instagram, mensaje, ipHash).run();
+    const sent = await sendLeadEmail(env, { nombre, email, telefono, marca, instagram, mensaje, created_at: new Date().toISOString().slice(0, 16).replace("T", " ") });
+    if (sent && r.meta?.last_row_id) await db.prepare("UPDATE leads SET email_sent = 1 WHERE id = ?").bind(r.meta.last_row_id).run();
+    return j({ ok: true });
+  }
+
+  // ---------- hook n8n (API key, sin sesión) ----------
+  if (method === "GET" && pathname === "/api/hooks/social-queue") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const today = madridToday();
+    const { results } = await db.prepare(
+      `SELECT p.id AS piece_id, p.client_id, p.caption, p.title, p.day, p.format,
+              c.name AS client_name, s.ig_user_id, s.token_enc
+       FROM pieces p
+       JOIN social_accounts s ON s.client_id = p.client_id AND s.platform = 'instagram' AND s.status = 'activa'
+       JOIN clients c ON c.id = p.client_id
+       WHERE p.status = 'scheduled' AND p.day <= ?
+         AND NOT EXISTS (SELECT 1 FROM social_posts sp WHERE sp.piece_id = p.id AND sp.status IN ('queued','published'))
+       ORDER BY p.day LIMIT 20`
+    ).bind(today).all();
+    const out = [];
+    for (const q of results) {
+      const toma = await db.prepare(
+        `SELECT a.r2_key, a.filename FROM assets a WHERE a.piece_id = ? ORDER BY a.id DESC LIMIT 1`
+      ).bind(q.piece_id).first();
+      if (!toma) continue;
+      out.push({
+        piece_id: q.piece_id, client_name: q.client_name, ig_user_id: q.ig_user_id,
+        token: await decryptToken(env, q.token_enc),
+        video_url: `${env.PUBLIC_BASE}/media/${toma.r2_key}`,
+        caption: (q.caption || q.title).slice(0, 2200),
+        is_webm: /\.webm$/i.test(toma.filename),
+      });
+    }
+    return j({ queue: out });
+  }
+  if (method === "POST" && pathname === "/api/hooks/social-posted") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const b = await req.json().catch(() => ({}));
+    if (!b.piece_id) return err("piece_id obligatorio");
+    await db.prepare(
+      `INSERT INTO social_posts (piece_id, client_id, ig_media_id, permalink, status, error, posted_at)
+       VALUES (?,?,?,?,?,?, datetime('now'))
+       ON CONFLICT(piece_id) DO UPDATE SET ig_media_id = excluded.ig_media_id,
+         permalink = excluded.permalink, status = excluded.status, error = excluded.error,
+         posted_at = excluded.posted_at`
+    ).bind(Number(b.piece_id), Number(b.client_id || 0), b.ig_media_id || "", b.permalink || "", b.ok === false ? "failed" : "published", b.error || "").run();
+    if (b.ok !== false) {
+      const q = await db.prepare("SELECT client_id FROM social_posts WHERE piece_id = ?").bind(Number(b.piece_id)).first();
+      if (q) {
+        await db.prepare("UPDATE pieces SET status = 'published', updated_at = datetime('now') WHERE id = ?").bind(Number(b.piece_id)).run();
+        const p = await db.prepare("SELECT title FROM pieces WHERE id = ?").bind(Number(b.piece_id)).first();
+        await aviso(db, q.client_id, Number(b.piece_id), "¡Tu pieza «" + (p ? p.title : "") + "» ya está publicada en Instagram!");
+      }
+    }
+    return j({ ok: true });
+  }
+  // ---------- hooks n8n YouTube long-form (F4; ramas yt independientes — el publisher IG NO se toca) ----------
+  // Elección documentada (SOP-YOUTUBE-CONEXION.md): la cola es el "encolado" — una yt_long pasa a
+  // scheduled y aparece aquí (mismo patrón que social-queue); n8n llama a yt-run por pieza y el
+  // upload CORRE DENTRO del worker (ytUpload), que tiene R2 + token. El run por HTTP evita el límite
+  // de 30s post-respuesta de waitUntil para vídeos grandes.
+  if (method === "GET" && pathname === "/api/hooks/yt-queue") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    // scheduled O published-sin-video (si el día pasó y el lazy la marcó published antes de subir,
+    // la pieza no se pierde de la cola)
+    const { results } = await db.prepare(
+      `SELECT p.id AS piece_id, p.client_id, p.title, p.day, c.name AS client_name, c.slug
+       FROM pieces p
+       JOIN social_accounts s ON s.client_id = p.client_id AND s.platform = 'youtube' AND s.status = 'activa'
+       JOIN clients c ON c.id = p.client_id
+       WHERE p.status IN ('scheduled','published') AND p.format = 'yt_long' AND (p.yt_video_id IS NULL OR p.yt_video_id = '')
+       ORDER BY p.day LIMIT 10`
+    ).all();
+    const out = [];
+    for (const q of results) {
+      const toma = await db.prepare("SELECT r2_key, filename FROM assets WHERE piece_id = ? ORDER BY id DESC LIMIT 1").bind(q.piece_id).first();
+      if (!toma) continue; // sin toma en R2 no hay nada que subir (se reencolará cuando la haya)
+      out.push({
+        piece_id: q.piece_id, client_name: q.client_name, slug: q.slug, title: q.title, day: q.day,
+        video_url: `${env.PUBLIC_BASE}/media/${toma.r2_key}`, filename: toma.filename,
+      });
+    }
+    return j({ queue: out });
+  }
+  if (method === "POST" && pathname === "/api/hooks/yt-run") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const b = await req.json().catch(() => ({}));
+    const pieceId = Number(b.piece_id);
+    if (!pieceId) return err("piece_id obligatorio");
+    const p = await db.prepare("SELECT client_id FROM pieces WHERE id = ?").bind(pieceId).first();
+    if (!p) return err("Pieza no encontrada", 404);
+    const r = await ytUpload(db, env, p.client_id, pieceId);
+    if (r.error) return err(r.error, r.status || 502);
+    return j(r);
+  }
+  if (method === "GET" && pathname === "/api/hooks/social-insights") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const { results } = await db.prepare(
+      `SELECT sp.piece_id, sp.ig_media_id, sp.client_id, s.token_enc, s.ig_user_id
+       FROM social_posts sp
+       JOIN social_accounts s ON s.client_id = sp.client_id AND s.platform = 'instagram' AND s.status = 'activa'
+       WHERE sp.status = 'published' AND sp.ig_media_id != '' AND sp.posted_at >= datetime('now', '-30 days')
+       ORDER BY sp.id LIMIT 50`
+    ).all();
+    const out = [];
+    for (const r of results) out.push({ piece_id: r.piece_id, ig_media_id: r.ig_media_id, ig_user_id: r.ig_user_id, token: await decryptToken(env, r.token_enc) });
+    return j({ posts: out });
+  }
+  if (method === "POST" && pathname === "/api/hooks/metrics") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const b = await req.json().catch(() => ({}));
+    if (!b.piece_id) return err("piece_id obligatorio");
+    await db.prepare("INSERT INTO metrics (piece_id, views, likes, comments, shares, reach) VALUES (?,?,?,?,?,?)")
+      .bind(Number(b.piece_id), b.views || 0, b.likes || 0, b.comments || 0, b.shares || 0, b.reach || 0).run();
+    await db.prepare("UPDATE pieces SET status = 'published', updated_at = datetime('now') WHERE id = ? AND status IN ('planned','grabado','editing','scheduled')").bind(Number(b.piece_id)).run();
+    return j({ ok: true });
+  }
+  if (method === "POST" && pathname === "/api/hooks/media") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    if (!env.DROPS) return err("R2 no disponible", 503);
+    const form = await req.formData();
+    const file = form.get("file");
+    const pieceId = Number(form.get("pieceId"));
+    if (!file || typeof file === "string" || !pieceId) return err("Archivo y pieceId obligatorios");
+    const p = await db.prepare("SELECT id, day, client_id, title, video_ref FROM pieces WHERE id = ?").bind(pieceId).first();
+    if (!p) return err("Pieza no encontrada", 404);
+    const slug = (await db.prepare("SELECT slug FROM clients WHERE id = ?").bind(p.client_id).first()).slug;
+    const ext = (file.name.match(/\.([a-z0-9]+)$/i) || [, "mp4"])[1].toLowerCase();
+    // T6.1: nuevas tomas → SLUG_CF_NNNN_Tn.ext y carpeta <slug>/CF_NNNN/ (ver canonRef arriba)
+    const ref = canonRef(p.video_ref, pieceId);
+    const nToma = await nextTakeN(db, env, pieceId, slug, ref, ext);
+    const nombreToma = `${slug.toUpperCase()}_${ref}_T${nToma}.${ext}`;
+    const key = `${slug}/${ref}/${nombreToma}`;
+    await env.DROPS.put(key, file.stream(), { httpMetadata: { contentType: "video/mp4" } });
+    await db.prepare("INSERT INTO assets (piece_id, client_id, r2_key, filename, size) VALUES (?,?,?,?,?)")
+      .bind(pieceId, p.client_id, key, nombreToma, file.size).run();
+    return j({ ok: true, asset_key: key, filename: nombreToma, size: file.size });
+  }
+  if (method === "GET" && pathname === "/api/hooks/transcode-queue") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const { results } = await db.prepare(
+      `SELECT a.id AS take_id, a.piece_id, a.client_id, a.r2_key, a.filename, c.slug
+       FROM assets a JOIN clients c ON c.id = a.client_id
+       WHERE LOWER(a.filename) NOT LIKE '%.mp4'
+       ORDER BY a.id DESC LIMIT 20`
+    ).all();
+    return j({ takes: (results || []).map((r) => ({
+      take_id: r.take_id, piece_id: r.piece_id,
+      download_url: `${env.PUBLIC_BASE}/media/${r.r2_key}`,
+      is_webm: /\.webm$/i.test(r.filename),
+    })) });
+  }
+  if (method === "DELETE" && pathname.match(/^\/api\/hooks\/take\/\d+$/)) {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const tid = Number(pathname.split("/").pop());
+    const row = await db.prepare("SELECT id, r2_key FROM assets WHERE id = ?").bind(tid).first();
+    if (!row) return err("No encontrada", 404);
+    if (env.DROPS) await env.DROPS.delete(row.r2_key);
+    await db.prepare("DELETE FROM assets WHERE id = ?").bind(tid).run();
+    return j({ ok: true });
+  }
+  if (method === "GET" && pathname === "/api/hooks/avisos") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const { results } = await db.prepare(
+      `SELECT a.id, a.texto, a.created_at, c.name AS client_name, c.contacto
+       FROM avisos a JOIN clients c ON c.id = a.client_id WHERE a.status = 'pendiente' ORDER BY a.id LIMIT 50`
+    ).all();
+    return j({ avisos: results });
+  }
+  if (method === "POST" && pathname === "/api/hooks/avisos-marcar") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const b = await req.json().catch(() => ({}));
+    if (!Array.isArray(b.ids) || !b.ids.length) return err("ids[] obligatorio");
+    for (const i of b.ids) await db.prepare("UPDATE avisos SET status = 'enviado' WHERE id = ?").bind(Number(i)).run();
+    return j({ ok: true, marcados: b.ids.length });
+  }
+  if (method === "GET" && pathname === "/api/hooks/pending-drops") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    // T6.7 (fase F): cada drop lleva además el style_proposal del cliente (texto tal cual está en la
+    // columna, el brief de la task ClickUp lo usa) y el title/stage de la pieza. Añade campos al shape
+    // anterior — no quita ni renombra nada (consumidores n8n/watcher compatibles).
+    const { results } = await db.prepare(
+      `SELECT a.id, a.piece_id, a.r2_key, a.filename, a.size, a.uploaded_at, c.name AS client_name, c.slug,
+              p.day, p.title, p.format, p.stage, p.status AS piece_status, c.style_proposal
+       FROM assets a JOIN clients c ON c.id = a.client_id JOIN pieces p ON p.id = a.piece_id
+       ORDER BY a.id DESC LIMIT 50`
+    ).all();
+    return j({ drops: results });
+  }
+
+  // T6.8 (fase F) — la cadena NAS/ClickUp (Miguel pasa la task a «in progress») fuerza «en edición»
+  // en caliente, sin esperar el lazy por fecha de /api/plan. Body: { client_id, video_ref }.
+  // video_ref se acepta en ambos formatos (CF_NNNN nuevo y CF-NNNN de piezas anteriores a la fase F).
+  // No rebaja piezas ya scheduled/published (el hook llega tarde, no deshace la publicación).
+  if (method === "POST" && pathname === "/api/hooks/editing") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const b = await req.json().catch(() => ({}));
+    const clientId = Number(b.client_id);
+    const videoRef = String(b.video_ref || "").trim().toUpperCase();
+    if (!clientId || !videoRef) return err("client_id y video_ref obligatorios");
+    const c = await db.prepare("SELECT id FROM clients WHERE id = ?").bind(clientId).first();
+    if (!c) return err("Cliente no encontrado", 404);
+    const p = await db.prepare(
+      `SELECT id, status FROM pieces WHERE client_id = ? AND (video_ref = ? OR REPLACE(video_ref, '-', '_') = ?)`
+    ).bind(clientId, videoRef, videoRef.replace(/-/g, "_")).first();
+    if (!p) return err("Pieza no encontrada para ese video_ref", 404);
+    if (p.status === "scheduled" || p.status === "published") {
+      return j({ ok: false, piece_id: p.id, status: p.status, changed: false, motivo: "la pieza ya pasó de edición" });
+    }
+    if (p.status !== "editing") {
+      await db.prepare("UPDATE pieces SET status = 'editing', updated_at = datetime('now') WHERE id = ?").bind(p.id).run();
+    }
+    return j({ ok: true, piece_id: p.id, status: "editing", changed: p.status !== "editing" });
+  }
+
+  // T3.1/T3.2 — hook del agente investigador: propone 3 referentes fiables + mapa de 5 del nicho
+  // (decisión 30-09); Pablo valida en /admin. Estados: '' / 'propuesta' / 'aprobada'.
+  if (method === "POST" && pathname === "/api/hooks/referentes-propuesta") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const b = await req.json().catch(() => ({}));
+    const clientId = Number(b.client_id);
+    if (!clientId) return err("client_id obligatorio");
+    const c = await db.prepare("SELECT id FROM clients WHERE id = ?").bind(clientId).first();
+    if (!c) return err("Cliente no encontrado", 404);
+    const nr = normReferentes(b);
+    if (nr.error) return err(nr.error);
+    const json = JSON.stringify({ ...nr.ok, updated_at: new Date().toISOString().slice(0, 19).replace("T", " ") });
+    await db.prepare("UPDATE clients SET referentes_propuestos = ?, referentes_estado = 'propuesta' WHERE id = ?")
+      .bind(json.slice(0, 100000), clientId).run();
+    return j({ ok: true, estado: "propuesta", fiables: nr.ok.fiables.length, mapa: nr.ok.mapa.length });
+  }
+
+  // T2.1/T2.2 — hook del agente de ficha: propone {columna: valor} para la ficha del cliente
+  // (whitelist FICHA_COLS). NO toca el resto de la fila: guarda el JSON en ficha_propuesta y
+  // ficha_estado='propuesta'; Pablo revisa en /admin y aplica (POST /api/admin/client/:id/ficha/aplicar).
+  if (method === "POST" && pathname === "/api/hooks/ficha-propuesta") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const b = await req.json().catch(() => ({}));
+    const clientId = Number(b.client_id);
+    if (!clientId) return err("client_id obligatorio");
+    const c = await db.prepare("SELECT id FROM clients WHERE id = ?").bind(clientId).first();
+    if (!c) return err("Cliente no encontrado", 404);
+    const prop = b.propuesta;
+    if (!prop || typeof prop !== "object" || Array.isArray(prop)) return err("propuesta obligatoria (objeto {columna: valor})");
+    const claves = Object.keys(prop);
+    if (!claves.length) return err("propuesta vacía");
+    const fuera = claves.filter((k) => !FICHA_COLS.includes(k));
+    if (fuera.length) return err("Columnas fuera de la whitelist: " + fuera.join(", "));
+    const limpia = {};
+    for (const k of claves) limpia[k] = String(prop[k] ?? "").slice(0, 100000);
+    const json = JSON.stringify({ ...limpia, updated_at: new Date().toISOString().slice(0, 19).replace("T", " ") });
+    await db.prepare("UPDATE clients SET ficha_propuesta = ?, ficha_estado = 'propuesta' WHERE id = ?")
+      .bind(json.slice(0, 500000), clientId).run();
+    return j({ ok: true, estado: "propuesta", columnas: claves.length });
+  }
+
+  // T7.1-T7.3 (fase G) — hook del watcher NAS: al arrastrar la versión a */3.*_APPROVED/*.mp4 el
+  // watcher hace POST { client_slug, cf_id, version, file }. El PORTAL es la fuente de verdad:
+  // valida cliente por slug y pieza por video_ref, y SOLO programa si la pieza tiene tomas
+  // (REGLA: se postea solo lo grabado — el drag de APPROVED es la prueba de que existe toma).
+  // T7.2: asigna el primer día L-V libre desde max(hoy, day actual de la pieza), ventana 30 días;
+  // un día está ocupado si OTRA pieza del mismo cliente con status != 'published' cae en él.
+  // T7.3: tras programar, resyncCal del cliente (patrón del guardado de plan).
+  if (method === "POST" && pathname === "/api/hooks/approved") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const b = await req.json().catch(() => ({}));
+    const slug = String(b.client_slug || "").trim().toLowerCase();
+    const cfId = String(b.cf_id || "").trim().toUpperCase().replace(/-/g, "_");
+    if (!slug || !cfId) return err("client_slug y cf_id obligatorios");
+    const c = await db.prepare("SELECT id, slug, kw_default FROM clients WHERE lower(slug) = ? AND status = 'active'").bind(slug).first();
+    if (!c) return err("Cliente no encontrado", 404);
+    // cf_id del watcher = CF_NNNN (piezas de fase F) — se acepta también el CF-NNNN antiguo,
+    // normalizando el guión (mismo patrón que /api/hooks/editing)
+    const p = await db.prepare(
+      `SELECT id, day, status, title, video_ref FROM pieces WHERE client_id = ? AND (video_ref = ? OR REPLACE(video_ref, '-', '_') = ?)`
+    ).bind(c.id, cfId, cfId).first();
+    if (!p) return err("Pieza no encontrada para ese cf_id", 404);
+    const toma = await db.prepare("SELECT id FROM assets WHERE piece_id = ? LIMIT 1").bind(p.id).first();
+    if (!toma) return err("La pieza no tiene tomas grabadas — no se programa", 400);
+    if (p.status === "scheduled" || p.status === "published") {
+      // idempotente: el hook llega tarde, no reprograma ni deshace
+      return j({ ok: false, piece_id: p.id, status: p.status, changed: false, motivo: "la pieza ya está " + p.status });
+    }
+    const today = madridToday();
+    const base = p.day && p.day > today ? p.day : today;
+    const { results: otras } = await db.prepare(
+      `SELECT day, status FROM pieces WHERE client_id = ? AND id != ? AND day >= ? AND day <= date(?, '+30 days')`
+    ).bind(c.id, p.id, base, base).all();
+    const ocupadas = new Set((otras || []).filter((r) => r.status !== "published").map((r) => r.day));
+    // UNIQUE(client_id, day) obliga a saltar TAMBIÉN días con pieza published (en la práctica no
+    // existen: published implica day pasado, pero si ocurriera, el UPDATE no puede chocar)
+    const bloqueadas = new Set((otras || []).map((r) => r.day));
+    const d0 = new Date(base + "T00:00:00Z");
+    let slot = null;
+    for (let i = 0; i <= 30 && !slot; i++) {
+      const dd = new Date(d0.getTime() + i * 86400000);
+      const dow = dd.getUTCDay(); // 1=lunes … 5=viernes (patrón del reparto L-V de /api/admin/propose)
+      if (dow < 1 || dow > 5) continue;
+      const iso = dd.toISOString().slice(0, 10);
+      if (ocupadas.has(iso) || bloqueadas.has(iso)) continue;
+      slot = iso;
+    }
+    if (!slot) return err("Sin día L-V libre en los próximos 30 días", 409);
+    await db.prepare("UPDATE pieces SET day = ?, status = 'scheduled', updated_at = datetime('now') WHERE id = ?").bind(slot, p.id).run();
+    resyncCal(db, env, ctx, c.id); // T7.3: el calendario conectado refleja el nuevo día
+    // P1 auto-link: si el cliente tiene kw_default, se garantiza un link de atribución para el
+    // vídeo programado (dedup por client_id + video_ref: si ya existe se reutiliza, si no se crea
+    // con crearLink — misma lógica que /api/admin/links/new — con kw=kw_default). El destino es
+    // env.PUBLIC_BASE (única URL determinista sin campo por cliente; la trazabilidad vive en los
+    // UTM: campaign=kw normalizado, content=video_ref). Un fallo del link no invalida el scheduling.
+    let link = null;
+    const kwDef = String(c.kw_default || "").trim();
+    if (kwDef) {
+      const vref = p.video_ref || cfId; // el valor real de la pieza (trazable contra pieces)
+      const existe = await db.prepare("SELECT id, slug FROM links WHERE client_id = ? AND video_ref = ? LIMIT 1").bind(c.id, vref).first();
+      if (existe) {
+        link = { slug: existe.slug, url: env.PUBLIC_BASE + "/l/" + existe.slug };
+      } else {
+        const l = await crearLink(db, env, { clientId: c.id, videoRef: vref, kw: kwDef.slice(0, 120), destino: env.PUBLIC_BASE, fuente: "instagram" });
+        if (!l.error) link = { slug: l.slug, url: l.url };
+      }
+    }
+    return j({ ok: true, piece_id: p.id, title: p.title, cf_id: cfId, day: slot, status: "scheduled", prev_status: p.status, link });
+  }
+
+  // ---------- hook n8n: sync de winners (conversión/revenue por vídeo, atribución) ----------
+  // POST /api/hooks/winners-sync {rows:[{video_ref, conversions, revenue, kw?}]} — el sync envía
+  // TOTALES acumulados (no incrementos): el UPSERT reemplaza conversions/revenue y last_sync.
+  // Filas sin pieza conocida no cortan el sync: van a ignoradas[] con su motivo (404 parcial).
+  if (method === "POST" && pathname === "/api/hooks/winners-sync") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const b = await req.json().catch(() => ({}));
+    if (!Array.isArray(b.rows)) return err("rows[] obligatorio");
+    let aplicadas = 0;
+    const ignoradas = [];
+    for (const r of b.rows) {
+      const vref = String(r?.video_ref ?? "").trim().slice(0, 40);
+      if (!vref) { ignoradas.push({ video_ref: vref, motivo: "video_ref vacío" }); continue; }
+      const pieza = await db.prepare(
+        "SELECT id, client_id, video_ref FROM pieces WHERE REPLACE(video_ref,'-','_') = REPLACE(?,'-','_') ORDER BY id DESC LIMIT 1"
+      ).bind(vref).first();
+      if (!pieza) { ignoradas.push({ video_ref: vref, motivo: "pieza no encontrada" }); continue; }
+      const kwFila = String(r?.kw ?? "").trim().slice(0, 120);
+      let kw = kwFila;
+      if (!kw) {
+        const lnk = await db.prepare(
+          "SELECT kw FROM links WHERE client_id = ? AND REPLACE(video_ref,'-','_') = REPLACE(?,'-','_') AND kw != '' ORDER BY id DESC LIMIT 1"
+        ).bind(pieza.client_id, vref).first();
+        kw = (lnk && lnk.kw) || "";
+      }
+      await db.prepare(
+        `INSERT INTO winners (client_id, video_ref, kw, conversions, revenue, last_sync)
+         VALUES (?,?,?,?,?, datetime('now'))
+         ON CONFLICT(client_id, video_ref) DO UPDATE SET conversions = excluded.conversions,
+           revenue = excluded.revenue, kw = excluded.kw, last_sync = datetime('now')`
+      ).bind(pieza.client_id, pieza.video_ref, kw, Number(r?.conversions) || 0, Number(r?.revenue) || 0).run();
+      aplicadas++;
+    }
+    return j({ ok: true, aplicadas, ignoradas });
+  }
+
+  // ---------- feedback-escritor (2026-10-03) — el runner marca la reescritura aplicada ----------
+  // POST /api/hooks/aprendizaje-ok {id}: tras subir la pieza reescrita (stage='pieces'), el
+  // runner cierra su cola: aprendizajes.aplicada = 1. Solo acepta filas aún pendientes (idempotente).
+  if (method === "POST" && pathname === "/api/hooks/aprendizaje-ok") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const b = await req.json().catch(() => ({}));
+    const idAp = Number(b?.id);
+    if (!idAp) return err("id obligatorio");
+    const rAp = await db.prepare("UPDATE aprendizajes SET aplicada = 1 WHERE id = ? AND aplicada = 0").bind(idAp).run();
+    if (!((rAp.meta && rAp.meta.changes) > 0)) return err("Aprendizaje no encontrado o ya aplicado", 404);
+    return j({ ok: true, id: idAp, aplicada: 1 });
+  }
+
+  // ---------- P1: pipeline de análisis (máquina de estados en clients.pipeline_status) ----------
+  // '' → 'recoleccion' → 'informe' → 'perfil' → 'playbook' → 'estrategia' → 'redaccion' → 'plan_propuesto'.
+  // Rama YouTube largo (F1/F2): 'yt_recoleccion' → 'yt_redaccion' → 'plan_propuesto' (mismo runner,
+  // arrancada desde /api/admin/client/:id/analizar {rama:"yt"}).
+  // El runner (n8n) ejecuta UNA etapa por ciclo: lee /api/hooks/pipeline-queue y postea el resultado
+  // por /api/hooks/pipeline-result. El worker solo guarda estados y sirve material.
+  // GET /api/hooks/pipeline-queue — clientes con etapa activa, con TODO el contexto que cualquier
+  // etapa pueda necesitar (ficha, referentes, material, recolección, onboarding, resultados previos).
+  // Feedback-escritor (2026-10-03): también entran en cola los clientes con REESCRITURAS PENDIENTES
+  // (aprendizajes.aplicada=0 con piece_id, tipo 'guion') aunque su pipeline esté cerrado o en
+  // plan_propuesto — el job lleva el bloque `reescritura` (la más antigua: id, feedback y pieza
+  // completa) y `aprendizajes` (memoria del cliente, últimos 30) para que el runner ejecute UNA
+  // reescritura en vez de la etapa normal.
+  // ---------- JEV (2026-10-04): cola de recolección con URL exacta + ingesta de material ----------
+  // GET /api/hooks/recoleccion-queue — filas pendientes con la URL EXACTA del perfil (la que JEV
+  // necesita para scrapear): instagram.com/{handle}/ · youtube.com/@canal. JEV polla aquí,
+  // scrapea cada URL y postea el material por recoleccion-material.
+  if (method === "GET" && pathname === "/api/hooks/recoleccion-queue") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const { results } = await db.prepare(
+      `SELECT r.id, r.client_id, c.name AS cliente, r.handle, r.plataforma, r.url
+       FROM pipeline_recoleccion r JOIN clients c ON c.id = r.client_id
+       WHERE c.status = 'active' AND r.estado != 'hecha' AND r.url != ''
+       ORDER BY r.id`
+    ).all();
+    return j({ tareas: results || [] });
+  }
+  // POST /api/hooks/recoleccion-material {client_id, handle, material} — JEV (o el equipo) entrega
+  // el material scrapeado del perfil: marca la fila 'hecha' con el material ([O*]/[Y*] + textos,
+  // transcripciones…). El bloque <MATERIAL> del runner lo consume desde D1 (datos reales).
+  if (method === "POST" && pathname === "/api/hooks/recoleccion-material") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const b = await req.json().catch(() => ({}));
+    const clientId = Number(b.client_id);
+    const handle = String(b.handle || "").trim().slice(0, 61);
+    const material = String(b.material ?? "").slice(0, 400000);
+    if (!clientId || !handle || !material.trim()) return err("client_id, handle y material obligatorios");
+    const row = await db.prepare(
+      "SELECT id FROM pipeline_recoleccion WHERE client_id = ? AND handle = ? AND estado != 'hecha' LIMIT 1"
+    ).bind(clientId, handle).first();
+    if (!row) return err("No hay fila pendiente para ese client_id + handle", 404);
+    await db.prepare(
+      "UPDATE pipeline_recoleccion SET estado = 'hecha', material = ? WHERE id = ?"
+    ).bind(material, row.id).run();
+    return j({ ok: true, fila: row.id, handle });
+  }
+
+  if (method === "GET" && pathname === "/api/hooks/pipeline-queue") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const { results } = await db.prepare(
+      `SELECT c.id, c.name, c.slug, c.pipeline_status, c.pipeline_note,
+              c.nicho, c.strategy, c.voz, c.diferenciador, c.historia, c.preferencias, c.experiencia,
+              c.referentes_propuestos, c.material_bruto, c.material_ready, c.style_proposal,
+              c.nicho_informe, c.perfil_cliente, c.playbook, c.yt_playbook,
+              c.estrategia_medios, c.estrategia_funnel, c.estrategia_estado, c.kw_default,
+              c.ficha_estado, c.referentes_estado,
+              o.call_transcript, o.ana_form, o.investigacion, o.notas, o.web
+       FROM clients c LEFT JOIN onboarding o ON o.client_id = c.id
+       WHERE c.status = 'active' AND (c.pipeline_status IN
+             ('ficha','referentes','recoleccion','informe','perfil','playbook','estrategia','redaccion','yt_recoleccion','yt_redaccion')
+             OR EXISTS (SELECT 1 FROM aprendizajes ax
+                        WHERE ax.client_id = c.id AND ax.aplicada = 0
+                          AND ax.piece_id IS NOT NULL AND ax.tipo = 'guion'))
+       ORDER BY c.id`
+    ).all();
+    const jobs = [];
+    for (const c of results || []) {
+      const rec = await db.prepare(
+        "SELECT id, handle, estado, material, created_at, plataforma, url FROM pipeline_recoleccion WHERE client_id = ? ORDER BY id"
+      ).bind(c.id).all();
+      // feedback-escritor: la reescritura más antigua en cola + memoria de aprendizajes (últimos 30)
+      const reescRow = await db.prepare(
+        "SELECT id, piece_id, texto AS feedback, created_at FROM aprendizajes WHERE client_id = ? AND aplicada = 0 AND piece_id IS NOT NULL AND tipo = 'guion' ORDER BY id LIMIT 1"
+      ).bind(c.id).first();
+      let reescritura = { pendientes: 0, id: null, feedback: "", pieza: null };
+      if (reescRow) {
+        const reescCount = await db.prepare(
+          "SELECT COUNT(*) AS n FROM aprendizajes WHERE client_id = ? AND aplicada = 0 AND piece_id IS NOT NULL AND tipo = 'guion'"
+        ).bind(c.id).first();
+        const piezaR = await db.prepare(
+          "SELECT id, day, title, stage, why, bullets, script, format, caption, gestor_nota, razones, video_ref FROM pieces WHERE id = ?"
+        ).bind(reescRow.piece_id).first();
+        reescritura = {
+          pendientes: reescCount?.n || 0,
+          id: reescRow.id,
+          feedback: reescRow.feedback || "",
+          pieza: piezaR ? { ...piezaR, bullets: jsonArr(piezaR.bullets) } : null,
+        };
+      }
+      const aps = await db.prepare(
+        "SELECT tipo, texto, created_at FROM aprendizajes WHERE client_id = ? ORDER BY id DESC LIMIT 30"
+      ).bind(c.id).all();
+      jobs.push({
+        id: c.id, name: c.name, slug: c.slug,
+        pipeline_status: c.pipeline_status, pipeline_note: c.pipeline_note || "",
+        ficha: {
+          nicho: c.nicho || "", strategy: c.strategy || "", voz: c.voz || "",
+          diferenciador: c.diferenciador || "", historia: c.historia || "",
+          preferencias: c.preferencias || "", experiencia: c.experiencia || "",
+        },
+        referentes_propuestos: c.referentes_propuestos || "",
+        ficha_estado: c.ficha_estado || "", referentes_estado: c.referentes_estado || "",
+        material_bruto: c.material_bruto || "", material_ready: c.material_ready || 0,
+        style_proposal: c.style_proposal || "", // P3: para la etapa perfil (voz/estilo del cliente)
+        recoleccion: (rec.results || []).map((r) => ({ id: r.id, handle: r.handle, estado: r.estado, material: r.material || "", created_at: r.created_at, plataforma: r.plataforma || "instagram", url: r.url || "" })),
+        call_transcript: c.call_transcript || "", ana_form: c.ana_form || "",
+        investigacion: c.investigacion || "", onb_notas: c.notas || "", web: c.web || "",
+        nicho_informe: c.nicho_informe || "", perfil_cliente: c.perfil_cliente || "", playbook: c.playbook || "",
+        yt_playbook: c.yt_playbook || "", // F1/F2: playbook YT (entrada de la etapa yt_redaccion)
+        estrategia_medios: c.estrategia_medios || "", estrategia_funnel: c.estrategia_funnel || "",
+        estrategia_estado: c.estrategia_estado || "", kw_default: c.kw_default || "",
+        reescritura: reescritura, // feedback-escritor: reescritura pendiente despachable (o vacía)
+        aprendizajes: (aps.results || []).map((a) => ({ tipo: a.tipo, texto: a.texto, created_at: a.created_at })),
+      });
+    }
+    return j({ jobs });
+  }
+
+  // POST /api/hooks/pipeline-result {client_id, stage, data} — router de resultados del runner:
+  //   informe|perfil|playbook → JSON a su columna + siguiente estado;
+  //   yt_recoleccion → yt_playbook (rama YT F1) + 'yt_redaccion';
+  //   estrategia → estrategia_medios/funnel + estado='propuesta' + 'redaccion';
+  //   pieces → mismas piezas que POST /api/admin/pieces (upsertPieces, status inicial planned) + 'plan_propuesto'
+  //            (excepción feedback-escritor: POST marcado reescritura:true NO avanza la máquina);
+  //            (también las yt_long de yt_redaccion: el runner postea stage='pieces');
+  //   error {message} → pipeline_note='ERROR: …' sin cambiar el estado (para reintento).
+  if (method === "POST" && pathname === "/api/hooks/pipeline-result") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const b = await req.json().catch(() => ({}));
+    const clientId = Number(b.client_id);
+    const stage = String(b.stage || "").trim();
+    const VALID = ["informe", "perfil", "playbook", "estrategia", "pieces", "yt_recoleccion", "ficha", "referentes", "error"];
+    if (!clientId || !VALID.includes(stage)) {
+      return err("client_id y stage (informe|perfil|playbook|estrategia|pieces|yt_recoleccion|ficha|referentes|error) obligatorios");
+    }
+    const c = await db.prepare("SELECT id, status, pipeline_status FROM clients WHERE id = ?").bind(clientId).first();
+    if (!c) return err("Cliente no encontrado", 404);
+    if (c.status !== "active") return err("Cliente inactivo", 400);
+    const ts = new Date().toISOString().slice(0, 19).replace("T", " ");
+    if (stage === "error") {
+      const msg = String(b.data?.message ?? "").trim().slice(0, 2000);
+      if (!msg) return err("data.message obligatorio en stage=error");
+      await db.prepare("UPDATE clients SET pipeline_note = ? WHERE id = ?")
+        .bind(("ERROR: " + msg).slice(0, 2000), clientId).run();
+      return j({ ok: true, stage, pipeline_status: c.pipeline_status, pipeline_note: "error registrado" });
+    }
+    const data = b.data;
+    if (data === undefined || data === null) return err("data obligatorio");
+    if (stage === "estrategia") {
+      const ne = normEstrategia(data);
+      if (ne.error) return err(ne.error, 400);
+      const sets = ["estrategia_estado = 'propuesta'", "pipeline_status = 'redaccion'", "pipeline_note = ?"];
+      const vals = ["estrategia OK " + ts];
+      if (ne.ok.mediosJson !== null) { sets.unshift("estrategia_medios = ?"); vals.unshift(ne.ok.mediosJson); }
+      if (ne.ok.funnel !== null) { sets.unshift("estrategia_funnel = ?"); vals.unshift(ne.ok.funnel); }
+      await db.prepare(`UPDATE clients SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, clientId).run();
+      return j({ ok: true, stage, pipeline_status: "redaccion" });
+    }
+    if (stage === "ficha") {
+      // circuito de arranque (2026-10-02): la propuesta del agente «Completar ficha» queda en
+      // clients.ficha_propuesta (misma forma y whitelist FICHA_COLS que el hook ficha-propuesta);
+      // Pablo la aplica/descarta en /admin y el aplicar encadena la máquina a 'referentes'.
+      if (!data || typeof data !== "object" || Array.isArray(data)) return err("data (objeto {columna: valor}) obligatorio");
+      const clavesF = Object.keys(data).filter((k) => FICHA_COLS.includes(k));
+      if (!clavesF.length) return err("ficha: ninguna columna válida en la propuesta");
+      const limpiaF = {};
+      for (const k of clavesF) limpiaF[k] = String(data[k] ?? "").slice(0, 100000);
+      const jsonF = JSON.stringify({ ...limpiaF, updated_at: ts });
+      await db.prepare("UPDATE clients SET ficha_propuesta = ?, ficha_estado = 'propuesta', pipeline_note = ? WHERE id = ?")
+        .bind(jsonF.slice(0, 500000), "ficha propuesta " + ts, clientId).run();
+      return j({ ok: true, stage, pipeline_status: "ficha", columnas: clavesF.length });
+    }
+    if (stage === "referentes") {
+      // la propuesta del agente investigador queda en clients.referentes_propuestos (mismo circuito
+      // que el hook /api/hooks/referentes-propuesta) y espera aprobación de Pablo en /admin.
+      const nr = normReferentes(data);
+      if (nr.error) return err(nr.error);
+      const jsonR = JSON.stringify({ ...nr.ok, updated_at: ts });
+      await db.prepare("UPDATE clients SET referentes_propuestos = ?, referentes_estado = 'propuesta', pipeline_note = ? WHERE id = ?")
+        .bind(jsonR.slice(0, 100000), "referentes propuestos " + ts, clientId).run();
+      return j({ ok: true, stage, pipeline_status: "referentes", fiables: nr.ok.fiables.length });
+    }
+    if (stage === "pieces") {
+      const list = Array.isArray(data) ? data : (data && Array.isArray(data.pieces) ? data.pieces : null);
+      if (!list) return err("data (array de piezas) obligatorio");
+      // gates de guiones: las piezas de la redacción entran en 'pendiente' — Pablo las aprueba en
+      // la mesa (PATCH /api/admin/pieces/:id/guion-ok) y 'Enviar quincena' las publica al cliente.
+      const r = await upsertPieces(db, env, ctx, clientId, list, "pendiente");
+      if (r.error) return err(r.error, 400);
+      // feedback-escritor (2026-10-04): el POST de una REESCRITURA (el runner lo marca con
+      // reescritura:true) NO avanza la máquina — la pieza reescrita vuelve a 'pendiente' (mesa)
+      // y el pipeline se queda como esté (un avance pisaría p. ej. la 'redaccion' del plan nuevo).
+      if (b.reescritura) {
+        return j({ ok: true, stage, pipeline_status: c.pipeline_status, reescritura: true, inserted: r.inserted });
+      }
+      await db.prepare("UPDATE clients SET pipeline_status = 'plan_propuesto', pipeline_note = ? WHERE id = ?")
+        .bind("pieces OK " + ts, clientId).run();
+      return j({ ok: true, stage, pipeline_status: "plan_propuesto", inserted: r.inserted });
+    }
+    // informe | perfil | playbook | yt_recoleccion → JSON a su columna + etapa siguiente
+    const COL = { informe: "nicho_informe", perfil: "perfil_cliente", playbook: "playbook", yt_recoleccion: "yt_playbook" };
+    const NEXT = { informe: "perfil", perfil: "playbook", playbook: "estrategia", yt_recoleccion: "yt_redaccion" };
+    await db.prepare(`UPDATE clients SET ${COL[stage]} = ?, pipeline_status = ?, pipeline_note = ? WHERE id = ?`)
+      .bind(JSON.stringify(data).slice(0, 500000), NEXT[stage], stage + " OK " + ts, clientId).run();
+    return j({ ok: true, stage, pipeline_status: NEXT[stage] });
+  }
+
+  // ---------- endpoints cliente ----------
+  if (pathname.startsWith("/api/")) {
+    const isAdmin = pathname.startsWith("/api/admin/");
+    const me = pathname !== "/api/login" && !isAdmin ? await clientFromSession(db, req) : null;
+    if (!me && pathname !== "/api/login" && !isAdmin) {
+      return err("Sesión no válida", 401);
+    }
+
+    if (method === "GET" && pathname === "/api/me") {
+      return j({
+        name: me.name, slug: me.slug, email: me.email, strategy: me.strategy, tier: me.tier || "plan",
+        style_status: me.style_status || "pending",
+        contact: env.PABLO_CONTACT || "mailto:hola@daybydayconsulting.com",
+      });
+    }
+
+    // ---------- pre-onboarding: vídeo de referencia para propuesta de estilo ----------
+    if (method === "POST" && pathname === "/api/style-upload") {
+      if (!env.DROPS) return err("R2 no disponible", 503);
+      const form = await req.formData();
+      const file = form.get("file");
+      if (!file || typeof file === "string") return err("Archivo obligatorio");
+      if (me.style_status === "confirmed") return err("Tu estilo ya está definido — no necesitas subir otro vídeo", 409);
+      const ext = (file.name.match(/\.([a-z0-9]+)$/i) || [, "mp4"])[1].toLowerCase();
+      const key = `${me.slug}/style-ref/${me.slug.toUpperCase()}_REFERENCE.${ext}`;
+      await env.DROPS.put(key, file.stream(), { httpMetadata: { contentType: "video/mp4" } });
+      await db.prepare("UPDATE clients SET style_ref_key = ?, style_status = 'received' WHERE id = ?").bind(key, me.id).run();
+      return j({ ok: true, status: "received" });
+    }
+    if (method === "GET" && pathname === "/api/style-ref") {
+      if (!me.style_ref_key || !env.DROPS) return err("Sin vídeo de referencia", 404);
+      const obj = await env.DROPS.get(me.style_ref_key);
+      if (!obj) return err("No encontrado", 404);
+      return new Response(obj.body, { headers: { "content-type": "video/mp4", "accept-ranges": "bytes" } });
+    }
+
+    if (method === "GET" && pathname === "/api/today") {
+      const today = madridToday();
+      // gates de guiones (2026-10-02): el cliente solo ve piezas review_status='aprobado'
+      // (un guion pendiente de la mesa no existe para él — tampoco la pieza «siguiente»).
+      const p = await db.prepare("SELECT * FROM pieces WHERE client_id = ? AND day = ? AND review_status = 'aprobado'").bind(me.id, today).first();
+      if (p) {
+        const assets = await latestAssets(db, [p.id]);
+        return j({ piece: { ...pieceShape(p), asset: assets[p.id] || null } });
+      }
+      const nx = await db.prepare("SELECT * FROM pieces WHERE client_id = ? AND day >= ? AND status = 'planned' AND review_status = 'aprobado' ORDER BY day LIMIT 1").bind(me.id, today).first();
+      return j({ piece: null, next: pieceShape(nx) });
+    }
+
+    // Gating de quincena (decisión 30-09): se aplica en el RENDER del calendario (pages-client.js renderCal),
+    // NO aquí. /api/plan devuelve el plan (ambas quincenas, con guion, staging y días) porque ESTUDIO
+    // (select de piezas + teleprompter), el uploader y el detalle de MIS VÍDEOS resuelven contra este
+    // payload y la ventana de grabación apunta a la quincena SIGUIENTE. Riesgo aceptado y documentado:
+    // un cliente con devtools puede ver la quincena aún oculta en el JSON; el gating visible es solo de UI.
+    // Gates de guiones (2026-10-02): ADEMÁS se filtra en el SQL — el cliente no ve NINGUNA pieza que no
+    // esté 'aprobado' (la mesa de guiones la aprueba antes; 'Enviar quincena' las publica completas).
+    if (method === "GET" && pathname === "/api/plan") {
+      const today = madridToday();
+      // transiciones lazy: grabado→editing cuando pasa su ventana, scheduled→published cuando pasa el día
+      await db.prepare("UPDATE pieces SET status = 'editing', updated_at = datetime('now') WHERE client_id = ? AND status = 'grabado' AND day < ?").bind(me.id, today).run();
+      await db.prepare("UPDATE pieces SET status = 'published', updated_at = datetime('now') WHERE client_id = ? AND status = 'scheduled' AND day < ?").bind(me.id, today).run();
+      const { results } = await db.prepare("SELECT * FROM pieces WHERE client_id = ? AND review_status = 'aprobado' ORDER BY day").bind(me.id).all();
+      const assets = await latestAssets(db, results.map((p) => p.id));
+      const q = quincenaInfo(today);
+      // piezas de la ventana de grabación (quincena siguiente)
+      const [gy, gm] = [String(q.anioGrabacion), String(q.mesGrabacion).padStart(2, "0")];
+      q.piezasVentana = results.filter((p) => p.day.startsWith(gy + "-" + gm)).length;
+      q.piezasGrabadas = results.filter((p) => p.day.startsWith(gy + "-" + gm) && p.status !== "planned").length;
+      return j({ today, quincena: q, pieces: results.map((p) => ({ ...pieceShape(p), asset: assets[p.id] || null })) });
+    }
+
+    if (method === "GET" && pathname === "/api/assets") {
+      // gates de guiones: las tarjetas/selector de MIS VÍDEOS tampoco muestran piezas sin aprobar
+      const { results } = await db.prepare(
+        `SELECT p.id, p.day, p.title, p.status, p.format, p.stage FROM pieces p WHERE p.client_id = ? AND p.review_status = 'aprobado' ORDER BY p.day`
+      ).bind(me.id).all();
+      const ids = results.map((r) => r.id);
+      let takesByPiece = {};
+      if (ids.length) {
+        const ph = ids.map(() => "?").join(",");
+        const { results: at } = await db.prepare(
+          `SELECT id, piece_id, filename, size, uploaded_at FROM assets WHERE piece_id IN (${ph}) ORDER BY id`
+        ).bind(...ids).all();
+        for (const a of at) (takesByPiece[a.piece_id] = takesByPiece[a.piece_id] || []).push({ id: a.id, filename: a.filename, size: a.size, uploaded_at: a.uploaded_at });
+      }
+      const metrics = await latestMetrics(db, ids);
+      const { results: fb } = await db.prepare(
+        `SELECT f.piece_id, f.vote FROM feedback f JOIN pieces p ON p.id = f.piece_id WHERE p.client_id = ?`
+      ).bind(me.id).all();
+      const votes = {};
+      for (const f of fb) votes[f.piece_id] = f.vote;
+      return j({
+        pieces: results.map((r) => ({ ...r, takes: takesByPiece[r.id] || [], metrics: metrics[r.id] || null, vote: votes[r.id] || null })),
+      });
+    }
+
+    const mTake = pathname.match(/^\/api\/take\/(\d+)$/);
+    if (mTake && (method === "GET" || method === "DELETE")) {
+      const row = await db.prepare(
+        `SELECT a.id, a.r2_key, a.filename, a.piece_id FROM assets a WHERE a.id = ? AND a.client_id = ?`
+      ).bind(Number(mTake[1]), me.id).first();
+      if (!row || !env.DROPS) return err("Vídeo no encontrado", 404);
+      if (method === "DELETE") {
+        await env.DROPS.delete(row.r2_key);
+        await db.prepare("DELETE FROM assets WHERE id = ?").bind(row.id).run();
+        const restantes = await db.prepare("SELECT COUNT(*) AS n FROM assets WHERE piece_id = ?").bind(row.piece_id).first();
+        const p = await db.prepare("SELECT status FROM pieces WHERE id = ?").bind(row.piece_id).first();
+        if (p && p.status === "grabado" && (!restantes || restantes.n === 0)) await db.prepare("UPDATE pieces SET status = 'planned', updated_at = datetime('now') WHERE id = ?").bind(row.piece_id).run();
+        return j({ ok: true });
+      }
+      const disposition = `attachment; filename="${row.filename.replace(/[^\w.\-]/g, "_")}"`;
+      const rangeH = req.headers.get("range");
+      if (rangeH) {
+        const m = /bytes=(\d+)-(\d*)/.exec(rangeH);
+        if (m) {
+          const head = await env.DROPS.head(row.r2_key);
+          if (!head) return err("Vídeo no encontrado", 404);
+          const total = head.size;
+          const start = Number(m[1]);
+          const end = m[2] ? Math.min(Number(m[2]), total - 1) : total - 1;
+          const obj = await env.DROPS.get(row.r2_key, { range: { offset: start, length: end - start + 1 } });
+          if (!obj) return err("Vídeo no encontrado", 404);
+          return new Response(obj.body, {
+            status: 206,
+            headers: {
+              "content-type": obj.httpMetadata?.contentType || "video/mp4",
+              "content-length": String(end - start + 1),
+              "content-range": `bytes ${start}-${end}/${total}`,
+              "accept-ranges": "bytes",
+            },
+          });
+        }
+      }
+      const obj = await env.DROPS.get(row.r2_key);
+      if (!obj) return err("Vídeo no encontrado", 404);
+      const esDescarga = new URL(req.url).searchParams.get("dl") === "1";
+      const headers = { "content-type": obj.httpMetadata?.contentType || "application/octet-stream", "accept-ranges": "bytes" };
+      if (esDescarga) headers["content-disposition"] = disposition;
+      return new Response(obj.body, { headers });
+    }
+
+    if (method === "POST" && pathname === "/api/feedback") {
+      const b = await req.json().catch(() => ({}));
+      if (!b.piece_id || !["mas", "menos"].includes(b.vote)) return err("piece_id y vote (mas|menos) obligatorios");
+      const p = await db.prepare("SELECT id FROM pieces WHERE id = ? AND client_id = ?").bind(Number(b.piece_id), me.id).first();
+      if (!p) return err("Pieza no encontrada", 404);
+      await db.prepare(
+        `INSERT INTO feedback (piece_id, client_id, vote) VALUES (?,?,?)
+         ON CONFLICT(piece_id, client_id) DO UPDATE SET vote = excluded.vote, created_at = datetime('now')`
+      ).bind(Number(b.piece_id), me.id, b.vote).run();
+      return j({ ok: true, vote: b.vote });
+    }
+
+    if (method === "POST" && pathname === "/api/requests") {
+      const b = await req.json().catch(() => ({}));
+      if (!["gancho", "pieza", "sesion", "conexion"].includes(b.tipo)) return err("tipo no válido");
+      await db.prepare("INSERT INTO requests (client_id, tipo, nota, para) VALUES (?,?,?,?)")
+        .bind(me.id, b.tipo, String(b.nota || "").slice(0, 2000), String(b.para || "").slice(0, 10)).run();
+      return j({ ok: true });
+    }
+
+    // ---------- feedback del producto (SOS + roadmap) ----------
+    if (method === "GET" && pathname === "/api/feature-votes") {
+      const { results } = await db.prepare("SELECT nota AS feature, COUNT(*) AS n FROM requests WHERE tipo = 'voto' GROUP BY nota").all();
+      const votos = {};
+      for (const r of results || []) votos[r.feature] = r.n;
+      return j({ votos });
+    }
+
+    if (method === "POST" && pathname === "/api/report") {
+      const b = await req.json().catch(() => ({}));
+      if (!["bug", "feature", "otro"].includes(b.tipo)) return err("tipo no válido");
+      if (!String(b.nota || "").trim()) return err("Cuéntame qué pasa");
+      const nota = `[${b.donde || "?"}] ${String(b.nota).slice(0, 1500)}${b.contexto ? "\n" + String(b.contexto).slice(0, 400) : ""}`;
+      await db.prepare("INSERT INTO requests (client_id, tipo, nota) VALUES (?,?,?)")
+        .bind(me.id, b.tipo, nota).run();
+      return j({ ok: true });
+    }
+    if (method === "POST" && pathname === "/api/feature-vote") {
+      const b = await req.json().catch(() => ({}));
+      const fid = String(b.featureId || "").slice(0, 40);
+      if (!fid) return err("featureId obligatorio");
+      const dup = await db.prepare("SELECT id FROM requests WHERE client_id = ? AND tipo = 'voto' AND nota = ?").bind(me.id, fid).first();
+      if (dup) return j({ ok: true, yaVotada: true });
+      await db.prepare("INSERT INTO requests (client_id, tipo, nota) VALUES (?,?,?)").bind(me.id, "voto", fid).run();
+      const n = await db.prepare("SELECT COUNT(*) AS n FROM requests WHERE tipo = 'voto' AND nota = ?").bind(fid).first();
+      return j({ ok: true, votos: n ? n.n : 1 });
+    }
+
+    if (method === "GET" && pathname === "/api/mycalendar") {
+      let c = await db.prepare("SELECT id, cal_token FROM clients WHERE id = ?").bind(me.id).first();
+      let token = c && c.cal_token;
+      if (!token) {
+        token = randHex(16);
+        await db.prepare("UPDATE clients SET cal_token = ? WHERE id = ?").bind(token, me.id).run();
+      }
+      return j({ url: `${env.PUBLIC_BASE}/api/cal/${token}.ics` });
+    }
+
+    if (method === "GET" && pathname === "/api/cal-connections") {
+      const { results } = await db.prepare("SELECT provider, email, status FROM cal_accounts WHERE client_id = ?").bind(me.id).all();
+      const out = {};
+      for (const r of results || []) out[r.provider] = { conectada: r.status === "activa", email: r.email };
+      return j({ conexiones: out });
+    }
+    if (method === "POST" && pathname === "/api/cal-disconnect") {
+      const b = await req.json().catch(() => ({}));
+      if (!["google", "outlook"].includes(b.provider)) return err("provider no válido");
+      await db.prepare("DELETE FROM cal_accounts WHERE client_id = ? AND provider = ?").bind(me.id, b.provider).run();
+      return j({ ok: true });
+    }
+
+    // ---------- OAuth calendarios (cliente; requieren secrets configurados) ----------
+    if (method === "GET" && pathname === "/api/gcal/connect") {
+      if (!env.GCAL_CLIENT_ID || !env.GCAL_CLIENT_SECRET) {
+        return new Response(htmlAviso("La conexión con Google Calendar estará disponible en breve — Pablo la activa contigo (la infraestructura ya está montada)."), { headers: { "content-type": "text/html; charset=utf-8" } });
+      }
+      const state = randHex(8) + "." + me.id;
+      const auth = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+      auth.searchParams.set("client_id", env.GCAL_CLIENT_ID);
+      auth.searchParams.set("redirect_uri", `${env.PUBLIC_BASE}/api/gcal/callback`);
+      auth.searchParams.set("response_type", "code");
+      auth.searchParams.set("scope", "https://www.googleapis.com/auth/calendar.events openid email");
+      auth.searchParams.set("access_type", "offline");
+      auth.searchParams.set("prompt", "consent");
+      auth.searchParams.set("state", state);
+      return new Response(null, { status: 302, headers: { location: auth.toString() } });
+    }
+    if (method === "GET" && pathname === "/api/gcal/callback") {
+      const u = new URL(req.url);
+      const code = u.searchParams.get("code");
+      const clientId = Number((u.searchParams.get("state") || ".0").split(".").pop());
+      if (!code || !clientId) return new Response(htmlAviso("Callback incompleto."), { headers: { "content-type": "text/html; charset=utf-8" }, status: 400 });
+      const tk = await sfFetch("https://oauth2.googleapis.com/token", {
+        method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ code, client_id: env.GCAL_CLIENT_ID, client_secret: env.GCAL_CLIENT_SECRET, redirect_uri: `${env.PUBLIC_BASE}/api/gcal/callback`, grant_type: "authorization_code" }),
+      }).then((r) => r.json()).catch(() => null);
+      if (!tk || !tk.refresh_token) return new Response(htmlAviso("No se pudo completar el permiso: " + escHtml(tk?.error || "error de Google") + ". Vuelve a intentarlo."), { headers: { "content-type": "text/html; charset=utf-8" }, status: 400 });
+      const email = tk.id_token ? JSON.parse(atob(tk.id_token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).email || "" : "";
+      await upsertCal(db, env, clientId, "google", email || "Google Calendar", tk.refresh_token);
+      resyncCal(db, env, ctx, clientId);
+      return new Response(htmlAviso(ico("check") + " Google Calendar sincronizado con tu plan. Cada pieza aparecerá en tu calendario — cierra esta pestaña.", true), { headers: { "content-type": "text/html; charset=utf-8" } });
+    }
+    if (method === "GET" && pathname === "/api/mscal/connect") {
+      if (!env.MSCAL_CLIENT_ID || !env.MSCAL_CLIENT_SECRET) {
+        return new Response(htmlAviso("La conexión con Outlook estará disponible en breve — Pablo la activa contigo (la infraestructura ya está montada)."), { headers: { "content-type": "text/html; charset=utf-8" } });
+      }
+      const state = randHex(8) + "." + me.id;
+      const auth = new URL("https://login.microsoftonline.com/common/oauth2/v2.0/authorize");
+      auth.searchParams.set("client_id", env.MSCAL_CLIENT_ID);
+      auth.searchParams.set("redirect_uri", `${env.PUBLIC_BASE}/api/mscal/callback`);
+      auth.searchParams.set("response_type", "code");
+      auth.searchParams.set("scope", "offline_access Calendars.ReadWrite User.Read");
+      auth.searchParams.set("state", state);
+      return new Response(null, { status: 302, headers: { location: auth.toString() } });
+    }
+    if (method === "GET" && pathname === "/api/mscal/callback") {
+      const u = new URL(req.url);
+      const code = u.searchParams.get("code");
+      const clientId = Number((u.searchParams.get("state") || ".0").split(".").pop());
+      if (!code || !clientId) return new Response(htmlAviso("Callback incompleto."), { headers: { "content-type": "text/html; charset=utf-8" }, status: 400 });
+      const tk = await sfFetch("https://login.microsoftonline.com/common/oauth2/v2.0/token", {
+        method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ code, client_id: env.MSCAL_CLIENT_ID, client_secret: env.MSCAL_CLIENT_SECRET, redirect_uri: `${env.PUBLIC_BASE}/api/mscal/callback`, grant_type: "authorization_code" }),
+      }).then((r) => r.json()).catch(() => null);
+      if (!tk || !tk.refresh_token) return new Response(htmlAviso("No se pudo completar el permiso: " + escHtml(tk?.error_description || "error de Microsoft")), { headers: { "content-type": "text/html; charset=utf-8" }, status: 400 });
+      let email = "";
+      try {
+        const me2 = await sfFetch("https://graph.microsoft.com/v1.0/me", { headers: { authorization: "Bearer " + tk.access_token } }).then((r) => r.json());
+        email = me2.mail || me2.userPrincipalName || "";
+      } catch (_) {}
+      await upsertCal(db, env, clientId, "outlook", email || "Outlook Calendar", tk.refresh_token);
+      resyncCal(db, env, ctx, clientId);
+      return new Response(htmlAviso(ico("check") + " Outlook sincronizado con tu plan. Cada pieza aparecerá en tu calendario — cierra esta pestaña.", true), { headers: { "content-type": "text/html; charset=utf-8" } });
+    }
+
+    if (method === "GET" && pathname === "/api/myconnection") {
+      const a = await db.prepare("SELECT username, token_exp, status FROM social_accounts WHERE client_id = ? AND platform = 'instagram'").bind(me.id).first();
+      return j(a ? { conectada: a.status === "activa", username: a.username, caduca: a.token_exp } : { conectada: false });
+    }
+
+    // ---------- OAuth Instagram (el cliente conecta la suya desde PRODUCTO) ----------
+    if (method === "GET" && pathname === "/api/myig/connect") {
+      if (!env.IG_APP_ID || !env.IG_APP_SECRET) {
+        return new Response(htmlAviso("La conexión con Instagram estará disponible en breve — Pablo la activa contigo (la infraestructura ya está montada)."), { headers: { "content-type": "text/html; charset=utf-8" } });
+      }
+      const state = randHex(8) + "." + me.id;
+      const auth = new URL("https://www.instagram.com/oauth/authorize");
+      auth.searchParams.set("client_id", env.IG_APP_ID);
+      auth.searchParams.set("redirect_uri", `${env.PUBLIC_BASE}/api/ig/callback`);
+      auth.searchParams.set("response_type", "code");
+      auth.searchParams.set("scope", "instagram_business_basic,instagram_business_content_publish,instagram_business_manage_insights");
+      auth.searchParams.set("state", state);
+      return new Response(null, { status: 302, headers: { location: auth.toString() } });
+    }
+    if (method === "POST" && pathname === "/api/myig/disconnect") {
+      await db.prepare("DELETE FROM social_accounts WHERE client_id = ? AND platform = 'instagram'").bind(me.id).run();
+      return j({ ok: true });
+    }
+
+    // ---------- estado + OAuth YouTube (el cliente conecta su canal desde CONEXIONES; F4) ----------
+    if (method === "GET" && pathname === "/api/myyt") {
+      const a = await db.prepare("SELECT username, token_exp, status FROM social_accounts WHERE client_id = ? AND platform = 'youtube'").bind(me.id).first();
+      return j(a ? { conectada: a.status === "activa", username: a.username, caduca: a.token_exp } : { conectada: false });
+    }
+    if (method === "GET" && pathname === "/api/yt/connect") {
+      if (!env.GCAL_CLIENT_ID || !env.GCAL_CLIENT_SECRET) {
+        return new Response(htmlAviso("La conexión con YouTube estará disponible en breve — Pablo la activa contigo (la infraestructura ya está montada)."), { headers: { "content-type": "text/html; charset=utf-8" } });
+      }
+      const state = randHex(8) + "." + me.id;
+      const auth = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+      auth.searchParams.set("client_id", env.GCAL_CLIENT_ID);
+      auth.searchParams.set("redirect_uri", `${env.PUBLIC_BASE}/api/yt/callback`);
+      auth.searchParams.set("response_type", "code");
+      auth.searchParams.set("scope", "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.force-ssl");
+      auth.searchParams.set("access_type", "offline");
+      auth.searchParams.set("prompt", "consent"); // consent → Google devuelve SIEMPRE refresh_token
+      auth.searchParams.set("state", state);
+      return new Response(null, { status: 302, headers: { location: auth.toString() } });
+    }
+    if (method === "POST" && pathname === "/api/yt/disconnect") {
+      await db.prepare("DELETE FROM social_accounts WHERE client_id = ? AND platform = 'youtube'").bind(me.id).run();
+      return j({ ok: true });
+    }
+
+    // ---------- estado + OAuth TikTok (TT-BUILD; el botón real solo se pinta si hay secrets) ----------
+    if (method === "GET" && pathname === "/api/mytiktok") {
+      const a = await db.prepare("SELECT username, token_exp, status FROM social_accounts WHERE client_id = ? AND platform = 'tiktok'").bind(me.id).first();
+      // disponible = TT_CLIENT_KEY/TT_CLIENT_SECRET presentes en el worker (booleano, sin exponer nada)
+      return j({ disponible: ttConfigurado(env), conectada: !!(a && a.status === "activa"), username: a ? a.username : "", caduca: a ? a.token_exp : "" });
+    }
+    if (method === "GET" && pathname === "/api/tiktok/connect") {
+      if (!ttConfigurado(env)) return new Response(htmlAviso(escHtml(TT_FALTA)), { status: 503, headers: { "content-type": "text/html; charset=utf-8" } });
+      const state = randHex(8) + "." + me.id;
+      const auth = new URL("https://www.tiktok.com/v2/auth/authorize/");
+      auth.searchParams.set("client_key", env.TT_CLIENT_KEY);
+      auth.searchParams.set("response_type", "code");
+      auth.searchParams.set("scope", "user.info.basic,video.upload"); // video.upload = modo borrador (inbox)
+      auth.searchParams.set("redirect_uri", `${env.PUBLIC_BASE}/api/tiktok/callback`);
+      auth.searchParams.set("state", state);
+      return new Response(null, { status: 302, headers: { location: auth.toString() } });
+    }
+    if (method === "POST" && pathname === "/api/tiktok/disconnect") {
+      if (!ttConfigurado(env)) return err(TT_FALTA, 503);
+      await db.prepare("DELETE FROM social_accounts WHERE client_id = ? AND platform = 'tiktok'").bind(me.id).run();
+      return j({ ok: true });
+    }
+    // POST /api/tiktok/post {piece_id}: manda una pieza PROPIA a la bandeja de TikTok como borrador
+    // (ttPostDraft). Es el endpoint de publicación al que apunta la comprobación del smoke: sin
+    // secrets responde 503 con la instrucción (TT_FALTA) ANTES de validar la pieza; con sesión de un
+    // cliente solo puede tocar sus piezas. El trigger admin (/api/admin/tiktok/draft/:pieceId) sigue
+    // para pruebas con cualquier pieza; el post real (Direct Post audited) se cablea a la cola
+    // social-queue cuando la app pase el audit.
+    if (method === "POST" && pathname === "/api/tiktok/post") {
+      if (!ttConfigurado(env)) return err(TT_FALTA, 503);
+      const b = await req.json().catch(() => ({}));
+      const pieceId = Number(b.piece_id);
+      if (!pieceId) return err("piece_id obligatorio");
+      const p = await db.prepare("SELECT id FROM pieces WHERE id = ? AND client_id = ?").bind(pieceId, me.id).first();
+      if (!p) return err("Pieza no encontrada", 404);
+      const r = await ttPostDraft(db, env, me.id, pieceId);
+      if (r.error) return err(r.error, r.status || 502);
+      return j(r);
+    }
+
+    // ---------- notas de estudio del cliente ----------
+    const mNote = pathname.match(/^\/api\/mynote\/(\d+)$/);
+    if (mNote && (method === "GET" || method === "PUT")) {
+      const pieceId = Number(mNote[1]);
+      const p = await db.prepare("SELECT id FROM pieces WHERE id = ? AND client_id = ?").bind(pieceId, me.id).first();
+      if (!p) return err("Pieza no encontrada", 404);
+      if (method === "PUT") {
+        const b = await req.json().catch(() => ({}));
+        await db.prepare(
+          `INSERT INTO piece_notes (client_id, piece_id, notes, script_override) VALUES (?,?,?,?)
+           ON CONFLICT(client_id, piece_id) DO UPDATE SET notes = excluded.notes,
+             script_override = excluded.script_override, updated_at = datetime('now')`
+        ).bind(me.id, pieceId, JSON.stringify(Array.isArray(b.notes) ? b.notes.slice(0, 30) : []), String(b.script_override || "").slice(0, 20000)).run();
+        return j({ ok: true });
+      }
+      const n = await db.prepare("SELECT notes, script_override FROM piece_notes WHERE client_id = ? AND piece_id = ?").bind(me.id, pieceId).first();
+      return j({ notes: n ? JSON.parse(n.notes || "[]") : [], script_override: n ? n.script_override || "" : "" });
+    }
+
+    if (method === "POST" && pathname === "/api/upload") {
+      if (!env.DROPS) return err("El almacenamiento de vídeos (R2) todavía no está activado en la cuenta — avísanos y lo encendemos", 503);
+      const form = await req.formData();
+      const file = form.get("file");
+      const pieceId = Number(form.get("pieceId"));
+      if (!file || typeof file === "string" || !pieceId) return err("Archivo y pieza obligatorios");
+      const p = await db.prepare("SELECT id, day, title, status, video_ref FROM pieces WHERE id = ? AND client_id = ?").bind(pieceId, me.id).first();
+      if (!p) return err("Pieza no encontrada", 404);
+      // convención NAS (T6.1): CLIENTE_CF_NNNN_Tn.ext (toma = MAX(_Tn) de la pieza + 1;
+      // COUNT+1 colisionaba con el flujo Reemplazar — ver nextTakeN)
+      const ext = (file.name.match(/\.([a-z0-9]+)$/i) || [, "mp4"])[1].toLowerCase();
+      const ref = canonRef(p.video_ref, pieceId);
+      const nToma = await nextTakeN(db, env, pieceId, me.slug, ref, ext);
+      const nombreToma = `${me.slug.toUpperCase()}_${ref}_T${nToma}.${ext}`;
+      const key = `${me.slug}/${ref}/${nombreToma}`;
+      await env.DROPS.put(key, file.stream(), { httpMetadata: { contentType: file.type || "video/mp4" } });
+      await db.prepare("INSERT INTO assets (piece_id, client_id, r2_key, filename, size) VALUES (?,?,?,?,?)")
+        .bind(pieceId, me.id, key, nombreToma, file.size).run();
+      await db.prepare("UPDATE pieces SET status = 'grabado', updated_at = datetime('now') WHERE id = ?").bind(pieceId).run();
+      await aviso(db, me.id, pieceId, "Tu vídeo «" + p.title + "» llegó bien — ya está con el equipo de edición.");
+      return j({ ok: true, filename: nombreToma, size: file.size, status: "grabado" });
+    }
+
+    if (method === "GET" && pathname === "/api/analysis") {
+      // gates de guiones: ANÁLISIS también excluye lo no aprobado (sin métricas no pinta nada,
+      // pero el JSON tampoco debe llevar títulos/guiones sin pasar el gate)
+      const { results } = await db.prepare("SELECT * FROM pieces WHERE client_id = ? AND review_status = 'aprobado' ORDER BY day").bind(me.id).all();
+      const ids = results.map((p) => p.id);
+      const metrics = await latestMetrics(db, ids);
+      const assets = await latestAssets(db, ids);
+      const { results: fb } = await db.prepare("SELECT piece_id, vote FROM feedback WHERE client_id = ?").bind(me.id).all();
+      const votes = {};
+      for (const f of fb) votes[f.piece_id] = f.vote;
+      return j({
+        today: madridToday(),
+        pieces: results.map((p) => ({
+          ...pieceShape(p),
+          takeId: assets[p.id] ? p.id : null,
+          metrics: metrics[p.id] || null,
+          vote: votes[p.id] || null,
+        })),
+      });
+    }
+  }
+
+  // ---------- auth admin ----------
+  if (method === "POST" && pathname === "/api/admin/login") {
+    const { code } = await req.json().catch(() => ({}));
+    if (!code || String(code) !== String(env.ADMIN_CODE)) return err("Código incorrecto", 401);
+    return createSession(db, "admin", "admin");
+  }
+
+  if (pathname.startsWith("/api/admin/")) {
+    const s = await requireRole(db, req, "admin");
+    if (!s) return err("No autorizado", 401);
+
+    if (method === "GET" && pathname === "/api/admin/overview") {
+      const clients = await db.prepare(
+        `SELECT c.*, (SELECT COUNT(*) FROM pieces p WHERE p.client_id = c.id) AS pieces_total,
+                (SELECT COUNT(*) FROM pieces p WHERE p.client_id = c.id AND p.status = 'grabado') AS waiting_edit
+         FROM clients c ORDER BY c.id DESC`
+      ).all();
+      const drops = await db.prepare(
+        `SELECT a.*, c.name AS client_name, p.day, p.title FROM assets a
+         JOIN clients c ON c.id = a.client_id JOIN pieces p ON p.id = a.piece_id
+         ORDER BY a.id DESC LIMIT 25`
+      ).all();
+      return j({ clients: clients.results || clients, drops: drops.results || drops });
+    }
+
+    if (method === "GET" && pathname === "/api/admin/inbox") {
+      const { results } = await db.prepare(
+        `SELECT r.id, r.tipo, r.nota, r.status, r.created_at, c.name AS client_name
+         FROM requests r JOIN clients c ON c.id = r.client_id
+         WHERE r.tipo IN ('bug','feature','otro')
+         ORDER BY r.id DESC LIMIT 20`
+      ).all();
+      const { results: votos } = await db.prepare(
+        `SELECT nota AS feature, COUNT(*) AS n FROM requests WHERE tipo = 'voto' GROUP BY nota ORDER BY n DESC LIMIT 10`
+      ).all();
+      const { results: leads } = await db.prepare("SELECT * FROM leads ORDER BY id DESC LIMIT 20").all();
+      return j({ reports: results || [], votos: votos || [], leads: leads || [] });
+    }
+    // alta manual de solicitud (Ana pasa un contacto por teléfono/WhatsApp)
+    if (method === "POST" && pathname === "/api/admin/leads") {
+      const b = await req.json().catch(() => ({}));
+      const v = (x) => String(x ?? "").trim();
+      const nombre = v(b.nombre), email = v(b.email), marca = v(b.marca);
+      if (nombre.length < 2 || nombre.length > 80 || marca.length < 2 || marca.length > 120) return err("Nombre y marca son obligatorios");
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 120) return err("Email no válido");
+      const r = await db.prepare(
+        "INSERT INTO leads (nombre, email, telefono, marca, instagram, mensaje, notas, ip_hash, status) VALUES (?,?,?,?,?,?,?, 'manual', 'recibida')"
+      ).bind(nombre, email, v(b.telefono).slice(0, 40), marca, v(b.instagram).slice(0, 60), v(b.mensaje).slice(0, 1000), v(b.notas).slice(0, 20000)).run();
+      return j({ ok: true, id: r.meta?.last_row_id });
+    }
+
+    const mLead = pathname.match(/^\/api\/admin\/lead\/(\d+)$/);
+    if (mLead && method === "GET") {
+      const l = await db.prepare("SELECT * FROM leads WHERE id = ?").bind(Number(mLead[1])).first();
+      if (!l) return err("Solicitud no encontrada", 404);
+      return j({ lead: l });
+    }
+    if (mLead && method === "PATCH") {
+      const b = await req.json().catch(() => ({}));
+      const ESTADOS = ["recibida", "atendida", "call_venta", "confirmado"];
+      if ("status" in b && !ESTADOS.includes(b.status)) return err("status no válido (recibida, atendida, call_venta, confirmado)");
+      if (!("status" in b) && !("notas" in b) && !("venta_transcript" in b) && !("ana_form" in b)) return err("Nada que actualizar");
+      if ("status" in b) await db.prepare("UPDATE leads SET status = ? WHERE id = ?").bind(b.status, Number(mLead[1])).run();
+      if ("notas" in b) await db.prepare("UPDATE leads SET notas = ? WHERE id = ?").bind(String(b.notas ?? "").slice(0, 100000), Number(mLead[1])).run();
+      if ("venta_transcript" in b) await db.prepare("UPDATE leads SET venta_transcript = ? WHERE id = ?").bind(String(b.venta_transcript ?? "").slice(0, 400000), Number(mLead[1])).run();
+      if ("ana_form" in b) await db.prepare("UPDATE leads SET ana_form = ? WHERE id = ?").bind(String(b.ana_form ?? "").slice(0, 200000), Number(mLead[1])).run();
+      const l = await db.prepare("SELECT * FROM leads WHERE id = ?").bind(Number(mLead[1])).first();
+      return j({ ok: true, lead: l });
+    }
+    if (mLead && method === "DELETE") {
+      await db.prepare("DELETE FROM leads WHERE id = ?").bind(Number(mLead[1])).run();
+      return j({ ok: true });
+    }
+    // P1 — registro de pago en la solicitud: {plan, status, promo} (lo anota Ana/gestor en la
+    // call de venta). plan 'none' borra el plan; status '' limpia el estado.
+    const mLeadPago = pathname.match(/^\/api\/admin\/lead\/(\d+)\/pago$/);
+    if (mLeadPago && method === "PATCH") {
+      const b = await req.json().catch(() => ({}));
+      const p = normPago(b);
+      if (p.error) return err(p.error);
+      const id = Number(mLeadPago[1]);
+      const l = await db.prepare("SELECT id FROM leads WHERE id = ?").bind(id).first();
+      if (!l) return err("Solicitud no encontrada", 404);
+      await db.prepare(`UPDATE leads SET ${p.ok.sets.join(", ")} WHERE id = ?`).bind(...p.ok.vals, id).run();
+      const out = await db.prepare("SELECT id, pago_plan, pago_status, pago_promo FROM leads WHERE id = ?").bind(id).first();
+      return j({ ok: true, lead: out });
+    }
+    // confirmado → cliente: crea el cliente, arranca el onboarding y marca el lead
+    const mConv = pathname.match(/^\/api\/admin\/lead\/(\d+)\/convert$/);
+    if (mConv && method === "POST") {
+      const lead = await db.prepare("SELECT * FROM leads WHERE id = ?").bind(Number(mConv[1])).first();
+      if (!lead) return err("Solicitud no encontrada", 404);
+      if (lead.status !== "confirmado") return err("La solicitud tiene que estar en «confirmado» para crear el cliente");
+      if (lead.client_id) return j({ ok: true, client_id: lead.client_id, code: null, existed: true });
+      const dup = await db.prepare("SELECT id FROM clients WHERE lower(email) = lower(?)").bind(lead.email).first();
+      if (dup) {
+        await db.prepare("UPDATE leads SET status = 'cliente', client_id = ? WHERE id = ?").bind(dup.id, lead.id).run();
+        return j({ ok: true, client_id: dup.id, code: null, existed: true });
+      }
+      const base = String(lead.nombre).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "cliente";
+      const digitos = [...crypto.getRandomValues(new Uint8Array(2))].map((x) => x % 10).join("");
+      const code = base.toUpperCase().slice(0, 8) + "-" + digitos;
+      const h = await sha256hex(code);
+      const contacto = lead.telefono ? "https://wa.me/" + String(lead.telefono).replace(/[^0-9]/g, "") : "";
+      let slug = base, clientId = null;
+      for (let i = 0; i < 5 && clientId === null; i++) {
+        try {
+          const r = await db.prepare("INSERT INTO clients (name, slug, email, code_hash, strategy, contacto) VALUES (?,?,?,?,?,?)")
+            .bind(lead.nombre, slug, lead.email, h, "", contacto).run();
+          clientId = r.meta?.last_row_id;
+        } catch (_) { slug = base + "-" + (i + 2); }
+      }
+      if (!clientId) return err("No se pudo crear el cliente (conflicto de slug)", 500);
+      // la fila nace vacía: el transcript de la call de venta y el form de Ana viajan al onboarding
+      await db.prepare("INSERT INTO onboarding (client_id, lead_id, call_transcript, ana_form) VALUES (?,?,?,?)")
+        .bind(clientId, lead.id, lead.venta_transcript || "", lead.ana_form || "").run();
+      await db.prepare("UPDATE leads SET status = 'cliente', client_id = ? WHERE id = ?").bind(clientId, lead.id).run();
+      return j({ ok: true, client_id: clientId, code });
+    }
+    const mOnb = pathname.match(/^\/api\/admin\/onboarding\/(\d+)$/);
+    if (mOnb && method === "PATCH") {
+      const b = await req.json().catch(() => ({}));
+      const call = String(b.call_transcript ?? "").slice(0, 400000);
+      const ana = String(b.ana_brief ?? "").slice(0, 200000);
+      const anaForm = String(b.ana_form ?? "").slice(0, 200000);
+      const inv = String(b.investigacion ?? "").slice(0, 200000);
+      const notas = String(b.notas ?? "").slice(0, 200000);
+      const web = String(b.web ?? "").slice(0, 2000);
+      await db.prepare(
+        `INSERT INTO onboarding (client_id, call_transcript, ana_brief, ana_form, investigacion, notas, web, updated_at)
+         VALUES (?,?,?,?,?,?,?, datetime('now'))
+         ON CONFLICT(client_id) DO UPDATE SET call_transcript = excluded.call_transcript,
+           ana_brief = excluded.ana_brief, ana_form = excluded.ana_form,
+           investigacion = excluded.investigacion,
+           notas = excluded.notas, web = excluded.web, updated_at = datetime('now')`
+      ).bind(Number(mOnb[1]), call, ana, anaForm, inv, notas, web).run();
+      return j({ ok: true, updated_at: new Date().toISOString().slice(0, 19).replace("T", " ") });
+    }
+
+    if (method === "POST" && pathname === "/api/admin/clients") {
+      const b = await req.json().catch(() => ({}));
+      if (!b.name || !b.email || !b.code) return err("name, email y code obligatorios");
+      const slug = String(b.slug || b.name).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+      const h = await sha256hex(String(b.code));
+      const r = await db.prepare("INSERT INTO clients (name, slug, email, code_hash, strategy) VALUES (?,?,?,?,?)")
+        .bind(b.name, slug, String(b.email).trim(), h, b.strategy || "").run();
+      return j({ ok: true, id: r.meta?.last_row_id, slug });
+    }
+
+    const mC = pathname.match(/^\/api\/admin\/client\/(\d+)$/);
+    if (mC && method === "DELETE") {
+      const id = Number(mC[1]);
+      const c = await db.prepare("SELECT id, slug FROM clients WHERE id = ?").bind(id).first();
+      if (!c) return err("Cliente no encontrado", 404);
+      const { results: pids } = await db.prepare("SELECT id FROM pieces WHERE client_id = ?").bind(id).all();
+      const ids = (pids || []).map((p) => p.id);
+      for (let i = 0; i < ids.length; i += 90) {
+        const ph = ids.slice(i, i + 90).map(() => "?").join(",");
+        const chunk = ids.slice(i, i + 90);
+        await db.prepare(`DELETE FROM feedback WHERE piece_id IN (${ph})`).bind(...chunk).run();
+        await db.prepare(`DELETE FROM metrics WHERE piece_id IN (${ph})`).bind(...chunk).run();
+        await db.prepare(`DELETE FROM piece_notes WHERE piece_id IN (${ph})`).bind(...chunk).run();
+        await db.prepare(`DELETE FROM social_posts WHERE piece_id IN (${ph})`).bind(...chunk).run();
+      }
+      // vídeos del cliente en R2 (tomas + pre-onboarding), bajo el prefijo slug/
+      try {
+        if (env.DROPS) {
+          let cur;
+          do {
+            cur = await env.DROPS.list({ prefix: c.slug + "/" });
+            if (cur.objects.length) await env.DROPS.delete(cur.objects.map((o) => o.key));
+          } while (cur.truncated);
+        }
+      } catch (_) {}
+      await db.prepare("DELETE FROM assets WHERE client_id = ?").bind(id).run();
+      await db.prepare("DELETE FROM pieces WHERE client_id = ?").bind(id).run();
+      await db.prepare("DELETE FROM sessions WHERE subject = ?").bind("client:" + id).run();
+      await db.prepare("DELETE FROM social_accounts WHERE client_id = ?").bind(id).run();
+      await db.prepare("DELETE FROM cal_accounts WHERE client_id = ?").bind(id).run();
+      await db.prepare("DELETE FROM avisos WHERE client_id = ?").bind(id).run();
+      await db.prepare("DELETE FROM requests WHERE client_id = ?").bind(id).run();
+      await db.prepare("DELETE FROM onboarding WHERE client_id = ?").bind(id).run();
+      // si venía de una solicitud, la solicitud vuelve a «confirmado» para poder reconvertir
+      await db.prepare("UPDATE leads SET status = 'confirmado', client_id = NULL WHERE client_id = ?").bind(id).run();
+      await db.prepare("DELETE FROM clients WHERE id = ?").bind(id).run();
+      return j({ ok: true });
+    }
+    if (mC && method === "GET") {
+      const c = await db.prepare("SELECT * FROM clients WHERE id = ?").bind(Number(mC[1])).first();
+      if (!c) return err("Cliente no encontrado", 404);
+      const { results: pieces } = await db.prepare("SELECT * FROM pieces WHERE client_id = ? ORDER BY day").bind(c.id).all();
+      const metrics = await latestMetrics(db, pieces.map((p) => p.id));
+      const pub = pieces.filter((p) => metrics[p.id]);
+      const totales = { vistas: 0, alcance: 0, likes: 0, compartidos: 0 };
+      for (const p of pub) { totales.vistas += metrics[p.id].views; totales.alcance += metrics[p.id].reach; totales.likes += metrics[p.id].likes; totales.compartidos += metrics[p.id].shares; }
+      const top = [...pub].sort((a, b) => metrics[b.id].views - metrics[a.id].views).slice(0, 3)
+        .map((p) => ({ id: p.id, day: p.day, title: p.title, views: metrics[p.id].views, likes: metrics[p.id].likes }));
+      const reqs = await db.prepare("SELECT * FROM requests WHERE client_id = ? ORDER BY id DESC LIMIT 25").bind(c.id).all();
+      const avPend = await db.prepare("SELECT * FROM avisos WHERE client_id = ? AND status = 'pendiente' ORDER BY id DESC LIMIT 25").bind(c.id).all();
+      const fbk = await db.prepare(
+        `SELECT f.piece_id, f.vote FROM feedback f JOIN pieces p ON p.id = f.piece_id WHERE p.client_id = ?`
+      ).bind(c.id).all();
+      const onb = await db.prepare("SELECT * FROM onboarding WHERE client_id = ?").bind(c.id).first();
+      // P2: tareas de recolección del pipeline (handle + plataforma + URL exacta para JEV) para la ficha del admin
+      const recol = await db.prepare(
+        "SELECT id, handle, estado, created_at, plataforma, url FROM pipeline_recoleccion WHERE client_id = ? ORDER BY id"
+      ).bind(c.id).all();
+      return j({
+        client: c,
+        pieces: pieces.map((p) => ({
+          ...pieceShape(p), metrics: metrics[p.id] || null,
+          // capa long del redactor-YT (F2/F4) para la sub-fila YT del editor de /admin
+          titulo_b: p.titulo_b || "", capitulos: p.capitulos || "", tags: jsonArr(p.tags),
+          thumbnail: p.thumbnail || "", shorts: jsonArr(p.shorts), thumb_key: p.thumb_key || "",
+          // mesa de guiones (2026-10-02): la nota del gestor se precarga en el detalle de la pieza
+          gestor_nota: p.gestor_nota || "",
+        })),
+        totales, top,
+        requests: reqs.results || reqs,
+        avisos: avPend.results || avPend,
+        feedback: fbk.results || fbk,
+        onboarding: onb || null,
+        recoleccion: recol.results || [],
+      });
+    }
+    if (mC && method === "PATCH") {
+      const b = await req.json().catch(() => ({}));
+      // name y email NO van por aquí: solo por POST /api/admin/client/:id/acceso, que valida
+      // formato y dedupe (email es UNIQUE y el login compara lower(email) — un PATCH sin
+      // validación rompería el acceso con un 500 en vez de un 409 explicativo).
+      const fields = ["strategy", "nicho", "voz", "diferenciador", "historia", "preferencias", "experiencia", "contacto", "notas", "status", "tier", "style_status", "style_proposal"];
+      const sets = [], vals = [];
+      for (const f of fields) if (f in b) { sets.push(`${f} = ?`); vals.push(String(b[f] ?? "")); }
+      if (!sets.length) return err("Nada que actualizar");
+      vals.push(Number(mC[1]));
+      await db.prepare(`UPDATE clients SET ${sets.join(", ")} WHERE id = ?`).bind(...vals).run();
+      return j({ ok: true });
+    }
+    // Contacto y acceso del cliente: nombre, email (validado + dedupe, case-insensitive como el
+    // login) y código de acceso. El código se guarda como sha256 (code_hash) — en claro SOLO en
+    // la respuesta que lo fija, nunca vuelve a ser legible.
+    const mAcc = pathname.match(/^\/api\/admin\/client\/(\d+)\/acceso$/);
+    if (mAcc && method === "POST") {
+      const b = await req.json().catch(() => ({}));
+      const id = Number(mAcc[1]);
+      const c = await db.prepare("SELECT id, name, slug, email FROM clients WHERE id = ?").bind(id).first();
+      if (!c) return err("Cliente no encontrado", 404);
+      const out = {};
+      if ("name" in b) {
+        const name = String(b.name ?? "").trim().slice(0, 120);
+        if (name.length < 2) return err("Nombre demasiado corto");
+        await db.prepare("UPDATE clients SET name = ? WHERE id = ?").bind(name, id).run();
+        out.name = name;
+      }
+      if ("email" in b) {
+        const email = String(b.email ?? "").trim().toLowerCase().slice(0, 120);
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return err("Email no válido");
+        const dup = await db.prepare("SELECT id FROM clients WHERE lower(email) = ? AND id != ?").bind(email, id).first();
+        if (dup) return err("Ese email ya lo usa otro cliente (id " + dup.id + ")", 409);
+        await db.prepare("UPDATE clients SET email = ? WHERE id = ?").bind(email, id).run();
+        out.email = email;
+      }
+      let codigo = null;
+      if (b.generar) {
+        // mismo formato que la conversión de solicitud: BASE(-slug)-NN
+        const base = String(c.slug || "acceso").toUpperCase().slice(0, 8);
+        codigo = base + "-" + [...crypto.getRandomValues(new Uint8Array(2))].map((x) => x % 10).join("");
+      } else if ("codigo" in b) {
+        codigo = String(b.codigo ?? "").trim();
+        if (codigo.length < 6 || codigo.length > 64) return err("El código debe tener entre 6 y 64 caracteres");
+      }
+      if (codigo) {
+        await db.prepare("UPDATE clients SET code_hash = ? WHERE id = ?").bind(await sha256hex(codigo), id).run();
+        out.codigo = codigo;
+      }
+      if (!Object.keys(out).length) return err("Nada que actualizar (name, email, codigo o generar)");
+      return j({ ok: true, ...out });
+    }
+    // P1 — registro de pago en el cliente (mismo esquema que en la solicitud: plan, estado, promo).
+    const mCPago = pathname.match(/^\/api\/admin\/client\/(\d+)\/pago$/);
+    if (mCPago && method === "PATCH") {
+      const b = await req.json().catch(() => ({}));
+      const p = normPago(b);
+      if (p.error) return err(p.error);
+      const id = Number(mCPago[1]);
+      const c = await db.prepare("SELECT id FROM clients WHERE id = ?").bind(id).first();
+      if (!c) return err("Cliente no encontrado", 404);
+      await db.prepare(`UPDATE clients SET ${p.ok.sets.join(", ")} WHERE id = ?`).bind(...p.ok.vals, id).run();
+      const out = await db.prepare("SELECT id, pago_plan, pago_status, pago_promo FROM clients WHERE id = ?").bind(id).first();
+      return j({ ok: true, client: out });
+    }
+
+    // T3.1/T3.2 — circuito de referentes: la propuesta del agente se aprueba (con edits opcionales)
+    // o se descarta desde /admin. aprobar acepta body vacío (aprueba lo propuesto) o
+    // { fiables, mapa } editados; descartar limpia la propuesta y vuelve al estado ''.
+    const mRef = pathname.match(/^\/api\/admin\/client\/(\d+)\/referentes\/(aprobar|descartar)$/);
+    if (mRef && method === "POST") {
+      const id = Number(mRef[1]);
+      const c = await db.prepare("SELECT id, pipeline_status FROM clients WHERE id = ?").bind(id).first();
+      if (!c) return err("Cliente no encontrado", 404);
+      if (mRef[2] === "descartar") {
+        await db.prepare("UPDATE clients SET referentes_propuestos = '', referentes_estado = '' WHERE id = ?").bind(id).run();
+        return j({ ok: true, estado: "" });
+      }
+      const b = await req.json().catch(() => ({}));
+      let data;
+      if (b.fiables || b.mapa) {
+        const nr = normReferentes(b);
+        if (nr.error) return err(nr.error);
+        data = nr.ok;
+      } else {
+        const cur = await db.prepare("SELECT referentes_propuestos FROM clients WHERE id = ?").bind(id).first();
+        try { data = JSON.parse((cur && cur.referentes_propuestos) || ""); } catch (_) { data = null; }
+        if (!data || !Array.isArray(data.fiables) || !data.fiables.length) return err("No hay propuesta válida que aprobar");
+        data = { fiables: data.fiables, mapa: Array.isArray(data.mapa) ? data.mapa : [], webs: Array.isArray(data.webs) ? data.webs : [] };
+      }
+      // el sufijo [SIN VERIFICAR] se limpia al aprobar (contrato del prompt): lo aprobado queda canónico
+      data = {
+        ...data,
+        fiables: data.fiables.map((f) => ({ ...f, handle: limpiarHandle(f && f.handle) })),
+        mapa: (Array.isArray(data.mapa) ? data.mapa : []).map((m) => ({ ...m, handle: limpiarHandle(m && m.handle) })),
+      };
+      const json = JSON.stringify({ ...data, updated_at: new Date().toISOString().slice(0, 19).replace("T", " ") });
+      await db.prepare("UPDATE clients SET referentes_propuestos = ?, referentes_estado = 'aprobada' WHERE id = ?")
+        .bind(json.slice(0, 100000), id).run();
+      // circuito de arranque (2026-10-02): si la máquina estaba en 'referentes' esperando esta
+      // aprobación, vuelve a '' — el botón «Analizar» del centro de mandos queda disponible.
+      let chain = null;
+      if ((c.pipeline_status || "") === "referentes") {
+        chain = "";
+        await db.prepare("UPDATE clients SET pipeline_status = '', pipeline_note = ? WHERE id = ?")
+          .bind("referentes aprobados " + new Date().toISOString().slice(0, 19).replace("T", " ") + " — listo para Analizar", id).run();
+      }
+      return j({ ok: true, estado: "aprobada", referentes: data, chain });
+    }
+
+    // T2.1/T2.2 — circuito de ficha: la propuesta del agente (clients.ficha_propuesta) se aplica
+    // o se descarta desde /admin. Aplicar respeta los valores existentes no vacíos:
+    // col = COALESCE(NULLIF(TRIM(col), ''), propuesta) solo rellena lo que está vacío
+    // (TRIM alinea el SQL con la detección JS de la línea siguiente: " " cuenta como vacío).
+    const mFicha = pathname.match(/^\/api\/admin\/client\/(\d+)\/ficha\/(aplicar|descartar)$/);
+    if (mFicha && method === "POST") {
+      const id = Number(mFicha[1]);
+      const c = await db.prepare("SELECT id, ficha_propuesta, pipeline_status, referentes_estado FROM clients WHERE id = ?").bind(id).first();
+      if (!c) return err("Cliente no encontrado", 404);
+      if (mFicha[2] === "descartar") {
+        await db.prepare("UPDATE clients SET ficha_propuesta = '', ficha_estado = '' WHERE id = ?").bind(id).run();
+        return j({ ok: true, estado: "" });
+      }
+      let prop;
+      try { prop = JSON.parse(c.ficha_propuesta || ""); } catch (_) { prop = null; }
+      if (!prop || typeof prop !== "object" || Array.isArray(prop)) return err("No hay propuesta pendiente que aplicar");
+      const cols = Object.keys(prop).filter((k) => FICHA_COLS.includes(k));
+      if (!cols.length) return err("La propuesta no contiene columnas válidas");
+      const cur = await db.prepare(`SELECT ${cols.join(", ")} FROM clients WHERE id = ?`).bind(id).first();
+      // vacío alineado con el TRIM de SQL de abajo (solo espacio/tab/LF/CR — NO String.trim(), que quita Unicode: NBSP, \f, \v)
+      const sqlTrim = (v) => String(v ?? "").replace(/^[\t\n\r ]+|[\t\n\r ]+$/g, "");
+      const aplicadas = cols.filter((k) => !cur[k] || sqlTrim(cur[k]) === "");
+      const conservadas = cols.filter((k) => cur[k] && sqlTrim(cur[k]) !== "");
+      const sets = cols.map((k) => `${k} = COALESCE(NULLIF(TRIM(${k}, ' ' || char(9) || char(10) || char(13)), ''), ?)`);
+      await db.prepare(`UPDATE clients SET ${sets.join(", ")}, ficha_estado = 'confirmada', ficha_propuesta = '' WHERE id = ?`)
+        .bind(...cols.map((k) => String(prop[k] ?? "").slice(0, 100000)), id).run();
+      // circuito de arranque (2026-10-02): ficha aplicada → si los referentes aún no están
+      // aprobados, la máquina encadena sola a 'referentes' (el agente investigador los propone
+      // en el siguiente ciclo del runner); si ya lo estaban, vuelve a '' (Analizar disponible).
+      const tsF = new Date().toISOString().slice(0, 19).replace("T", " ");
+      let chain = null;
+      if ((c.pipeline_status || "") === "ficha") {
+        if (c.referentes_estado === "aprobada") {
+          chain = "";
+          await db.prepare("UPDATE clients SET pipeline_status = '', pipeline_note = ? WHERE id = ?")
+            .bind("ficha aplicada " + tsF + " — listo para Analizar", id).run();
+        } else {
+          chain = "referentes";
+          await db.prepare("UPDATE clients SET pipeline_status = 'referentes', pipeline_note = ? WHERE id = ?")
+            .bind("ficha aplicada " + tsF + " — buscando referentes", id).run();
+        }
+      }
+      return j({ ok: true, estado: "confirmada", aplicadas, conservadas, chain });
+    }
+
+    // P1 — POST /api/admin/client/:id/analizar {rama?:"yt"}: arranca el pipeline de análisis. Exige
+    // referentes aprobados (el agente recolecta los @handles fiables) y sin pipeline en marcha; crea
+    // una tarea pipeline_recoleccion por handle (sin duplicar las no hechas) y pasa a 'recoleccion'.
+    // rama="yt" arranca la rama YouTube largo (F1): mismo gate y mismas tareas de recolección, estado
+    // inicial 'yt_recoleccion' (el runner la sirve por pipeline-queue y avanza a yt_redaccion).
+    const mAn = pathname.match(/^\/api\/admin\/client\/(\d+)\/analizar$/);
+    if (mAn && method === "POST") {
+      const id = Number(mAn[1]);
+      const bAn = await req.json().catch(() => ({}));
+      const ramaYt = bAn && bAn.rama === "yt";
+      const c = await db.prepare(
+        "SELECT id, pipeline_status, referentes_propuestos, referentes_estado FROM clients WHERE id = ?"
+      ).bind(id).first();
+      if (!c) return err("Cliente no encontrado", 404);
+      if (c.referentes_estado !== "aprobada") return err("El pipeline exige referentes aprobados — revisa y aprueba la propuesta del agente", 409);
+      if (c.pipeline_status && c.pipeline_status !== "plan_propuesto") {
+        return err("Ya hay un pipeline en marcha (estado: " + c.pipeline_status + ")", 409);
+      }
+      let refs;
+      try { refs = JSON.parse(c.referentes_propuestos || ""); } catch (_) { refs = null; }
+      const fiables = refs && Array.isArray(refs.fiables) ? refs.fiables : [];
+      // el sufijo [SIN VERIFICAR] (modo sin búsqueda del investigador) no es parte del handle:
+      // fuera antes de construir la URL que JEV scrapea (aprobaciones previas a la limpieza en /aprobar)
+      const handles = [...new Set(fiables.map((f) => limpiarHandle(f?.handle)).filter(Boolean))];
+      if (!handles.length) return err("La propuesta aprobada no tiene referentes fiables con handle", 400);
+      for (const h of handles) {
+        const handle = h.slice(0, 61); // mismo techo que normReferentes
+        const pend = await db.prepare(
+          "SELECT id FROM pipeline_recoleccion WHERE client_id = ? AND handle = ? AND estado != 'hecha'"
+        ).bind(id, handle).first();
+        if (!pend) await db.prepare("INSERT INTO pipeline_recoleccion (client_id, handle, plataforma, url) VALUES (?,?,?,?)").bind(
+          id, handle,
+          ramaYt ? "youtube" : "instagram",
+          ramaYt
+            ? (/youtube\.com/.test(handle) ? handle : "https://www.youtube.com/@" + handle.replace(/^@/, ""))
+            : "https://www.instagram.com/" + handle.replace(/^@/, "") + "/"
+        ).run();
+      }
+      const pendientes = await db.prepare(
+        "SELECT COUNT(*) AS n FROM pipeline_recoleccion WHERE client_id = ? AND estado != 'hecha'"
+      ).bind(id).first();
+      await db.prepare("UPDATE clients SET pipeline_status = ?, pipeline_note = '' WHERE id = ?").bind(ramaYt ? "yt_recoleccion" : "recoleccion", id).run();
+      return j({ ok: true, status: ramaYt ? "yt_recoleccion" : "recoleccion", tareas: pendientes?.n || 0 });
+    }
+
+    // P1 — PATCH /api/admin/client/:id/estrategia {medios, funnel, confirmar?}: guarda la propuesta
+    // de estrategia (redactor del agente o ajuste de Pablo en /admin); confirmar=true fija el estado.
+    const mEstr = pathname.match(/^\/api\/admin\/client\/(\d+)\/estrategia$/);
+    if (mEstr && method === "PATCH") {
+      const id = Number(mEstr[1]);
+      const c = await db.prepare("SELECT id FROM clients WHERE id = ?").bind(id).first();
+      if (!c) return err("Cliente no encontrado", 404);
+      const b = await req.json().catch(() => ({}));
+      const tieneDatos = b && ("medios" in b || "funnel" in b);
+      const tieneKw = b && "kw_default" in b;
+      if (!tieneDatos && !b.confirmar && !tieneKw) return err("medios o funnel obligatorio (o confirmar=true / kw_default)");
+      const sets = [], vals = [];
+      if (tieneDatos) {
+        const ne = normEstrategia(b);
+        if (ne.error) return err(ne.error);
+        if (ne.ok.mediosJson !== null) { sets.push("estrategia_medios = ?"); vals.push(ne.ok.mediosJson); }
+        if (ne.ok.funnel !== null) { sets.push("estrategia_funnel = ?"); vals.push(ne.ok.funnel); }
+      }
+      if (b.confirmar) sets.push("estrategia_estado = 'confirmada'");
+      // P2: kw_default del auto-link UTM se guarda por aquí (mismo PATCH, campo opcional)
+      if (tieneKw) {
+        if (typeof b.kw_default !== "string") return err("kw_default: texto");
+        sets.push("kw_default = ?"); vals.push(b.kw_default.trim().slice(0, 120));
+      }
+      await db.prepare(`UPDATE clients SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, id).run();
+      const after = await db.prepare("SELECT estrategia_estado, kw_default FROM clients WHERE id = ?").bind(id).first();
+      return j({ ok: true, estado: after?.estrategia_estado || "", kw_default: after?.kw_default || "" });
+    }
+
+    // P1 — POST /api/admin/client/:id/material {material}: material en bruto (capturas, avisos,
+    // datos del nicho) que el agente de análisis consume vía pipeline-queue. material_ready=1.
+    const mMat = pathname.match(/^\/api\/admin\/client\/(\d+)\/material$/);
+    if (mMat && method === "POST") {
+      const id = Number(mMat[1]);
+      const c = await db.prepare("SELECT id FROM clients WHERE id = ?").bind(id).first();
+      if (!c) return err("Cliente no encontrado", 404);
+      const b = await req.json().catch(() => ({}));
+      const material = String(b?.material ?? "");
+      if (!material.trim()) return err("material obligatorio");
+      await db.prepare("UPDATE clients SET material_bruto = ?, material_ready = 1 WHERE id = ?")
+        .bind(material.slice(0, 200000), id).run();
+      return j({ ok: true, size: Math.min(material.length, 200000) });
+    }
+
+    // Circuito de arranque (2026-10-02): «Completar ficha» (el agente de ficha completa/ordena la
+    // ficha desde el onboarding + presencia digital → propuesta para aprobar) y «Buscar referentes»
+    // (el agente investigador propone fiables + mapa). Ambos mueven la máquina de estados; el runner
+    // (cron */5) ejecuta la etapa en el siguiente ciclo y postea a pipeline-result.
+    const mCF = pathname.match(/^\/api\/admin\/client\/(\d+)\/completar-ficha$/);
+    if (mCF && method === "POST") {
+      const id = Number(mCF[1]);
+      const c = await db.prepare("SELECT id, pipeline_status, ficha_estado FROM clients WHERE id = ?").bind(id).first();
+      if (!c) return err("Cliente no encontrado", 404);
+      const ps = c.pipeline_status || "";
+      if (ps && ps !== "ficha") return err("Hay un pipeline en marcha (estado: " + ps + ") — termínalo antes de completar la ficha", 409);
+      if (ps === "ficha" && c.ficha_estado === "propuesta") return err("Ya hay una propuesta de ficha pendiente — aplícala o descártala antes de relanzar", 409);
+      const tsCF = new Date().toISOString().slice(0, 19).replace("T", " ");
+      await db.prepare("UPDATE clients SET pipeline_status = 'ficha', pipeline_note = ?, ficha_propuesta = '', ficha_estado = '' WHERE id = ?")
+        .bind("ficha: solicitada " + tsCF, id).run();
+      return j({ ok: true, pipeline_status: "ficha" });
+    }
+    const mBR = pathname.match(/^\/api\/admin\/client\/(\d+)\/buscar-referentes$/);
+    if (mBR && method === "POST") {
+      const id = Number(mBR[1]);
+      const c = await db.prepare("SELECT id, pipeline_status, ficha_estado, referentes_estado FROM clients WHERE id = ?").bind(id).first();
+      if (!c) return err("Cliente no encontrado", 404);
+      if (c.referentes_estado === "aprobada") return err("Los referentes ya están aprobados", 409);
+      if (c.referentes_estado === "propuesta") return err("Ya hay una propuesta de referentes pendiente — apruébala o descártala antes de relanzar", 409);
+      const ps = c.pipeline_status || "";
+      if (ps && ps !== "referentes" && ps !== "ficha") return err("Hay un pipeline en marcha (estado: " + ps + ")", 409);
+      if (ps === "ficha" && c.ficha_estado === "propuesta") return err("Aplica o descarta primero la propuesta de ficha pendiente", 409);
+      const tsBR = new Date().toISOString().slice(0, 19).replace("T", " ");
+      await db.prepare("UPDATE clients SET pipeline_status = 'referentes', pipeline_note = ?, referentes_propuestos = '', referentes_estado = '' WHERE id = ?")
+        .bind("referentes: solicitados " + tsBR, id).run();
+      return j({ ok: true, pipeline_status: "referentes" });
+    }
+
+    // ---------- gates de guiones (2026-10-02): centro de mandos, mesa y plan-enviar ----------
+    // GET /api/admin/client/:id/mandos — estado consolidado del journey (13 etapas con estado real
+    // hecha/en_curso/pendiente/bloqueada/error + note), contadores de la mesa de guiones (quincena
+    // propuesta) y pendientes de forense. Alimenta el Centro de mandos de la ficha (absorbe renderPipeline).
+    const mMandos = pathname.match(/^\/api\/admin\/client\/(\d+)\/mandos$/);
+    if (mMandos && method === "GET") {
+      const id = Number(mMandos[1]);
+      const c = await db.prepare(
+        `SELECT id, name, slug, status, pipeline_status, pipeline_note, nicho_informe, perfil_cliente, playbook,
+                estrategia_estado, estrategia_medios, estrategia_funnel, material_ready, material_bruto, kw_default,
+                referentes_estado, ficha_estado
+         FROM clients WHERE id = ?`
+      ).bind(id).first();
+      if (!c) return err("Cliente no encontrado", 404);
+      const mesa = await mesaDe(db, id);
+      const forense = await forenseResumen(db, id);
+      // feedback-escritor: reescrituras en cola del escritor (aprendizajes aplicada=0 con pieza)
+      const reescP = await db.prepare(
+        "SELECT COUNT(*) AS n FROM aprendizajes WHERE client_id = ? AND aplicada = 0 AND piece_id IS NOT NULL AND tipo = 'guion'"
+      ).bind(id).first();
+      const recol = await db.prepare(
+        "SELECT COUNT(*) AS total, SUM(CASE WHEN estado = 'hecha' THEN 1 ELSE 0 END) AS hechas FROM pipeline_recoleccion WHERE client_id = ?"
+      ).bind(id).first();
+      const recolTotal = (recol && recol.total) || 0, recolHechas = Number(recol && recol.hechas) || 0;
+      const ps = c.pipeline_status || "";
+      const ORDER_PS = ["ficha", "referentes", "recoleccion", "informe", "perfil", "playbook", "estrategia", "redaccion", "plan_propuesto", "plan_enviado", "forense"];
+      const idxPs = ORDER_PS.indexOf(ps); // -1 si '' (ciclo cerrado o sin arrancar)
+      // piezas de la quincena en curso (hoy); si no hay, las de la quincena propuesta (mesa)
+      const qHoy = quincenaKeyOf(madridToday());
+      let qJourney = qHoy, piezas = [];
+      let rq = rangoDeQ(qJourney);
+      if (rq) piezas = (await db.prepare("SELECT status, review_status FROM pieces WHERE client_id = ? AND day >= ? AND day <= ?").bind(id, rq[0], rq[1]).all()).results || [];
+      if (!piezas.length && mesa.quincena) {
+        qJourney = mesa.quincena.key; rq = rangoDeQ(qJourney);
+        if (rq) piezas = (await db.prepare("SELECT status, review_status FROM pieces WHERE client_id = ? AND day >= ? AND day <= ?").bind(id, rq[0], rq[1]).all()).results || [];
+      }
+      const nP = piezas.length;
+      const cuenta = (f) => piezas.filter(f).length;
+      const grabadas = cuenta((p) => p.status !== "planned");
+      const montadas = cuenta((p) => ["editing", "scheduled", "published"].includes(p.status));
+      const programadas = cuenta((p) => ["scheduled", "published"].includes(p.status));
+      const publicadas = cuenta((p) => p.status === "published");
+      const chip = (hechas, total) => (total === 0 ? "pendiente" : hechas === total ? "hecha" : hechas > 0 ? "en_curso" : "pendiente");
+      const etapas = [
+        { id: "ficha", label: "Ficha", estado: c.ficha_estado === "confirmada" ? "hecha" : ps === "ficha" ? "en_curso" : "pendiente", note: ps === "ficha" ? (c.ficha_estado === "propuesta" ? "propuesta del agente pendiente de tu aprobación" : "agente completando la ficha…") : (c.ficha_estado === "confirmada" ? "" : "sin completar — «Completar ficha»") },
+        { id: "referentes", label: "Referentes", estado: c.referentes_estado === "aprobada" ? "hecha" : ps === "referentes" ? "en_curso" : (c.referentes_estado === "propuesta" ? "en_curso" : "pendiente"), note: ps === "referentes" ? (c.referentes_estado === "propuesta" ? "propuesta del agente pendiente de tu aprobación" : "agente buscando referentes…") : (c.referentes_estado === "propuesta" ? "propuesta por revisar" : "") },
+        { id: "recoleccion", label: "Recolección", estado: ps === "recoleccion" ? "en_curso" : idxPs > ORDER_PS.indexOf("recoleccion") ? "hecha" : "pendiente", note: recolTotal ? recolHechas + "/" + recolTotal + " referentes recolectados" : "" },
+        { id: "informe", label: "Informe de nicho", estado: c.nicho_informe ? "hecha" : ps === "informe" ? "en_curso" : "pendiente", note: "" },
+        { id: "perfil", label: "Perfil del cliente", estado: c.perfil_cliente ? "hecha" : ps === "perfil" ? "en_curso" : "pendiente", note: "" },
+        { id: "playbook", label: "Playbook", estado: c.playbook ? "hecha" : ps === "playbook" ? "en_curso" : "pendiente", note: "" },
+        { id: "estrategia", label: "Estrategia", estado: c.estrategia_estado === "confirmada" ? "hecha" : (c.estrategia_estado === "propuesta" || ps === "estrategia") ? "en_curso" : "pendiente", note: c.estrategia_estado === "propuesta" ? "propuesta sin confirmar (gate de Pablo)" : "" },
+        { id: "redaccion", label: "Redacción", estado: ps === "redaccion" ? (c.estrategia_estado === "confirmada" ? "en_curso" : "bloqueada") : idxPs > ORDER_PS.indexOf("redaccion") ? "hecha" : "pendiente", note: ps === "redaccion" && c.estrategia_estado !== "confirmada" ? "gate de estrategia sin confirmar" : "" },
+        { id: "plan_propuesto", label: "Propuesta de quincena", estado: ps === "plan_propuesto" ? "en_curso" : ["plan_enviado", "forense"].includes(ps) ? "hecha" : "pendiente", note: ps === "plan_propuesto" ? (mesa.sin_aprobar ? mesa.sin_aprobar + " piezas por revisar en la mesa" : "lista para enviar") : "" },
+        { id: "plan_enviado", label: "Quincena enviada", estado: ["plan_enviado", "forense"].includes(ps) ? "hecha" : "pendiente", note: mesa.quincena ? "quincena " + mesa.quincena.label : "" },
+        { id: "grabacion", label: "Grabación", estado: chip(grabadas, nP), note: nP ? grabadas + "/" + nP + " piezas grabadas" : "sin piezas en la quincena" },
+        { id: "edicion", label: "Edición", estado: chip(montadas, nP), note: nP ? montadas + "/" + nP + " en edición o más" : "" },
+        { id: "programado", label: "Programación", estado: chip(programadas, nP), note: nP ? programadas + "/" + nP + " programadas" : "" },
+        { id: "publicado", label: "Publicación", estado: chip(publicadas, nP), note: nP ? publicadas + "/" + nP + " publicadas" : "" },
+        { id: "forense", label: "Forense", estado: forense.total === 0 ? "pendiente" : forense.pendientes === 0 ? "hecha" : (ps === "forense" || forense.aprobadas > 0 ? "en_curso" : "pendiente"), note: forense.total ? forense.aprobadas + "/" + forense.total + " análisis aprobados" : "sin publicaciones con métricas" },
+      ];
+      const notaErr = /^ERROR:/.test(c.pipeline_note || "") ? c.pipeline_note : "";
+      if (notaErr) {
+        // la etapa en curso (o la primera pendiente) se pinta en rojo con el mensaje del runner
+        let i = etapas.findIndex((e) => e.estado === "en_curso");
+        if (i < 0) i = etapas.findIndex((e) => e.estado === "pendiente");
+        if (i >= 0) { etapas[i].estado = "error"; etapas[i].note = notaErr; }
+      }
+      // acción contextual de la etapa activa (el frontend solo pinta el botón que toque)
+      let accion = null;
+      if (notaErr) accion = { tipo: "reintentar", label: "Reintentar", note: "el runner reintenta solo (cron */5)" };
+      else if (ps === "ficha") accion = c.ficha_estado === "propuesta"
+        ? { tipo: "ficha", label: "Revisar propuesta de ficha", note: "aplícala o descártala" }
+        : null;
+      else if (ps === "referentes") accion = c.referentes_estado === "propuesta"
+        ? { tipo: "referentes", label: "Aprobar referentes", note: "propuesta del agente pendiente" }
+        : null;
+      else if (ps === "plan_propuesto") accion = mesa.sin_aprobar
+        ? { tipo: "mesa", label: "Abrir mesa de guiones", note: mesa.sin_aprobar + " piezas por revisar" }
+        : { tipo: "enviar", label: "Enviar quincena al cliente", note: mesa.quincena ? mesa.quincena.label : "" };
+      else if (c.estrategia_estado === "propuesta") accion = { tipo: "autorizar", label: "Autorizar redacción", note: "confirma la estrategia propuesta" };
+      else if (ps === "forense") accion = { tipo: "forense", label: "Abrir forense", note: forense.pendientes + " análisis pendientes" };
+      else if (!ps) {
+        // circuito de arranque (2026-10-02): ficha → referentes → Analizar
+        const hayPiezas = nP > 0 || mesa.total > 0;
+        if (c.referentes_estado === "aprobada") accion = { tipo: "analizar", label: hayPiezas ? "Volver a correr" : "Analizar", note: "" };
+        else if (c.referentes_estado === "propuesta") accion = { tipo: "referentes", label: "Aprobar referentes", note: "propuesta del agente pendiente" };
+        else if (c.ficha_estado === "confirmada") accion = { tipo: "buscar-referentes", label: "Buscar referentes", note: "el agente propone el nicho" };
+        else accion = { tipo: "completar-ficha", label: "Completar ficha", note: "el agente completa la ficha desde el onboarding" };
+      }
+      return j({
+        client: { id: c.id, name: c.name, slug: c.slug, status: c.status, pipeline_status: ps, pipeline_note: c.pipeline_note || "" },
+        etapas, accion, mesa, forense,
+        reescrituras_pendientes: reescP?.n || 0,
+        referentes: { estado: c.referentes_estado || "" },
+        material: { ready: c.material_ready || 0, size: (c.material_bruto || "").length, kw_default: c.kw_default || "" },
+        estrategia: { estado: c.estrategia_estado || "", medios: jsonArr(c.estrategia_medios).length, funnel: (c.estrategia_funnel || "").length },
+        quincena_journey: { key: qJourney, label: quincenaLabelOf(qJourney), total: nP },
+      });
+    }
+
+    // POST /api/admin/client/:id/plan-enviar — envía la quincena propuesta al cliente (gate de
+    // guiones superado): exige que TODAS las piezas de esa quincena estén aprobadas (0 pendientes
+    // y 0 rechazadas — el cliente ve la quincena aprobada completa), pasa el pipeline a
+    // 'plan_enviado' y resincroniza el calendario conectado. Las piezas sin aprobar de OTRA
+    // quincena no bloquean (FIFO) pero se informan en `otras_q`.
+    const mEnviar = pathname.match(/^\/api\/admin\/client\/(\d+)\/plan-enviar$/);
+    if (mEnviar && method === "POST") {
+      const id = Number(mEnviar[1]);
+      const c = await db.prepare("SELECT id, pipeline_status FROM clients WHERE id = ?").bind(id).first();
+      if (!c) return err("Cliente no encontrado", 404);
+      if (c.pipeline_status === "forense") return err("El ciclo está en forense — apruébalo (o ciérralo) antes de enviar una quincena nueva", 409);
+      const mesa = await mesaDe(db, id);
+      if (!mesa.quincena || !mesa.total) return err("No hay quincena propuesta que enviar (sin piezas)", 409);
+      if (mesa.sin_aprobar) {
+        return j({
+          error: "La quincena " + mesa.quincena.label + " tiene " + mesa.sin_aprobar + " pieza(s) sin aprobar (" + mesa.pendientes + " pendientes, " + mesa.rechazadas + " rechazadas)",
+          quincena: mesa.quincena, pendientes: mesa.pendientes, rechazadas: mesa.rechazadas,
+        }, 409);
+      }
+      const ts = new Date().toISOString().slice(0, 19).replace("T", " ");
+      await db.prepare("UPDATE clients SET pipeline_status = 'plan_enviado', pipeline_note = ? WHERE id = ?")
+        .bind(("plan enviado " + ts + " · " + mesa.quincena.label + " (" + mesa.total + " piezas)").slice(0, 2000), id).run();
+      resyncCal(db, env, ctx, id);
+      return j({ ok: true, pipeline_status: "plan_enviado", quincena: mesa.quincena, piezas: mesa.total, otras_q: mesa.otras_q });
+    }
+
+    if (method === "POST" && pathname === "/api/admin/cal-resync") {
+      const b = await req.json().catch(() => ({}));
+      const cid = Number(b.client_id);
+      if (!cid) return err("client_id obligatorio");
+      return j(await syncCal(db, env, cid));
+    }
+
+    if (method === "POST" && pathname === "/api/admin/pieces") {
+      const b = await req.json().catch(() => ({}));
+      const list = Array.isArray(b) ? b : b.pieces;
+      const clientId = Array.isArray(b) ? null : Number(b.client_id);
+      if (!list?.length || !clientId) return err("client_id y pieces[] obligatorios");
+      // P1: la lógica de upsert vive en upsertPieces (compartida con el hook pipeline-result)
+      // gates de guiones: review:'pendiente' en el body = el guion vuelve a la mesa (botón
+      // Regenerar de la mesa); por defecto 'aprobado' (alta/edición manual de Pablo).
+      const review = !Array.isArray(b) && b.review === "pendiente" ? "pendiente" : "aprobado";
+      const r = await upsertPieces(db, env, ctx, clientId, list, review);
+      if (r.error) return err(r.error);
+      return j({ ok: true, inserted: r.inserted, review });
+    }
+
+    const mPatch = pathname.match(/^\/api\/admin\/pieces\/(\d+)$/);
+    if (mPatch) {
+      const id = Number(mPatch[1]);
+      const b = await req.json().catch(() => ({}));
+      const sets = [], vals = [];
+      if (b.status) {
+        const valid = ["planned", "grabado", "editing", "scheduled", "published"];
+        if (!valid.includes(b.status)) return err("Estado no válido");
+        sets.push("status = ?"); vals.push(b.status);
+      }
+      // titulo_b/capitulos/thumbnail: capa long del redactor-YT (editables desde /admin antes de subir)
+      for (const f of ["day", "title", "stage", "why", "script", "format", "caption", "staging", "titulo_b", "capitulos", "thumbnail"]) {
+        if (f in b) { sets.push(`${f} = ?`); vals.push(String(b[f] ?? "")); }
+      }
+      if (Array.isArray(b.bullets)) { sets.push("bullets = ?"); vals.push(JSON.stringify(b.bullets)); }
+      if (Array.isArray(b.tags)) { sets.push("tags = ?"); vals.push(JSON.stringify(b.tags.map((t) => String(t)).slice(0, 20))); }
+      if (Array.isArray(b.shorts)) { sets.push("shorts = ?"); vals.push(JSON.stringify(b.shorts.slice(0, 8))); }
+      if (sets.length) {
+        sets.push("updated_at = datetime('now')");
+        try {
+          await db.prepare(`UPDATE pieces SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, id).run();
+        } catch (e) {
+          return err("No se pudo guardar (¿día duplicado para este cliente?): " + (e?.message || e), 409);
+        }
+      }
+      if (b.status) {
+        const p = await db.prepare("SELECT client_id, title FROM pieces WHERE id = ?").bind(id).first();
+        const textos = {
+          editing: "Tu pieza «T» ya está en edición.",
+          scheduled: "Tu pieza «T» está programada — sale en la fecha acordada.",
+          published: "¡Tu pieza «T» está publicada! El rendimiento se refleja en Análisis.",
+        };
+        if (p && textos[b.status]) await aviso(db, p.client_id, id, textos[b.status].split("«T»").join("«" + p.title + "»"));
+      }
+      return j({ ok: true });
+    }
+
+    // P1 — PATCH /api/admin/pieces/:id/gestor-nota {nota}: nota del gestor sobre la pieza
+    // (contexto para el agente redactor vía pipeline-queue; no se muestra al cliente).
+    const mNota = pathname.match(/^\/api\/admin\/pieces\/(\d+)\/gestor-nota$/);
+    if (mNota && method === "PATCH") {
+      const id = Number(mNota[1]);
+      const p = await db.prepare("SELECT id, client_id FROM pieces WHERE id = ?").bind(id).first();
+      if (!p) return err("Pieza no encontrada", 404);
+      const b = await req.json().catch(() => ({}));
+      const nota = String(b?.nota ?? "").slice(0, 4000);
+      await db.prepare("UPDATE pieces SET gestor_nota = ?, updated_at = datetime('now') WHERE id = ?").bind(nota, id).run();
+      return j({ ok: true, piece_id: id, client_id: p.client_id });
+    }
+
+    // feedback-escritor (2026-10-03) — PATCH /api/admin/pieces/:id/feedback-escritor {feedback}:
+    // guarda el aprendizaje del gestor (aprendizajes tipo 'guion', aplicada=0 = REESCRITURA EN COLA
+    // para el runner), devuelve la pieza a review_status='pendiente' (gate de mesa) y fija
+    // gestor_nota=feedback (contexto que lee el escritor al reescribir). La reescritura reemplazará
+    // la pieza por day vía stage='pieces' y el runner marcará aplicada=1 (/api/hooks/aprendizaje-ok).
+    const mFE = pathname.match(/^\/api\/admin\/pieces\/(\d+)\/feedback-escritor$/);
+    if (mFE && method === "PATCH") {
+      const id = Number(mFE[1]);
+      const p = await db.prepare("SELECT id, client_id FROM pieces WHERE id = ?").bind(id).first();
+      if (!p) return err("Pieza no encontrada", 404);
+      const b = await req.json().catch(() => ({}));
+      const feedback = String(b?.feedback ?? "").trim();
+      if (feedback.length < 10) return err("feedback obligatorio (mínimo 10 caracteres: qué cambiar y por qué)");
+      const ins = await db.prepare(
+        "INSERT INTO aprendizajes (client_id, piece_id, tipo, texto, aplicada) VALUES (?,?, 'guion', ?, 0)"
+      ).bind(p.client_id, id, feedback.slice(0, 8000)).run();
+      await db.prepare("UPDATE pieces SET review_status = 'pendiente', gestor_nota = ?, updated_at = datetime('now') WHERE id = ?")
+        .bind(feedback.slice(0, 4000), id).run();
+      return j({ ok: true, piece_id: id, client_id: p.client_id, aprendizajes_id: ins.meta?.last_row_id, review_status: "pendiente" });
+    }
+
+    // gates de guiones (2026-10-02) — PATCH /api/admin/pieces/:id/guion-ok {ok, nota?}: aprobar
+    // (ok=true → 'aprobado') o rechazar (ok=false → 'rechazado') el guion de una pieza de la mesa.
+    // Con nota, la nota va a gestor_nota (contexto del redactor: la lee al regenerar/redactar).
+    // El cliente solo ve 'aprobado' — ni pendientes ni rechazadas.
+    const mGuion = pathname.match(/^\/api\/admin\/pieces\/(\d+)\/guion-ok$/);
+    if (mGuion && method === "PATCH") {
+      const id = Number(mGuion[1]);
+      const p = await db.prepare("SELECT id, client_id FROM pieces WHERE id = ?").bind(id).first();
+      if (!p) return err("Pieza no encontrada", 404);
+      const b = await req.json().catch(() => ({}));
+      if (typeof b.ok !== "boolean") return err("ok (true|false) obligatorio");
+      const rs = b.ok ? "aprobado" : "rechazado";
+      const sets = ["review_status = ?", "updated_at = datetime('now')"], vals = [rs];
+      if ("nota" in b) { sets.push("gestor_nota = ?"); vals.push(String(b.nota ?? "").slice(0, 4000)); }
+      await db.prepare(`UPDATE pieces SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, id).run();
+      return j({ ok: true, piece_id: id, client_id: p.client_id, review_status: rs });
+    }
+
+    // F4 — POST /api/admin/pieces/:id/thumb: sube el DISEÑO de thumbnail de una pieza yt_long a R2
+    // (pieces.thumb_key). ytUpload lo fija en YouTube con thumbnails.set al publicar. Límites de
+    // YouTube: jpg/png/webp, ≤2 MB. GET sirve la imagen para revisarla en /admin.
+    const mThumb = pathname.match(/^\/api\/admin\/pieces\/(\d+)\/thumb$/);
+    if (mThumb) {
+      const id = Number(mThumb[1]);
+      const p = await db.prepare("SELECT id, client_id, thumb_key FROM pieces WHERE id = ?").bind(id).first();
+      if (!p) return err("Pieza no encontrada", 404);
+      if (method === "GET") {
+        if (!p.thumb_key || !env.DROPS) return err("Sin thumbnail subido", 404);
+        const o = await env.DROPS.get(p.thumb_key);
+        if (!o) return err("No encontrado", 404);
+        return new Response(o.body, { headers: { "content-type": (o.httpMetadata && o.httpMetadata.contentType) || "image/jpeg", "cache-control": "no-store" } });
+      }
+      if (method === "POST") {
+        if (!env.DROPS) return err("R2 no disponible", 503);
+        const form = await req.formData();
+        const file = form.get("file");
+        if (!file || typeof file === "string") return err("Archivo obligatorio");
+        if (file.size > 2 * 1024 * 1024) return err("La imagen supera los 2 MB que acepta YouTube (thumbnails.set)");
+        const ext = (file.name.match(/\.(jpe?g|png|webp)$/i) || [])[1];
+        if (!ext) return err("Formato no soportado: jpg, png o webp");
+        const extL = ext.toLowerCase() === "jpeg" ? "jpg" : ext.toLowerCase();
+        const slug = (await db.prepare("SELECT slug FROM clients WHERE id = ?").bind(p.client_id).first()).slug;
+        const key = `${slug}/thumb/CF_${id}.${extL}`;
+        const ct = { jpg: "image/jpeg", png: "image/png", webp: "image/webp" }[extL];
+        await env.DROPS.put(key, file.stream(), { httpMetadata: { contentType: ct } });
+        await db.prepare("UPDATE pieces SET thumb_key = ?, updated_at = datetime('now') WHERE id = ?").bind(key, id).run();
+        return j({ ok: true, thumb_key: key, size: file.size });
+      }
+    }
+
+    // F4 — POST /api/admin/yt/upload/:pieceId: trigger manual del upload YouTube (prueba con
+    // @daybydaymkt y reintentos sin n8n). Ejecuta ytUpload síncrono — vídeos grandes pueden
+    // tardar; el camino normal es n8n → /api/hooks/yt-queue + /api/hooks/yt-run.
+    const mYtUp = pathname.match(/^\/api\/admin\/yt\/upload\/(\d+)$/);
+    if (mYtUp && method === "POST") {
+      const id = Number(mYtUp[1]);
+      const p = await db.prepare("SELECT client_id FROM pieces WHERE id = ?").bind(id).first();
+      if (!p) return err("Pieza no encontrada", 404);
+      const r = await ytUpload(db, env, p.client_id, id);
+      if (r.error) return err(r.error, r.status || 502);
+      return j(r);
+    }
+
+    // TT-BUILD — POST /api/admin/tiktok/draft/:pieceId: trigger manual del borrador TikTok
+    // (prueba cuando Pablo cree la app y suba TT_CLIENT_KEY/TT_CLIENT_SECRET). Sin secrets → 503.
+    // El post REAL (audited) se cableará a la cola tipo social-queue, no aquí.
+    const mTtDraft = pathname.match(/^\/api\/admin\/tiktok\/draft\/(\d+)$/);
+    if (mTtDraft && method === "POST") {
+      if (!ttConfigurado(env)) return err(TT_FALTA, 503);
+      const id = Number(mTtDraft[1]);
+      const p = await db.prepare("SELECT client_id FROM pieces WHERE id = ?").bind(id).first();
+      if (!p) return err("Pieza no encontrada", 404);
+      const r = await ttPostDraft(db, env, p.client_id, id);
+      if (r.error) return err(r.error, r.status || 502);
+      return j(r);
+    }
+
+    if (method === "POST" && pathname === "/api/admin/metrics") {
+      const b = await req.json().catch(() => ({}));
+      if (!b.piece_id) return err("piece_id obligatorio");
+      await db.prepare("INSERT INTO metrics (piece_id, views, likes, comments, shares, reach) VALUES (?,?,?,?,?,?)")
+        .bind(Number(b.piece_id), b.views || 0, b.likes || 0, b.comments || 0, b.shares || 0, b.reach || 0).run();
+      const p = await db.prepare("SELECT client_id, title FROM pieces WHERE id = ?").bind(Number(b.piece_id)).first();
+      await db.prepare("UPDATE pieces SET status = 'published', updated_at = datetime('now') WHERE id = ? AND status IN ('planned','grabado','editing','scheduled')").bind(Number(b.piece_id)).run();
+      if (p) await aviso(db, p.client_id, Number(b.piece_id), "¡Tu pieza «" + p.title + "» está publicada! El rendimiento se refleja en Análisis.");
+      return j({ ok: true });
+    }
+
+    const mProp = pathname.match(/^\/api\/admin\/propose\/(\d+)$/);
+    if (mProp && method === "POST") {
+      const cid = Number(mProp[1]);
+      const cli = await db.prepare("SELECT id, name FROM clients WHERE id = ?").bind(cid).first();
+      if (!cli) return err("Cliente no encontrado", 404);
+      // 1) datos: piezas publicadas con métricas + votos ▲▼ + ganchos pedidos
+      const { results: piezas } = await db.prepare("SELECT * FROM pieces WHERE client_id = ?").bind(cid).all();
+      const ids = piezas.map((p) => p.id);
+      const metrics = await latestMetrics(db, ids);
+      const { results: fbs } = await db.prepare("SELECT piece_id, vote FROM feedback WHERE client_id = ?").bind(cid).all();
+      const votes = {};
+      for (const f of fbs) votes[f.piece_id] = f.vote;
+      const pub = piezas.filter((p) => metrics[p.id]).map((p) => ({ ...p, m: metrics[p.id], v: votes[p.id] }));
+      if (pub.length < 1) return err("Este cliente aún no tiene publicaciones con métricas — el motor necesita datos", 409);
+      // 2) ranking: views + bonus por ▲, penalización por ▼
+      const score = (p) => (p.m.views || 0) * (p.v === "mas" ? 1.5 : p.v === "menos" ? 0.4 : 1);
+      pub.sort((a, b) => score(b) - score(a));
+      const ganadores = pub.slice(0, 3);
+      const stageWin = {};
+      for (const p of ganadores) stageWin[p.stage] = (stageWin[p.stage] || 0) + 1;
+      const stageTop = Object.entries(stageWin).sort((a, b) => b[1] - a[1])[0][0];
+      const fmtWin = ganadores[0].format || "reel";
+      const { results: ganchos } = await db.prepare("SELECT nota FROM requests WHERE client_id = ? AND tipo = 'gancho' AND status = 'nuevo'").bind(cid).all();
+      const titulosGanadores = ganadores.map((p) => p.title);
+      // 3) plantillas de ángulos sobre los ganchos ganadores
+      const angulos = [
+        (g) => g,
+        (g) => "La segunda parte que me pediste: " + g,
+        (g) => g.replace(/^\d+\s*(errores?|cosas?|claves?)/i, (m) => m + " (versión avanzada)") || g,
+        (g) => "Nadie te cuenta esto: " + g.charAt(0).toLowerCase() + g.slice(1),
+        (g) => "Lo que aprendí probando: " + g.charAt(0).toLowerCase() + g.slice(1),
+      ];
+      const propuestas = [];
+      let gi = 0, ai = 0;
+      while (propuestas.length < 10) {
+        const base = titulosGanadores[gi % titulosGanadores.length];
+        const ganchoPedido = ganchos && ganchos[propuestas.length % 5] ? null : null;
+        const titulo = angulos[ai % angulos.length](base);
+        if (!propuestas.some((x) => x.title === titulo)) propuestas.push({ title: titulo, base });
+        ai++; if (ai % angulos.length === 0) gi++;
+      }
+      // 4) días: siguiente mes, lunes-viernes, sin chocar con piezas existentes
+      const existentes = new Set(piezas.map((p) => p.day));
+      const hoy = new Date(madridToday() + "T00:00:00Z");
+      let mes = new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth() + 1, 1));
+      const dias = [];
+      while (dias.length < propuestas.length) {
+        const dow = mes.getUTCDay();
+        const iso = mes.toISOString().slice(0, 10);
+        if (dow >= 1 && dow <= 5 && !existentes.has(iso)) dias.push(iso);
+        mes.setUTCDate(mes.getUTCDate() + 1);
+        if (mes.getUTCMonth() === (hoy.getUTCMonth() + 2) % 12) break;
+      }
+      // 5) insertar
+      let n = 0;
+      for (let i = 0; i < propuestas.length && i < dias.length; i++) {
+        const p = propuestas[i];
+        const baseG = ganadores.find((g) => g.title === p.base);
+        const why = "Propuesta del motor: reutiliza el patrón de «" + p.base + "»" + (baseG ? " (" + (baseG.m.views || 0) + " vistas)" : "") + ". Ajusta lo que quieras.";
+        await db.prepare(
+          "INSERT INTO pieces (client_id, day, title, stage, why, bullets, script, format) VALUES (?,?,?,?,?,?,?,?) " +
+          "ON CONFLICT(client_id, day) DO UPDATE SET title=excluded.title, stage=excluded.stage, why=excluded.why, updated_at=datetime('now')"
+        ).bind(cid, dias[i], p.title, stageTop, why, "[]", "", fmtWin).run();
+        n++;
+      }
+      resyncCal(db, env, ctx, cid);
+      return j({ ok: true, propuestas: n, mes: dias[0] ? dias[0].slice(0, 7) : "", ganadoras: titulosGanadores, etapa: stageTop, formato: fmtWin });
+    }
+
+    const mReq = pathname.match(/^\/api\/admin\/requests\/(\d+)$/);
+    if (mReq && method === "PATCH") {
+      const b = await req.json().catch(() => ({}));
+      if (!["nuevo", "hecho"].includes(b.status)) return err("Estado no válido");
+      await db.prepare("UPDATE requests SET status = ? WHERE id = ?").bind(b.status, Number(mReq[1])).run();
+      return j({ ok: true });
+    }
+    const mAv = pathname.match(/^\/api\/admin\/avisos\/(\d+)$/);
+    if (mAv && method === "PATCH") {
+      const b = await req.json().catch(() => ({}));
+      if (!["pendiente", "enviado"].includes(b.status)) return err("Estado no válido");
+      await db.prepare("UPDATE avisos SET status = ? WHERE id = ?").bind(b.status, Number(mAv[1])).run();
+      return j({ ok: true });
+    }
+
+    // ---------- conexión Instagram (ruta manual: token largo pegado por Pablo) ----------
+    const mStyleAdm = pathname.match(/^\/api\/admin\/style-ref\/(\d+)$/);
+    if (mStyleAdm && method === "GET") {
+      const c = await db.prepare("SELECT style_ref_key FROM clients WHERE id = ?").bind(Number(mStyleAdm[1])).first();
+      if (!c || !c.style_ref_key || !env.DROPS) return err("Sin vídeo de referencia", 404);
+      const obj = await env.DROPS.get(c.style_ref_key);
+      if (!obj) return err("No encontrado", 404);
+      return new Response(obj.body, { headers: { "content-type": "video/mp4", "accept-ranges": "bytes" } });
+    }
+
+    const mSoc = pathname.match(/^\/api\/admin\/social\/(\d+)$/);
+    if (mSoc && method === "GET") {
+      const a = await db.prepare("SELECT ig_user_id, username, token_exp, status, updated_at FROM social_accounts WHERE client_id = ? AND platform = 'instagram'").bind(Number(mSoc[1])).first();
+      return j({ connection: a || null });
+    }
+    if (mSoc && method === "POST") {
+      const b = await req.json().catch(() => ({}));
+      if (!b.token) return err("token obligatorio");
+      // validar antes de guardar; token de Instagram Login se resuelve con /me, el legacy de FB-Login necesita ig_user_id
+      let v = await sfFetch(`https://graph.instagram.com/v21.0/me?fields=id,username&access_token=${encodeURIComponent(b.token)}`).then((r) => r.json()).catch(() => null);
+      let uid = v && !v.error && v.id ? String(v.id) : null;
+      let uname = v && v.username ? v.username : "";
+      if (!uid && b.ig_user_id) {
+        v = await sfFetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(b.ig_user_id)}?fields=username&access_token=${encodeURIComponent(b.token)}`).then((r) => r.json()).catch(() => null);
+        if (!v || v.error) return err("Token no válido para esa cuenta IG: " + (v?.error?.message || "sin respuesta de Meta"));
+        uid = String(b.ig_user_id); uname = v.username || uname;
+      }
+      if (!uid) return err("Token no válido para esa cuenta IG: " + (v?.error?.message || "sin respuesta de Meta"));
+      const exp = new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10);
+      await db.prepare(
+        `INSERT INTO social_accounts (client_id, platform, ig_user_id, username, token_enc, token_exp, status)
+         VALUES (?,?,?,?,?,?, 'activa')
+         ON CONFLICT(client_id, platform) DO UPDATE SET ig_user_id = excluded.ig_user_id,
+           username = excluded.username, token_enc = excluded.token_enc, token_exp = excluded.token_exp,
+           status = 'activa', updated_at = datetime('now')`
+      ).bind(Number(mSoc[1]), "instagram", uid, uname || b.username || "", await encryptToken(env, b.token), exp).run();
+      return j({ ok: true, ig_user_id: uid, username: uname || b.username || "", caduca: exp });
+    }
+    if (mSoc && method === "DELETE") {
+      await db.prepare("DELETE FROM social_accounts WHERE client_id = ? AND platform = 'instagram'").bind(Number(mSoc[1])).run();
+      return j({ ok: true });
+    }
+
+    // ---------- links de atribución (kw → vídeo → link trazable con UTM) ----------
+    // POST /api/admin/links/new {video_ref, kw, destino, utm_source?}: valida la pieza por video_ref
+    // (acepta CF-XXXX y CF_NNNN: REPLACE('-','_') por la convención de fase F), genera slug de 7
+    // base62 con reintentos por colisión contra la UNIQUE y añade utm_source/medium/campaign/content.
+    if (method === "POST" && pathname === "/api/admin/links/new") {
+      const b = await req.json().catch(() => ({}));
+      const v = (x) => String(x ?? "").trim();
+      const videoRef = v(b.video_ref).slice(0, 40);
+      const destino = v(b.destino).slice(0, 2000);
+      const kw = v(b.kw).slice(0, 120);
+      const fuente = (v(b.utm_source) || "instagram").slice(0, 60);
+      if (!videoRef || !destino) return err("video_ref y destino obligatorios");
+      if (!/^https?:\/\/.+/i.test(destino)) return err("destino debe ser una URL http(s)");
+      const pieza = await db.prepare(
+        "SELECT id, client_id, video_ref FROM pieces WHERE REPLACE(video_ref,'-','_') = REPLACE(?,'-','_') ORDER BY id DESC LIMIT 1"
+      ).bind(videoRef).first();
+      if (!pieza) return err("No existe ninguna pieza con ese video_ref", 404);
+      const vref = pieza.video_ref || videoRef; // el valor real de la pieza (trazable contra pieces)
+      const link = await crearLink(db, env, { clientId: pieza.client_id, videoRef: vref, kw, destino, fuente });
+      if (link.error) return err(link.error, 500);
+      return j({ ok: true, id: link.id, slug: link.slug, url: link.url, final_url: link.final_url });
+    }
+    if (method === "GET" && pathname === "/api/admin/links") {
+      return j({ links: await listaLinks(db) });
+    }
+    const mDelLink = pathname.match(/^\/api\/admin\/links\/(\d+)$/);
+    if (mDelLink && method === "DELETE") {
+      await db.prepare("DELETE FROM links WHERE id = ?").bind(Number(mDelLink[1])).run();
+      return j({ ok: true });
+    }
+
+    // GET /api/admin/attribucion — panel de atribución: links + winners con views de la pieza
+    // (ratio €/1k vistas lo calcula el front). piezas[] alimenta el desplegable del form «Crear link».
+    if (method === "GET" && pathname === "/api/admin/attribucion") {
+      const links = await listaLinks(db);
+      const { results: winners } = await db.prepare(
+        `SELECT w.id, w.client_id, w.video_ref, w.kw, w.conversions, w.revenue, w.last_sync, c.name AS client_name
+         FROM winners w JOIN clients c ON c.id = w.client_id
+         ORDER BY w.revenue DESC, w.id DESC LIMIT 200`
+      ).all();
+      // video_ref canónico → piece_id (la pieza más reciente gana; video_ref es único por cliente)
+      const pidPorRef = new Map();
+      const { results: pies } = await db.prepare("SELECT id, client_id, video_ref FROM pieces WHERE video_ref != '' ORDER BY id DESC").all();
+      for (const p of pies) pidPorRef.set(p.client_id + ":" + canonRef(p.video_ref, p.id), p.id);
+      const idsWinners = [];
+      for (const w of winners || []) {
+        const pid = pidPorRef.get(w.client_id + ":" + canonRef(w.video_ref, w.id));
+        w.piece_id = pid || null;
+        if (pid) idsWinners.push(pid);
+      }
+      const metrics = await latestMetrics(db, idsWinners);
+      for (const w of winners || []) w.views = w.piece_id && metrics[w.piece_id] ? metrics[w.piece_id].views : null;
+      // P2: la nota del gestor viaja con el winner para precargar el input de la UI
+      if (idsWinners.length) {
+        const ph = idsWinners.map(() => "?").join(",");
+        const { results: notas } = await db.prepare(`SELECT id, gestor_nota FROM pieces WHERE id IN (${ph})`).bind(...idsWinners).all();
+        const notaMap = {};
+        for (const n of notas || []) notaMap[n.id] = n.gestor_nota || "";
+        for (const w of winners || []) w.gestor_nota = w.piece_id ? (notaMap[w.piece_id] || "") : null;
+      }
+      const { results: piezas } = await db.prepare(
+        `SELECT p.id, p.client_id, p.video_ref, p.title, c.name AS client_name
+         FROM pieces p JOIN clients c ON c.id = p.client_id
+         WHERE p.video_ref != '' ORDER BY c.name, p.id DESC LIMIT 500`
+      ).all();
+      return j({ links, winners: winners || [], piezas: piezas || [] });
+    }
+
+    // ---------- gates de guiones (2026-10-02): forense (vista GLOBAL de Ana) ----------
+    // GET /api/admin/forense — top performers de TODOS los clientes: piezas publicadas con métricas
+    // de los últimos 60 días por cliente (top por views), con € / conversiones (winners), las 4
+    // razones AI (o el why si la pieza es anterior) y la ficha forense si existe. El volcado al loop
+    // (playbook) SOLO ocurre al aprobar el análisis.
+    if (method === "GET" && pathname === "/api/admin/forense") {
+      const { results: cls } = await db.prepare("SELECT id, name, slug, pipeline_status FROM clients WHERE status = 'active' ORDER BY name").all();
+      const clientes = [];
+      const totales = { clientes: 0, piezas: 0, pendientes: 0, aprobadas: 0 };
+      for (const cl of cls || []) {
+        const cands = await forenseCandidatas(db, cl.id);
+        if (!cands.length) continue;
+        const pend = cands.filter((x) => !x.forense || !x.forense.aprobada).length;
+        clientes.push({
+          client_id: cl.id, name: cl.name, slug: cl.slug, pipeline_status: cl.pipeline_status || "",
+          abierto: pend > 0, total: cands.length, pendientes: pend, aprobadas: cands.length - pend,
+          piezas: cands.slice(0, 20), // top 20 por views para la vista; los contadores van sobre TODAS
+        });
+        totales.clientes++; totales.piezas += cands.length; totales.pendientes += pend; totales.aprobadas += cands.length - pend;
+      }
+      clientes.sort((a, b) => (b.pendientes - a.pendientes) || String(a.name).localeCompare(String(b.name)));
+      return j({ clientes, totales, ventana_dias: FORENSE_DIAS });
+    }
+    // POST /api/admin/forense/:piece_id {hook_ok,tema_ok,tono_ok,cta_ok,nota,aprendizaje,revisor?}:
+    // guarda/actualiza la ficha forense de una pieza (veredictos ok|regular|mal, aprendizaje y
+    // revisor). UPSERT parcial: solo pisa los campos enviados. Si el cliente venía de un ciclo
+    // enviado, el ciclo pasa a 'forense' (queda en revisión hasta que se apruebe todo).
+    const mForense = pathname.match(/^\/api\/admin\/forense\/(\d+)$/);
+    if (mForense && method === "POST") {
+      const pieceId = Number(mForense[1]);
+      const p = await db.prepare("SELECT id, client_id, title, day FROM pieces WHERE id = ?").bind(pieceId).first();
+      if (!p) return err("Pieza no encontrada", 404);
+      const b = await req.json().catch(() => ({}));
+      const campos = {};
+      for (const f of ["hook_ok", "tema_ok", "tono_ok", "cta_ok"]) {
+        if (f in b) {
+          const v = String(b[f] ?? "").trim().toLowerCase();
+          if (!["ok", "regular", "mal", ""].includes(v)) return err(f + " no válido (ok|regular|mal|'')");
+          campos[f] = v;
+        }
+      }
+      if ("nota" in b) campos.nota = String(b.nota ?? "").slice(0, 4000);
+      if ("aprendizaje" in b) campos.aprendizaje = String(b.aprendizaje ?? "").slice(0, 8000);
+      if ("revisor" in b) campos.revisor = String(b.revisor ?? "").slice(0, 60);
+      const keys = Object.keys(campos);
+      if (!keys.length) return err("nada que guardar (hook_ok, tema_ok, tono_ok, cta_ok, nota, aprendizaje, revisor)");
+      const ciclo = quincenaKeyOf(p.day) || "";
+      const upd = await db.prepare(
+        `UPDATE forense SET ${keys.map((k) => k + " = ?").join(", ")}, revisada = 1, updated_at = datetime('now') WHERE piece_id = ?`
+      ).bind(...keys.map((k) => campos[k]), pieceId).run();
+      if (!((upd.meta && upd.meta.changes) > 0)) {
+        const cols = ["piece_id", "client_id", "ciclo", "revisada", ...keys];
+        try {
+          await db.prepare(`INSERT INTO forense (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(",")})`)
+            .bind(pieceId, p.client_id, ciclo, 1, ...keys.map((k) => campos[k])).run();
+        } catch (_) { /* carrera con otra escritura: la fila existe, el UPDATE volverá */ }
+      }
+      // el ciclo del cliente entra en revisión forense (solo si venía de un ciclo enviado/propuesto)
+      const cl = await db.prepare("SELECT id, pipeline_status FROM clients WHERE id = ?").bind(p.client_id).first();
+      let pipelineStatus = cl ? cl.pipeline_status || "" : "";
+      if (cl && ["plan_propuesto", "plan_enviado"].includes(cl.pipeline_status)) {
+        await db.prepare("UPDATE clients SET pipeline_status = 'forense' WHERE id = ?").bind(cl.id).run();
+        pipelineStatus = "forense";
+      }
+      return j({ ok: true, piece_id: pieceId, client_id: p.client_id, ciclo, campos: keys, pipeline_status: pipelineStatus });
+    }
+    // POST /api/admin/forense/:piece_id/aprobar — cierra el análisis forense de una pieza:
+    // aprobada=1 + volcado del aprendizaje a clients.playbook (sección aprendizajes_validados),
+    // que el pipeline-queue ya sirve a la siguiente redacción → loop cerrado. Cuando no queda
+    // ninguna candidata pendiente del cliente, el ciclo se cierra (pipeline_status vuelve a '').
+    const mForenseOk = pathname.match(/^\/api\/admin\/forense\/(\d+)\/aprobar$/);
+    if (mForenseOk && method === "POST") {
+      const pieceId = Number(mForenseOk[1]);
+      const p = await db.prepare("SELECT id, client_id, title, day FROM pieces WHERE id = ?").bind(pieceId).first();
+      if (!p) return err("Pieza no encontrada", 404);
+      const f = await db.prepare("SELECT * FROM forense WHERE piece_id = ?").bind(pieceId).first();
+      if (!f) return err("No hay análisis forense guardado para esa pieza — guarda los veredictos primero", 409);
+      const b = await req.json().catch(() => ({}));
+      const aprendizaje = String(("aprendizaje" in b ? b.aprendizaje : f.aprendizaje) ?? "").trim();
+      if (!aprendizaje) return err("Guarda el aprendizaje antes de aprobar (es lo que se vuelca al playbook)", 409);
+      const revisor = String(("revisor" in b ? b.revisor : f.revisor) ?? "").slice(0, 60);
+      await db.prepare("UPDATE forense SET aprobada = 1, revisada = 1, aprendizaje = ?, revisor = ?, updated_at = datetime('now') WHERE piece_id = ?")
+        .bind(aprendizaje.slice(0, 8000), revisor, pieceId).run();
+      const c = await db.prepare("SELECT id, playbook, pipeline_status FROM clients WHERE id = ?").bind(p.client_id).first();
+      const ciclo = f.ciclo || quincenaKeyOf(p.day) || "";
+      const entrada = {
+        fecha: madridToday(), piece_id: pieceId, titulo: p.title,
+        ciclo, ciclo_label: quincenaLabelOf(ciclo) || ciclo, aprendizaje: aprendizaje.slice(0, 8000),
+        veredictos: { hook: f.hook_ok || "", tema: f.tema_ok || "", tono: f.tono_ok || "", cta: f.cta_ok || "" },
+        revisor,
+      };
+      const playbook = playbookConAprendizaje(c ? c.playbook : "", entrada);
+      const cands = await forenseCandidatas(db, p.client_id);
+      const pendientes = cands.filter((x) => !x.forense || !x.forense.aprobada).length;
+      const ts = new Date().toISOString().slice(0, 19).replace("T", " ");
+      const sets = ["playbook = ?"], vals = [playbook];
+      let cicloCerrado = false;
+      if (pendientes === 0 && c && c.pipeline_status === "forense") {
+        sets.push("pipeline_status = ''", "pipeline_note = ?");
+        vals.push(("forense cerrada " + ts + " · " + cands.length + " análisis aprobados").slice(0, 2000));
+        cicloCerrado = true;
+      }
+      await db.prepare(`UPDATE clients SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, p.client_id).run();
+      // feedback-escritor (2026-10-03): memoria unificada — el aprendizaje validado también entra
+      // en aprendizajes (tipo 'forense', aplicada=1: no genera reescritura en cola; el escritor lo
+      // recibe junto a los de tipo 'guion' en cada reescritura).
+      await db.prepare(
+        "INSERT INTO aprendizajes (client_id, piece_id, tipo, texto, aplicada) VALUES (?,?, 'forense', ?, 1)"
+      ).bind(p.client_id, pieceId, aprendizaje.slice(0, 8000)).run();
+      return j({ ok: true, piece_id: pieceId, aprobada: 1, aprendizaje_volcado: true, aprendizaje: entrada.aprendizaje, pendientes_forense: pendientes, ciclo_cerrado: cicloCerrado });
+    }
+
+    // ---------- Stripe (P1): setup idempotente de producto + 4 prices + 4 payment links ----------
+    // POST /api/admin/stripe/setup: reutiliza el producto (metadata[app]=contentflow), cada price
+    // (nickname exacto del catálogo STRIPE_PRECIOS) y cada payment link ya guardado en app_config;
+    // solo crea lo que falte. Deja en app_config: stripe_product_id, stripe_price_{3m,6m,12m,monthly},
+    // stripe_plink_{3m,6m,12m,monthly} y stripe_setup_at. Los payment links se crean con
+    // allow_promotion_codes=true (ahí va el código de promo, p. ej. ANA −10% del dashboard).
+    if (method === "POST" && pathname === "/api/admin/stripe/setup") {
+      if (!env.STRIPE_SECRET_KEY) return err("Sube la key: npx wrangler secret put STRIPE_SECRET_KEY", 503);
+      const cfg = await configGetAll(db, "stripe_");
+      // 1) producto: el id guardado sigue vivo; si no, se busca por metadata; si no, se crea
+      let productId = cfg.stripe_product_id || null;
+      if (productId) {
+        const g = await stripeCall(env, "GET", "/v1/products/" + encodeURIComponent(productId));
+        if (!g.ok || (g.data && g.data.deleted)) productId = null;
+      }
+      if (!productId) {
+        // la API live de esta cuenta rechaza metadata[...] como filtro de listado
+        // ("unknown parameter: metadata"): se lista y se compara en JS (nombre + metadata)
+        const q = await stripeCall(env, "GET", "/v1/products?limit=100");
+        if (!q.ok) return err("Stripe: no se pudieron listar los productos — " + stripeErrMsg(q), 502);
+        const found = (q.data.data || []).find((p) => p.name === "ContentFlow" && p.metadata && p.metadata.app === "contentflow" && !p.deleted);
+        if (found) productId = found.id;
+      }
+      if (!productId) {
+        const c = await stripeCall(env, "POST", "/v1/products", { name: "ContentFlow", "metadata[app]": "contentflow" });
+        if (!c.ok) return err("Stripe: no se pudo crear el producto — " + stripeErrMsg(c), 502);
+        productId = c.data.id;
+      }
+      await configSet(db, "stripe_product_id", productId);
+      // 2) prices: match por nickname exacto sobre los prices activos del producto
+      const lista = await stripeCall(env, "GET", "/v1/prices?product=" + encodeURIComponent(productId) + "&limit=100");
+      if (!lista.ok) return err("Stripe: no se pudieron listar los prices — " + stripeErrMsg(lista), 502);
+      const porNickname = new Map((lista.data.data || []).map((p) => [p.nickname, p.id]));
+      const prices = {};
+      for (const [k, def] of Object.entries(STRIPE_PRECIOS)) {
+        let priceId = porNickname.get(def.nickname) || null;
+        if (!priceId) {
+          const c = await stripeCall(env, "POST", "/v1/prices", {
+            product: productId, currency: "eur", unit_amount: String(def.unit_amount),
+            "recurring[interval]": "month", "recurring[interval_count]": String(def.interval_count),
+            nickname: def.nickname,
+          });
+          if (!c.ok) return err("Stripe: no se pudo crear el price " + k + " — " + stripeErrMsg(c), 502);
+          priceId = c.data.id;
+        }
+        await configSet(db, "stripe_price_" + k, priceId);
+        prices[k] = priceId;
+      }
+      // 3) payment links: reutiliza el guardado en app_config; si no hay, créalo con cupones activados
+      const links = {};
+      for (const k of Object.keys(STRIPE_PRECIOS)) {
+        let url = cfg["stripe_plink_" + k] || null;
+        if (!url) {
+          const c = await stripeCall(env, "POST", "/v1/payment_links", {
+            "line_items[0][price]": prices[k], "line_items[0][quantity]": "1", allow_promotion_codes: "true",
+          });
+          if (!c.ok) return err("Stripe: no se pudo crear el payment link " + k + " — " + stripeErrMsg(c), 502);
+          url = c.data.url;
+        }
+        await configSet(db, "stripe_plink_" + k, url);
+        links[k] = url;
+      }
+      if (!cfg.stripe_setup_at) await configSet(db, "stripe_setup_at", new Date().toISOString().slice(0, 19).replace("T", " "));
+      return j({ ok: true, product: productId, prices, links });
+    }
+    // GET /api/admin/stripe/links: los 4 payment links para el funnel + fechas del setup.
+    // Sin setup completo → {setup: false}.
+    if (method === "GET" && pathname === "/api/admin/stripe/links") {
+      const cfg = await configGetAll(db, "stripe_");
+      if (!cfg.stripe_product_id || Object.keys(STRIPE_PRECIOS).some((k) => !cfg["stripe_plink_" + k])) {
+        return j({ setup: false });
+      }
+      const links = {}, prices = {};
+      for (const k of Object.keys(STRIPE_PRECIOS)) { links[k] = cfg["stripe_plink_" + k]; prices[k] = cfg["stripe_price_" + k] || null; }
+      return j({ setup: true, product: cfg.stripe_product_id, setup_at: cfg.stripe_setup_at || null, links, prices });
+    }
+  }
+
+  return err("No encontrado", 404);
+}

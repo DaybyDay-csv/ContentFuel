@@ -4,8 +4,8 @@
 Ejecuta UNA etapa por pasada para el PRIMER cliente de la cola del pipeline:
 GET /api/hooks/pipeline-queue (X-API-KEY) → ejecuta la etapa que indica
 clients.pipeline_status → POST /api/hooks/pipeline-result. La máquina de estados
-vive en D1 (worker): '' → ficha → referentes → recoleccion → informe → perfil →
-playbook → estrategia → redaccion → plan_propuesto. El runner NUNCA borra datos y
+vive en D1 (worker): '' → ficha → referentes → recoleccion → informe → forense_cliente →
+perfil → playbook → estrategia → redaccion → plan_propuesto. El runner NUNCA borra datos y
 en fallo postea stage='error' (pipeline_note) sin avanzar el estado.
 
 Ciclo por estado:
@@ -27,6 +27,11 @@ Ciclo por estado:
                    PROMPT-AGENTE-ANALISIS.md) → POST stage='informe' (el avance
                    recolección→informe lo decide el runner: la nota está en el ask).
 · informe      → ídem (mismo análisis; estado intermedio, p. ej. fijado a mano).
+· forense_cliente → PROMPT-AGENTE-FORENSE-CLIENTE.md con ficha + informe + material del
+                 CONTENIDO PROPIO (filas tipo='cliente') → desglose vídeo a vídeo + tips
+                 → POST stage='forense_cliente' (PROPUESTA; el estado NO avanza hasta tu
+                 aprobación en la ficha). Sin filas de cliente → POST omitida y avanza;
+                 con filas sin material → SKIP (se espera a JEV/manual; no es error).
 · perfil       → PROMPT-ETAPA-PERFIL.md con ficha + style_proposal + material →
                  valida {voz, tono, muletillas, estructuras, temas, tabues, huecos}.
 · playbook     → PROMPT-ETAPA-PLAYBOOK.md con el informe (nicho_informe) → valida
@@ -119,7 +124,7 @@ LLM_REINTENTOS = 2  # 1 intento + 1 reintento
 # sigue siendo la X-API-KEY del worker. (Medido en casa 2026-10-02; ver PIPELINE-MONTADO.md §3.)
 USER_AGENT = "contentflow-pipeline/1.0 (+https://contentflow.daybydayconsulting.com)"
 
-ETAPAS_LLM = ["informe", "perfil", "playbook", "estrategia", "redaccion"]
+ETAPAS_LLM = ["informe", "forense_cliente", "perfil", "playbook", "estrategia", "redaccion"]
 # PLAN-YOUTUBE-LARGO F2: etapas long — requieren estados yt_* en el worker (ver docstring)
 ETAPAS_YT = ["yt_recoleccion", "yt_redaccion"]
 # Feedback-escritor (2026-10-03): estados en los que una reescritura pendiente puede despacharse
@@ -391,8 +396,36 @@ def fetch_web_texto(url: str) -> str:
     return txt[:20000]
 
 
+def valida_forense_cliente(d: dict) -> str | None:
+    """Contrato de la forense de cliente: {material, metricas, videos[], tips{}, huecos[]}."""
+    faltan = [k for k in ["material", "metricas", "videos", "tips", "huecos"] if k not in d]
+    if faltan:
+        return f"forense_cliente sin claves del contrato — faltan: {', '.join(faltan)}"
+    if not isinstance(d.get("videos"), list):
+        return "forense_cliente: videos debe ser una lista"
+    if not isinstance(d.get("huecos"), list):
+        return "forense_cliente: huecos debe ser una lista"
+    if not d["videos"] and not d["huecos"]:
+        return "forense_cliente: sin videos ni huecos — si el material no trae transcripciones hay que declararlo en huecos"
+    for v in d["videos"]:
+        if not isinstance(v, dict) or not str(v.get("ref") or "").strip():
+            return "forense_cliente: cada vídeo necesita ref (p. ej. [C2])"
+        if not isinstance(v.get("hook"), dict) or not isinstance(v.get("estructura"), dict) or not isinstance(v.get("cta"), dict):
+            return "forense_cliente: cada vídeo necesita hook/estructura/cta (objetos)"
+        if not isinstance(v.get("tiene"), list) or not isinstance(v.get("falta"), list):
+            return "forense_cliente: cada vídeo necesita tiene[] y falta[]"
+    tips = d.get("tips")
+    if not isinstance(tips, dict):
+        return "forense_cliente: tips debe ser un objeto"
+    for k in ["hooks", "cuerpos", "temas", "ctas", "autoridad", "explainers"]:
+        if not isinstance(tips.get(k), list):
+            return f"forense_cliente: tips.{k} debe ser una lista"
+    return None
+
+
 VALIDADORES = {
     "informe": valida_informe,
+    "forense_cliente": valida_forense_cliente,
     "perfil": valida_perfil,
     "playbook": valida_playbook,
     "estrategia": valida_estrategia,
@@ -404,18 +437,23 @@ VALIDADORES = {
 
 # ---------- composición de bloques de entrada por etapa ----------
 
-def bloque_material(job: dict) -> str:
-    """Bloques <MATERIAL> para el análisis: filas de recolección + material_bruto."""
+def bloque_material(job: dict, tipo: str | None = None) -> str:
+    """Bloques <MATERIAL> para el análisis: filas de recolección + material_bruto.
+    tipo=None → todas las filas; tipo="referente" (informe del nicho) o "cliente"
+    (forense del contenido propio) filtran por pipeline_recoleccion.tipo."""
     partes = []
     refs = []
-    try:
-        refs = [f.get("handle") for f in (json.loads(job.get("referentes_propuestos") or "{}") or {}).get("fiables", [])]
-    except json.JSONDecodeError:
-        refs = []
-    if refs:
-        partes.append("<REFERENTES aprobados>" + ", ".join(refs) + "</REFERENTES>")
+    if tipo != "cliente":
+        try:
+            refs = [f.get("handle") for f in (json.loads(job.get("referentes_propuestos") or "{}") or {}).get("fiables", [])]
+        except json.JSONDecodeError:
+            refs = []
+        if refs:
+            partes.append("<REFERENTES aprobados>" + ", ".join(refs) + "</REFERENTES>")
     sin_material = []
     for fila in job.get("recoleccion") or []:
+        if tipo and (fila.get("tipo") or "referente") != tipo:
+            continue
         material = (fila.get("material") or "").strip()
         handle = fila.get("handle", "?")
         if not material:
@@ -438,13 +476,24 @@ def bloque_material(job: dict) -> str:
 def bloque_ficha(job: dict) -> str:
     f = job.get("ficha") or {}
     lineas = [f"{k}: {f.get(k, '')}" for k in ["nicho", "strategy", "voz", "diferenciador", "historia", "preferencias", "experiencia"]]
+    if f.get("canales"):
+        lineas.append(f"canales: {f.get('canales')}")
+    # tips aprobados de la forense de cliente (experiencia propia) — solo llegan si están aprobados
+    if f.get("experiencia_tips"):
+        lineas.append(f"experiencia_tips (aprobados — hooks/cuerpos/temas/ctas que YA le funcionan): {f.get('experiencia_tips')}")
     return "<FICHA>" + "\n".join(lineas) + "</FICHA>"
 
 
 def compone_usuario(stage: str, job: dict) -> str:
     """Mensaje user del LLM según la etapa (los prompts definen los bloques)."""
     if stage in ("recoleccion", "informe"):
-        return bloque_material(job)
+        return bloque_material(job, "referente")
+    if stage == "forense_cliente":
+        return "\n\n".join([
+            bloque_ficha(job),
+            f"<INFORME_NICHO>{job.get('nicho_informe') or ''}</INFORME_NICHO>",
+            bloque_material(job, "cliente"),
+        ])
     if stage == "perfil":
         partes = [bloque_ficha(job),
                   f"<STYLE_PROPOSAL>{job.get('style_proposal') or ''}</STYLE_PROPOSAL>",
@@ -531,6 +580,7 @@ def compone_usuario(stage: str, job: dict) -> str:
 
 PROMPT_FICHEROS = {
     "informe": "PROMPT-AGENTE-ANALISIS.md",
+    "forense_cliente": "PROMPT-AGENTE-FORENSE-CLIENTE.md",
     "perfil": "PROMPT-ETAPA-PERFIL.md",
     "playbook": "PROMPT-ETAPA-PLAYBOOK.md",
     "estrategia": "PROMPT-ETAPA-ESTRATEGIA.md",
@@ -639,10 +689,14 @@ FIXTURE_JOB = {
     "material_bruto": "Captura manual de @laura: su reel «mito del lunes» tiene 210k vistas; comentarios piden plan de fuerza.",
     "material_ready": 1,
     "recoleccion": [
-        {"id": 1, "handle": "@fuerza40real", "estado": "hecha", "created_at": "2026-09-30 10:00",
+        {"id": 1, "handle": "@fuerza40real", "estado": "hecha", "created_at": "2026-09-30 10:00", "tipo": "referente",
          "material": '[O1] fecha=2026-09-12, views=310000, likes=18000, comments=1200 | "Nadie te dice que a los 45 tu entrenamiento de treintañera te está lesionando…"'},
-        {"id": 2, "handle": "@menopausiaenforma", "estado": "hecha", "created_at": "2026-09-30 10:05",
+        {"id": 2, "handle": "@menopausiaenforma", "estado": "hecha", "created_at": "2026-09-30 10:05", "tipo": "referente",
          "material": '[O2] fecha=2026-09-20, views=150000, likes=9200, comments=810 | "Deja de hacer cardio en ayunas si tienes 48 años…"'},
+        {"id": 5, "handle": "@laura.demo", "estado": "hecha", "created_at": "2026-10-07 09:00", "tipo": "cliente",
+         "material": '[C1] url=https://instagram.com/reel/demo1, fecha=2026-08-10, formato=reel, views=42000, likes=2600, comments=180 | titulo: "El error que casi todas cometen con la sentadilla" | guion: "No es tu rodilla, es tu cadera. Pruébalo conmigo en una pierna… y ahora mete la pelvis. Diez segundos y ya lo notas. Guárdalo para tu próximo entrenamiento."'},
+        {"id": 6, "handle": "@laura.demo", "estado": "hecha", "created_at": "2026-10-07 09:01", "tipo": "cliente",
+         "material": "[C2] url=https://instagram.com/reel/demo2, fecha=2026-09-01, formato=reel, views=18500, likes=900, comments=60 | titulo: \"Tres ejercicios para la cadera\"  (sin transcripción — top por fórmula sin guion, el fixture lo declara en huecos)"},
     ],
     "call_transcript": "«…yo ahora mismo solo Instagram. La venta es por DM: me escriben, les mando el link de una llamada y cierro ahí mi plan de 12 semanas, 390 euros. En ads no estoy metida.»",
     "ana_form": "Objetivo: llenar 5 plazas del plan. No menciona inversión ni más canales.",
@@ -664,6 +718,27 @@ FIXTURE_LLM = {
         {"handle": "@entrenafuerte50", "nombre": "Entrena Fuerte 50", "razon": "candidato por verificar — sin búsqueda en esta ejecución"}],
         "mapa": [{"handle": "@fuerza40real", "nombre": "Fuerza 40+"}, {"handle": "@menopausiaenforma", "nombre": "Menopausia en forma"}],
         "nota": "Candidatos de conocimiento general — esta ejecución no dispone de búsqueda; verificar en recolección (fixture demo)."},
+    "forense_cliente": {
+        "material": {"captura": "JEV 2026-10-07 (fixture): universo de 2 piezas de @laura.demo + 1 transcripción.", "avisos": "[C2] sin transcripción."},
+        "metricas": {"universo": "2 piezas; views 42.000 y 18.500; mediana 30.250.", "top": "[C1] 42.000 (score ≈ 0,075).", "criterio": "IG T3.3 (likes+3×comments)/views con piso mediana; 1 transcripción recibida (fixture) — [C2] top por views sin guion → huecos."},
+        "videos": [{"ref": "[C1]", "url": "https://instagram.com/reel/demo1", "titulo": "El error que casi todas cometen con la sentadilla",
+                    "metricas": "42.000 views · 2.600 likes · 180 comments",
+                    "hook": {"tipo": "H-03 · Coste / error revelado", "verbatim": "«No es tu rodilla, es tu cadera.»", "mecanica": "Reencuadre del culpable en 6 palabras, 2ª persona.", "veredicto": "fuerte"},
+                    "estructura": {"tipo": "S-13 · Mito→Verdad→Aplicación", "esqueleto": "culpable falso → prueba en una pierna → ajuste de 10 s → CTA guardado", "cobertura": "why sí · autoridad sí · valor sí · output value sí · CTA sí"},
+                    "why": "Dolor real de la alumna 40+ que ya culpó a la rodilla ([C1]).",
+                    "autoridad": "Demo grabada en sesión con la alumna real ([C1]).",
+                    "valor": "El ajuste de cadera en 10 segundos, probado en cámara.",
+                    "output_value": "«Sentadilla sin molestia hoy mismo» — pagado con el paso final.",
+                    "cta": {"tipo": "C-02 · Guardado", "verbatim": "«Guárdalo para tu próximo entrenamiento»", "momento": "final"},
+                    "tiene": ["hook de reencuadre con culpable falso", "demo con alumna = autoridad sin decirla"],
+                    "falta": ["sin CTA de serie para enganchar el siguiente vídeo"]}],
+        "tips": {"hooks": ["Abrir reencuadrando el culpable («no es X, es Y») — fuente: [C1]"],
+                 "cuerpos": ["Culpable falso → prueba en cámara → ajuste accionable → CTA — fuente: [C1]"],
+                 "temas": ["Errores de técnica con culpable falso en alumnas 40+ — fuente: [C1]"],
+                 "ctas": ["Guardado tras entregar el valor (C-02) — fuente: [C1]"],
+                 "autoridad": ["Sesión real con alumna como prueba, sin presentarse — fuente: [C1]"],
+                 "explainers": []},
+        "huecos": ["[C2] es top por views pero llegó sin transcripción — pedir su guion para desglosarla.", "Con 1 vídeo transcrito los patrones son señal única — provisional (fixture)."]},
     "informe": {"material": {"captura": "Save2Skill manual, 2026-09-30", "avisos": ""},
                 "diagnostico": {"deseo_dominante": "fuerza sin lesionarse", "awareness": "3 de 5 — comparan soluciones [O2]",
                                 "sofisticacion": "3 de 5 — mecanismo gana a claim plana [O1]", "evidencia": "[O1] [O2]"},
@@ -775,6 +850,16 @@ def ejecutar_etapa(stage: str, job: dict, cfg: dict, prompt_dir: str, simulada_l
         return None
     if stage == "referentes" and (job.get("referentes_estado") or "") == "propuesta":
         return None
+    if stage == "forense_cliente":
+        if (job.get("forense_cliente_estado") or "") == "propuesta":
+            return None  # propuesta pendiente de aprobación en la ficha (gate — el estado no avanza)
+        filas_cli = [f for f in (job.get("recoleccion") or []) if (f.get("tipo") or "referente") == "cliente"]
+        if not filas_cli:
+            # sin contenido propio declarado (ficha.canales vacía): la etapa se omite y avanza
+            return {"client_id": cliente, "stage": "forense_cliente",
+                    "data": {"omitida": True, "motivo": "sin filas de contenido propio (canales vacíos en la ficha) — la etapa se omite"}}
+        if not any((f.get("material") or "").strip() for f in filas_cli):
+            return None  # skip esperando el material del cliente (JEV o manual; no es error)
     if stage == "ficha" and not simulada_llm:
         # presencia digital: si el onboarding trae URL, se lee la web (best-effort) como material
         job = dict(job)
@@ -967,7 +1052,7 @@ def main() -> int:
             log(f"[FIXTURE] demo integrado: job Laura (id 1) + respuestas LLM simuladas — sin portal ni LLM")
             log(f"[WARN] PROMPT_DIR no existe ({prompt_dir}) ni fallback local: el ciclo fallará en cargar_prompt (así se ve el fallo)")
         job = dict(FIXTURE_JOB)
-        estados = ["ficha", "referentes", "recoleccion", "informe", "perfil", "playbook", "estrategia", "redaccion"]
+        estados = ["ficha", "referentes", "recoleccion", "informe", "forense_cliente", "perfil", "playbook", "estrategia", "redaccion"]
         total_post = 0
         for estado in estados:
             job["pipeline_status"] = estado
@@ -976,7 +1061,7 @@ def main() -> int:
                 log(f"  [JEV] JEV_ENABLED activo: el lanzador JEV real (externo) consume GET /api/hooks/recoleccion-queue y entrega por POST /api/hooks/recoleccion-material — STUB aquí (llega con el pilotaje); nada se encola desde el runner")
                 continue
             if estado == "recoleccion":
-                log("  [MATERIAL] material_ready=1 y 2/2 filas de recolección con material → el runner avanza a la etapa informe")
+                log("  [MATERIAL] material_ready=1 y 2/2 referentes con material → el runner ejecuta el informe (y después el forense de cliente)")
             try:
                 body = ejecutar_etapa(estado, job, {"base": agent_base, "key": agent_key, "model": model},
                                       prompt_dir, simulada_llm=FIXTURE_LLM)
@@ -1004,6 +1089,10 @@ def main() -> int:
                 job["ficha_estado"] = "propuesta"
                 log("  [GATE] en real: clients.ficha_propuesta pendiente de tu aprobación en /admin — al aplicarla el worker encadena a 'referentes' (simulado: aplicada)")
                 job["ficha_estado"] = "confirmada"
+            elif body["stage"] == "forense_cliente":
+                job["forense_cliente_estado"] = "propuesta"
+                log("  [GATE] en real: clients.forense_cliente queda en PROPUESTA — al aprobar los tips en la ficha el worker avanza a 'perfil' (simulado: aprobada)")
+                job["forense_cliente_estado"] = "aprobada"
             elif body["stage"] == "referentes":
                 job["referentes_estado"] = "propuesta"
                 log("  [GATE] en real: Referentes en /admin pendientes de aprobación — al aprobarlos la máquina vuelve a '' y «Analizar» queda disponible")

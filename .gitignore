@@ -5,3 +5,6 @@ render/
 *.pdf
 .mimosa/
 __pycache__/
+
+# Cadena de medios (cf-media.py)
+.media-work/

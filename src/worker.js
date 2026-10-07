@@ -798,6 +798,26 @@ async function crearLink(db, env, { clientId, videoRef, kw, destino, fuente }) {
 function limpiarHandle(x) {
   return String(x ?? "").replace(/\s*\[SIN VERIFICAR\]\s*$/i, "").trim();
 }
+// 2026-10-07 (forense de cliente): parsea la ficha `canales` (texto libre, p. ej.
+// "@cartri.internacional · youtube.com/@cartri") a filas de recolección del contenido PROPIO.
+// Devuelve [{plataforma, handle, url}] — máximo una entrada por plataforma.
+function parseCanales(txt) {
+  const s = String(txt || "");
+  const out = [];
+  const yt = s.match(/youtube\.com\/@?([A-Za-z0-9._-]{2,60})/i);
+  if (yt) {
+    const h = "@" + yt[1].replace(/^@/, "");
+    out.push({ plataforma: "youtube", handle: h, url: "https://www.youtube.com/" + h });
+  }
+  // los tramos de YouTube fuera antes de buscar el handle IG (evita capturar su @canal)
+  const sinYt = s.replace(/https?:\/\/(www\.)?youtube\.com\/\S*/gi, " ").replace(/youtube\.com\/\S*/gi, " ");
+  const ig = sinYt.match(/instagram\.com\/([A-Za-z0-9._]{2,30})/i) || sinYt.match(/@([A-Za-z0-9._]{2,30})/);
+  if (ig) {
+    const h = "@" + ig[1].replace(/^@/, "").replace(/\/.*$/, "");
+    out.push({ plataforma: "instagram", handle: h, url: "https://www.instagram.com/" + h.replace(/^@/, "") + "/" });
+  }
+  return out;
+}
 function normReferentes(b) {
   const clean = (x, max) => String(x ?? "").trim().slice(0, max);
   const handle = (x) => {
@@ -870,7 +890,7 @@ function normPago(b) {
 // T2.1/T2.2 — columnas de clients que el agente puede proponer en la ficha (whitelist cerrada).
 // Fuentes: transcript de venta (leads.venta_transcript / onboarding.call_transcript) + form de Ana
 // (leads.ana_form / onboarding.ana_form) + onboarding. Sin dato, «no consta» — nunca inventar.
-const FICHA_COLS = ["nicho", "voz", "diferenciador", "historia", "preferencias", "experiencia", "strategy", "contacto", "notas"];
+const FICHA_COLS = ["nicho", "voz", "diferenciador", "historia", "preferencias", "experiencia", "canales", "strategy", "contacto", "notas"];
 
 export default {
   async fetch(req, env, ctx) {
@@ -1600,7 +1620,7 @@ async function handle(req, env, ctx) {
   if (method === "GET" && pathname === "/api/hooks/recoleccion-queue") {
     if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
     const { results } = await db.prepare(
-      `SELECT r.id, r.client_id, c.name AS cliente, r.handle, r.plataforma, r.url
+      `SELECT r.id, r.client_id, c.name AS cliente, r.handle, r.plataforma, r.url, r.tipo
        FROM pipeline_recoleccion r JOIN clients c ON c.id = r.client_id
        WHERE c.status = 'active' AND r.estado != 'hecha' AND r.url != ''
        ORDER BY r.id`
@@ -1631,15 +1651,15 @@ async function handle(req, env, ctx) {
     if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
     const { results } = await db.prepare(
       `SELECT c.id, c.name, c.slug, c.pipeline_status, c.pipeline_note,
-              c.nicho, c.strategy, c.voz, c.diferenciador, c.historia, c.preferencias, c.experiencia,
+              c.nicho, c.strategy, c.voz, c.diferenciador, c.historia, c.preferencias, c.experiencia, c.canales, c.experiencia_tips,
               c.referentes_propuestos, c.material_bruto, c.material_ready, c.style_proposal,
               c.nicho_informe, c.perfil_cliente, c.playbook, c.yt_playbook,
               c.estrategia_medios, c.estrategia_funnel, c.estrategia_estado, c.kw_default,
-              c.ficha_estado, c.referentes_estado,
+              c.ficha_estado, c.referentes_estado, c.forense_cliente_estado,
               o.call_transcript, o.ana_form, o.investigacion, o.notas, o.web
        FROM clients c LEFT JOIN onboarding o ON o.client_id = c.id
        WHERE c.status = 'active' AND (c.pipeline_status IN
-             ('ficha','referentes','recoleccion','informe','perfil','playbook','estrategia','redaccion','yt_recoleccion','yt_redaccion')
+             ('ficha','referentes','recoleccion','informe','forense_cliente','perfil','playbook','estrategia','redaccion','yt_recoleccion','yt_redaccion')
              OR EXISTS (SELECT 1 FROM aprendizajes ax
                         WHERE ax.client_id = c.id AND ax.aplicada = 0
                           AND ax.piece_id IS NOT NULL AND ax.tipo = 'guion'))
@@ -1648,7 +1668,7 @@ async function handle(req, env, ctx) {
     const jobs = [];
     for (const c of results || []) {
       const rec = await db.prepare(
-        "SELECT id, handle, estado, material, created_at, plataforma, url FROM pipeline_recoleccion WHERE client_id = ? ORDER BY id"
+        "SELECT id, handle, estado, material, created_at, plataforma, url, tipo FROM pipeline_recoleccion WHERE client_id = ? ORDER BY id"
       ).bind(c.id).all();
       // feedback-escritor: la reescritura más antigua en cola + memoria de aprendizajes (últimos 30)
       const reescRow = await db.prepare(
@@ -1679,12 +1699,17 @@ async function handle(req, env, ctx) {
           nicho: c.nicho || "", strategy: c.strategy || "", voz: c.voz || "",
           diferenciador: c.diferenciador || "", historia: c.historia || "",
           preferencias: c.preferencias || "", experiencia: c.experiencia || "",
+          canales: c.canales || "",
+          // tips aprobados del desglose de SUS vídeos (forense_cliente) — el redactor/perfil los
+          // reciben como parte de la ficha SOLO cuando están aprobados (gate de Pablo/Ana)
+          experiencia_tips: (c.forense_cliente_estado === "aprobada" && c.experiencia_tips) ? c.experiencia_tips : "",
         },
         referentes_propuestos: c.referentes_propuestos || "",
         ficha_estado: c.ficha_estado || "", referentes_estado: c.referentes_estado || "",
+        forense_cliente_estado: c.forense_cliente_estado || "",
         material_bruto: c.material_bruto || "", material_ready: c.material_ready || 0,
         style_proposal: c.style_proposal || "", // P3: para la etapa perfil (voz/estilo del cliente)
-        recoleccion: (rec.results || []).map((r) => ({ id: r.id, handle: r.handle, estado: r.estado, material: r.material || "", created_at: r.created_at, plataforma: r.plataforma || "instagram", url: r.url || "" })),
+        recoleccion: (rec.results || []).map((r) => ({ id: r.id, handle: r.handle, estado: r.estado, material: r.material || "", created_at: r.created_at, plataforma: r.plataforma || "instagram", url: r.url || "", tipo: r.tipo || "referente" })),
         call_transcript: c.call_transcript || "", ana_form: c.ana_form || "",
         investigacion: c.investigacion || "", onb_notas: c.notas || "", web: c.web || "",
         nicho_informe: c.nicho_informe || "", perfil_cliente: c.perfil_cliente || "", playbook: c.playbook || "",
@@ -1699,7 +1724,11 @@ async function handle(req, env, ctx) {
   }
 
   // POST /api/hooks/pipeline-result {client_id, stage, data} — router de resultados del runner:
-  //   informe|perfil|playbook → JSON a su columna + siguiente estado;
+  //   informe → nicho_informe + 'forense_cliente' (2026-10-07: antes pasaba directo a 'perfil');
+  //   forense_cliente → clients.forense_cliente (propuesta de desglose + tips; el estado NO avanza
+  //            hasta que Pablo apruebe/descarte en la ficha — patrón ficha/referentes) o, con
+  //            data.omitida=true (cliente sin canales/contenido propio), avanza a 'perfil';
+  //   perfil|playbook → JSON a su columna + siguiente estado;
   //   yt_recoleccion → yt_playbook (rama YT F1) + 'yt_redaccion';
   //   estrategia → estrategia_medios/funnel + estado='propuesta' + 'redaccion';
   //   pieces → mismas piezas que POST /api/admin/pieces (upsertPieces, status inicial planned) + 'plan_propuesto'
@@ -1711,7 +1740,7 @@ async function handle(req, env, ctx) {
     const b = await req.json().catch(() => ({}));
     const clientId = Number(b.client_id);
     const stage = String(b.stage || "").trim();
-    const VALID = ["informe", "perfil", "playbook", "estrategia", "pieces", "yt_recoleccion", "ficha", "referentes", "error"];
+    const VALID = ["informe", "forense_cliente", "perfil", "playbook", "estrategia", "pieces", "yt_recoleccion", "ficha", "referentes", "error"];
     if (!clientId || !VALID.includes(stage)) {
       return err("client_id y stage (informe|perfil|playbook|estrategia|pieces|yt_recoleccion|ficha|referentes|error) obligatorios");
     }
@@ -1779,9 +1808,24 @@ async function handle(req, env, ctx) {
         .bind("pieces OK " + ts, clientId).run();
       return j({ ok: true, stage, pipeline_status: "plan_propuesto", inserted: r.inserted });
     }
+    if (stage === "forense_cliente") {
+      // desglose vídeo a vídeo de los top del cliente + tips (etapa entre informe y perfil).
+      // omitida=true (sin canales/contenido propio): se avanza a 'perfil' con nota — la etapa no existe.
+      if (data && typeof data === "object" && data.omitida === true) {
+        await db.prepare("UPDATE clients SET forense_cliente_estado = 'omitida', pipeline_status = 'perfil', pipeline_note = ? WHERE id = ?")
+          .bind("forense de cliente omitida (" + String(data.motivo || "sin contenido propio").slice(0, 300) + ") " + ts, clientId).run();
+        return j({ ok: true, stage, pipeline_status: "perfil", omitida: true });
+      }
+      if (!data || typeof data !== "object" || Array.isArray(data)) return err("data (objeto forense {videos,tips,…}) obligatorio");
+      // se guarda como PROPUESTA y el estado NO avanza: Pablo la revisa/edita en la ficha
+      // (POST /api/admin/client/:id/forense-cliente/aprobar|descartar) — mismo circuito que ficha/referentes.
+      await db.prepare("UPDATE clients SET forense_cliente = ?, forense_cliente_estado = 'propuesta', pipeline_note = ? WHERE id = ?")
+        .bind(JSON.stringify(data).slice(0, 500000), "forense de cliente propuesta " + ts, clientId).run();
+      return j({ ok: true, stage, pipeline_status: "forense_cliente", propuesta: true });
+    }
     // informe | perfil | playbook | yt_recoleccion → JSON a su columna + etapa siguiente
     const COL = { informe: "nicho_informe", perfil: "perfil_cliente", playbook: "playbook", yt_recoleccion: "yt_playbook" };
-    const NEXT = { informe: "perfil", perfil: "playbook", playbook: "estrategia", yt_recoleccion: "yt_redaccion" };
+    const NEXT = { informe: "forense_cliente", perfil: "playbook", playbook: "estrategia", yt_recoleccion: "yt_redaccion" };
     await db.prepare(`UPDATE clients SET ${COL[stage]} = ?, pipeline_status = ?, pipeline_note = ? WHERE id = ?`)
       .bind(JSON.stringify(data).slice(0, 500000), NEXT[stage], stage + " OK " + ts, clientId).run();
     return j({ ok: true, stage, pipeline_status: NEXT[stage] });
@@ -2419,9 +2463,9 @@ async function handle(req, env, ctx) {
         `SELECT f.piece_id, f.vote FROM feedback f JOIN pieces p ON p.id = f.piece_id WHERE p.client_id = ?`
       ).bind(c.id).all();
       const onb = await db.prepare("SELECT * FROM onboarding WHERE client_id = ?").bind(c.id).first();
-      // P2: tareas de recolección del pipeline (handle + plataforma + URL exacta para JEV) para la ficha del admin
+      // P2: tareas de recolección del pipeline (handle + plataforma + URL exacta para JEV + tipo) para la ficha del admin
       const recol = await db.prepare(
-        "SELECT id, handle, estado, created_at, plataforma, url FROM pipeline_recoleccion WHERE client_id = ? ORDER BY id"
+        "SELECT id, handle, estado, created_at, plataforma, url, tipo FROM pipeline_recoleccion WHERE client_id = ? ORDER BY id"
       ).bind(c.id).all();
       return j({
         client: c,
@@ -2552,6 +2596,43 @@ async function handle(req, env, ctx) {
       return j({ ok: true, estado: "aprobada", referentes: data, chain });
     }
 
+    // 2026-10-07 — circuito de la forense de cliente (desglose de SUS vídeos + tips): la propuesta
+    // (clients.forense_cliente, etapa forense_cliente) se aprueba o descarta desde la ficha. Al
+    // resolver, si la máquina estaba en 'forense_cliente' avanza a 'perfil' (el gate humano retiene
+    // la etapa, igual que ficha/referentes). Aprobar admite tips/videos editados en el body.
+    const mFC = pathname.match(/^\/api\/admin\/client\/(\d+)\/forense-cliente\/(aprobar|descartar)$/);
+    if (mFC && method === "POST") {
+      const id = Number(mFC[1]);
+      const c = await db.prepare("SELECT id, pipeline_status, forense_cliente FROM clients WHERE id = ?").bind(id).first();
+      if (!c) return err("Cliente no encontrado", 404);
+      const tsFC = new Date().toISOString().slice(0, 19).replace("T", " ");
+      const avanzar = async (nota) => {
+        if ((c.pipeline_status || "") !== "forense_cliente") return null;
+        await db.prepare("UPDATE clients SET pipeline_status = 'perfil', pipeline_note = ? WHERE id = ?").bind(nota + " " + tsFC, id).run();
+        return "perfil";
+      };
+      if (mFC[2] === "descartar") {
+        await db.prepare("UPDATE clients SET forense_cliente_estado = 'descartada', experiencia_tips = '' WHERE id = ?").bind(id).run();
+        const chain = await avanzar("forense de cliente descartada — sigue el perfil");
+        return j({ ok: true, estado: "descartada", chain });
+      }
+      const b = await req.json().catch(() => ({}));
+      let prop;
+      try { prop = JSON.parse(c.forense_cliente || ""); } catch (_) { prop = null; }
+      if (!prop || typeof prop !== "object") return err("No hay propuesta de forense que aprobar");
+      const tips = (b && b.tips && typeof b.tips === "object" && !Array.isArray(b.tips)) ? b.tips : prop.tips;
+      if (!tips || typeof tips !== "object" || Array.isArray(tips) || !Object.keys(tips).length) {
+        return err("La propuesta no tiene tips válidos que aprobar");
+      }
+      const videos = (b && Array.isArray(b.videos)) ? b.videos : (Array.isArray(prop.videos) ? prop.videos : []);
+      const jsonFC = JSON.stringify({ ...prop, videos, tips, updated_at: tsFC }).slice(0, 500000);
+      // los tips aprobados son los que viajan al redactor/perfil (via pipeline-queue → bloque_ficha)
+      await db.prepare("UPDATE clients SET forense_cliente = ?, forense_cliente_estado = 'aprobada', experiencia_tips = ? WHERE id = ?")
+        .bind(jsonFC, JSON.stringify(tips).slice(0, 200000), id).run();
+      const chain = await avanzar("tips de experiencia aprobados — sigue el perfil");
+      return j({ ok: true, estado: "aprobada", chain, claves: Object.keys(tips) });
+    }
+
     // T2.1/T2.2 — circuito de ficha: la propuesta del agente (clients.ficha_propuesta) se aplica
     // o se descarta desde /admin. Aplicar respeta los valores existentes no vacíos:
     // col = COALESCE(NULLIF(TRIM(col), ''), propuesta) solo rellena lo que está vacío
@@ -2602,13 +2683,16 @@ async function handle(req, env, ctx) {
     // una tarea pipeline_recoleccion por handle (sin duplicar las no hechas) y pasa a 'recoleccion'.
     // rama="yt" arranca la rama YouTube largo (F1): mismo gate y mismas tareas de recolección, estado
     // inicial 'yt_recoleccion' (el runner la sirve por pipeline-queue y avanza a yt_redaccion).
+    // 2026-10-07: además crea la fila del CONTENIDO PROPIO del cliente (tipo='cliente') desde la ficha
+    // `canales` — JEV entrega sus métricas + transcripciones de sus top (etapa forense_cliente).
+    // La fila del cliente SOLO se crea en la rama normal (la rama YT no la necesita).
     const mAn = pathname.match(/^\/api\/admin\/client\/(\d+)\/analizar$/);
     if (mAn && method === "POST") {
       const id = Number(mAn[1]);
       const bAn = await req.json().catch(() => ({}));
       const ramaYt = bAn && bAn.rama === "yt";
       const c = await db.prepare(
-        "SELECT id, pipeline_status, referentes_propuestos, referentes_estado FROM clients WHERE id = ?"
+        "SELECT id, pipeline_status, referentes_propuestos, referentes_estado, canales FROM clients WHERE id = ?"
       ).bind(id).first();
       if (!c) return err("Cliente no encontrado", 404);
       if (c.referentes_estado !== "aprobada") return err("El pipeline exige referentes aprobados — revisa y aprueba la propuesta del agente", 409);
@@ -2627,7 +2711,7 @@ async function handle(req, env, ctx) {
         const pend = await db.prepare(
           "SELECT id FROM pipeline_recoleccion WHERE client_id = ? AND handle = ? AND estado != 'hecha'"
         ).bind(id, handle).first();
-        if (!pend) await db.prepare("INSERT INTO pipeline_recoleccion (client_id, handle, plataforma, url) VALUES (?,?,?,?)").bind(
+        if (!pend) await db.prepare("INSERT INTO pipeline_recoleccion (client_id, handle, plataforma, url, tipo) VALUES (?,?,?,?, 'referente')").bind(
           id, handle,
           ramaYt ? "youtube" : "instagram",
           ramaYt
@@ -2635,11 +2719,24 @@ async function handle(req, env, ctx) {
             : "https://www.instagram.com/" + handle.replace(/^@/, "") + "/"
         ).run();
       }
+      let clienteTareas = 0;
+      if (!ramaYt) {
+        for (const ch of parseCanales(c.canales)) {
+          const pend = await db.prepare(
+            "SELECT id FROM pipeline_recoleccion WHERE client_id = ? AND handle = ? AND estado != 'hecha'"
+          ).bind(id, ch.handle).first();
+          if (!pend) {
+            await db.prepare("INSERT INTO pipeline_recoleccion (client_id, handle, plataforma, url, tipo) VALUES (?,?,?,?, 'cliente')")
+              .bind(id, ch.handle, ch.plataforma, ch.url).run();
+            clienteTareas++;
+          }
+        }
+      }
       const pendientes = await db.prepare(
         "SELECT COUNT(*) AS n FROM pipeline_recoleccion WHERE client_id = ? AND estado != 'hecha'"
       ).bind(id).first();
       await db.prepare("UPDATE clients SET pipeline_status = ?, pipeline_note = '' WHERE id = ?").bind(ramaYt ? "yt_recoleccion" : "recoleccion", id).run();
-      return j({ ok: true, status: ramaYt ? "yt_recoleccion" : "recoleccion", tareas: pendientes?.n || 0 });
+      return j({ ok: true, status: ramaYt ? "yt_recoleccion" : "recoleccion", tareas: pendientes?.n || 0, cliente_tareas: clienteTareas });
     }
 
     // P1 — PATCH /api/admin/client/:id/estrategia {medios, funnel, confirmar?}: guarda la propuesta
@@ -2729,7 +2826,7 @@ async function handle(req, env, ctx) {
       const c = await db.prepare(
         `SELECT id, name, slug, status, pipeline_status, pipeline_note, nicho_informe, perfil_cliente, playbook,
                 estrategia_estado, estrategia_medios, estrategia_funnel, material_ready, material_bruto, kw_default,
-                referentes_estado, ficha_estado
+                referentes_estado, ficha_estado, forense_cliente_estado, experiencia_tips
          FROM clients WHERE id = ?`
       ).bind(id).first();
       if (!c) return err("Cliente no encontrado", 404);
@@ -2740,11 +2837,15 @@ async function handle(req, env, ctx) {
         "SELECT COUNT(*) AS n FROM aprendizajes WHERE client_id = ? AND aplicada = 0 AND piece_id IS NOT NULL AND tipo = 'guion'"
       ).bind(id).first();
       const recol = await db.prepare(
-        "SELECT COUNT(*) AS total, SUM(CASE WHEN estado = 'hecha' THEN 1 ELSE 0 END) AS hechas FROM pipeline_recoleccion WHERE client_id = ?"
+        `SELECT COUNT(*) AS total, SUM(CASE WHEN estado = 'hecha' THEN 1 ELSE 0 END) AS hechas,
+                SUM(CASE WHEN tipo = 'cliente' THEN 1 ELSE 0 END) AS cliente_total,
+                SUM(CASE WHEN tipo = 'cliente' AND estado = 'hecha' THEN 1 ELSE 0 END) AS cliente_hechas
+         FROM pipeline_recoleccion WHERE client_id = ?`
       ).bind(id).first();
       const recolTotal = (recol && recol.total) || 0, recolHechas = Number(recol && recol.hechas) || 0;
+      const cliTotal = Number(recol && recol.cliente_total) || 0, cliHechas = Number(recol && recol.cliente_hechas) || 0;
       const ps = c.pipeline_status || "";
-      const ORDER_PS = ["ficha", "referentes", "recoleccion", "informe", "perfil", "playbook", "estrategia", "redaccion", "plan_propuesto", "plan_enviado", "forense"];
+      const ORDER_PS = ["ficha", "referentes", "recoleccion", "informe", "forense_cliente", "perfil", "playbook", "estrategia", "redaccion", "plan_propuesto", "plan_enviado", "forense"];
       const idxPs = ORDER_PS.indexOf(ps); // -1 si '' (ciclo cerrado o sin arrancar)
       // piezas de la quincena en curso (hoy); si no hay, las de la quincena propuesta (mesa)
       const qHoy = quincenaKeyOf(madridToday());
@@ -2765,8 +2866,9 @@ async function handle(req, env, ctx) {
       const etapas = [
         { id: "ficha", label: "Ficha", estado: c.ficha_estado === "confirmada" ? "hecha" : ps === "ficha" ? "en_curso" : "pendiente", note: ps === "ficha" ? (c.ficha_estado === "propuesta" ? "propuesta del agente pendiente de tu aprobación" : "agente completando la ficha…") : (c.ficha_estado === "confirmada" ? "" : "sin completar — «Completar ficha»") },
         { id: "referentes", label: "Referentes", estado: c.referentes_estado === "aprobada" ? "hecha" : ps === "referentes" ? "en_curso" : (c.referentes_estado === "propuesta" ? "en_curso" : "pendiente"), note: ps === "referentes" ? (c.referentes_estado === "propuesta" ? "propuesta del agente pendiente de tu aprobación" : "agente buscando referentes…") : (c.referentes_estado === "propuesta" ? "propuesta por revisar" : "") },
-        { id: "recoleccion", label: "Recolección", estado: ps === "recoleccion" ? "en_curso" : idxPs > ORDER_PS.indexOf("recoleccion") ? "hecha" : "pendiente", note: recolTotal ? recolHechas + "/" + recolTotal + " referentes recolectados" : "" },
+        { id: "recoleccion", label: "Recolección", estado: ps === "recoleccion" ? "en_curso" : idxPs > ORDER_PS.indexOf("recoleccion") ? "hecha" : "pendiente", note: (recolTotal - cliTotal) ? (recolHechas - cliHechas) + "/" + (recolTotal - cliTotal) + " referentes recolectados" : "" },
         { id: "informe", label: "Informe de nicho", estado: c.nicho_informe ? "hecha" : ps === "informe" ? "en_curso" : "pendiente", note: "" },
+        { id: "forense_cliente", label: "Desglose de sus vídeos", estado: (c.forense_cliente_estado === "aprobada" || c.forense_cliente_estado === "descartada") ? "hecha" : (c.forense_cliente_estado === "propuesta") ? "en_curso" : ps === "forense_cliente" ? "en_curso" : idxPs > ORDER_PS.indexOf("forense_cliente") ? "hecha" : "pendiente", note: c.forense_cliente_estado === "propuesta" ? "propuesta (vídeo a vídeo + tips) pendiente de tu aprobación" : c.forense_cliente_estado === "aprobada" ? "tips aprobados → alimentan al redactor" : c.forense_cliente_estado === "descartada" ? "propuesta descartada" : c.forense_cliente_estado === "omitida" ? "sin contenido propio (canales vacíos en la ficha)" : ps === "forense_cliente" ? "esperando material de sus vídeos (JEV o manual)" : cliTotal ? cliHechas + "/" + cliTotal + " material propio recolectado" : "" },
         { id: "perfil", label: "Perfil del cliente", estado: c.perfil_cliente ? "hecha" : ps === "perfil" ? "en_curso" : "pendiente", note: "" },
         { id: "playbook", label: "Playbook", estado: c.playbook ? "hecha" : ps === "playbook" ? "en_curso" : "pendiente", note: "" },
         { id: "estrategia", label: "Estrategia", estado: c.estrategia_estado === "confirmada" ? "hecha" : (c.estrategia_estado === "propuesta" || ps === "estrategia") ? "en_curso" : "pendiente", note: c.estrategia_estado === "propuesta" ? "propuesta sin confirmar (gate de Pablo)" : "" },
@@ -2795,6 +2897,7 @@ async function handle(req, env, ctx) {
       else if (ps === "referentes") accion = c.referentes_estado === "propuesta"
         ? { tipo: "referentes", label: "Aprobar referentes", note: "propuesta del agente pendiente" }
         : null;
+      else if (ps === "forense_cliente" && c.forense_cliente_estado === "propuesta") accion = { tipo: "forense_cliente", label: "Revisar desglose y tips", note: "propuesta del agente pendiente de tu aprobación" };
       else if (ps === "plan_propuesto") accion = mesa.sin_aprobar
         ? { tipo: "mesa", label: "Abrir mesa de guiones", note: mesa.sin_aprobar + " piezas por revisar" }
         : { tipo: "enviar", label: "Enviar quincena al cliente", note: mesa.quincena ? mesa.quincena.label : "" };

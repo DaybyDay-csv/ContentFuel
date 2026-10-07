@@ -10,6 +10,8 @@
 -- Actualizado 2026-10-03 (feedback-escritor): tabla aprendizajes (memoria por cliente:
 -- feedback de la mesa tipo 'guion' con reescritura en cola aplicada=0, y aprendizaje
 -- validado de la forense tipo 'forense').
+-- Actualizado 2026-10-07 (forense de vídeos del cliente): clients.canales/forense_cliente/
+-- forense_cliente_estado/experiencia_tips y pipeline_recoleccion.tipo (referente | cliente).
 -- Orden de columnas, tipos, defaults y constraints son los reales de producción:
 -- las columnas añadidas por ALTER TABLE conservan su posición al final (p.ej.
 -- clients: nicho..notas y luego tier..style_ref_key tras created_at).
@@ -104,7 +106,12 @@ CREATE TABLE IF NOT EXISTS clients (
   -- añadida por ALTER TABLE (2026-10-02, F1/F2 YouTube): playbook YT del investigador
   -- (JSON: metricas/temas/titulos/duraciones/retencion/cta_midroll/huecos). La etapa
   -- yt_recoleccion lo escribe y pasa a yt_redaccion (hooks pipeline-queue/pipeline-result).
-  yt_playbook TEXT DEFAULT ''
+  yt_playbook TEXT DEFAULT '',
+  -- añadidas por ALTER TABLE (2026-10-07, forense de vídeos del cliente):
+  canales TEXT DEFAULT '',                        -- redes del propio cliente (texto libre: "@handle IG · youtube.com/@canal" — Analizar crea la fila tipo='cliente')
+  forense_cliente TEXT DEFAULT '',                -- JSON del desglose vídeo a vídeo de SUS top (etapa forense_cliente: videos[], tips, huecos)
+  forense_cliente_estado TEXT DEFAULT '',         -- '' | 'propuesta' | 'aprobada' | 'descartada' | 'omitida'
+  experiencia_tips TEXT DEFAULT ''                -- JSON de los tips aprobados (hooks/cuerpos/temas/ctas/autoridad/explainers) — alimenta al redactor y al perfil
 );
 
 CREATE TABLE IF NOT EXISTS feedback (
@@ -247,6 +254,7 @@ CREATE INDEX IF NOT EXISTS idx_pieces_pendientes ON pieces(client_id) WHERE revi
 
 -- P1 pipeline de análisis (2026-09-30): una fila por referente fiable a recolectar.
 -- El runner marca estado='hecha' al postear material por /api/hooks/pipeline-result.
+-- JEV entrega el material por POST /api/hooks/recoleccion-material (marca 'hecha').
 CREATE TABLE IF NOT EXISTS pipeline_recoleccion (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   client_id INTEGER NOT NULL REFERENCES clients(id),
@@ -255,7 +263,8 @@ CREATE TABLE IF NOT EXISTS pipeline_recoleccion (
   material TEXT DEFAULT '',                       -- material recolectado del handle
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   plataforma TEXT DEFAULT 'instagram',            -- añadida por ALTER (2026-10-04): instagram | youtube | web
-  url TEXT DEFAULT ''                             -- añadida por ALTER (2026-10-04): URL EXACTA del perfil — la que JEV necesita para scrapear
+  url TEXT DEFAULT '',                            -- añadida por ALTER (2026-10-04): URL EXACTA del perfil — la que JEV necesita para scrapear
+  tipo TEXT DEFAULT 'referente'                   -- añadida por ALTER (2026-10-07): referente | cliente (contenido propio: métricas + transcripciones de sus top)
 );
 
 -- Feedback-escritor (2026-10-03): memoria de aprendizajes por cliente.

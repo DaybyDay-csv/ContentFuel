@@ -635,6 +635,7 @@ def llamar_llm(base: str, key: str, model: str, system: str, user: str,
     payload = {
         "model": model,
         "temperature": 0.7,  # moderada: creatividad controlada con contratos estrictos de salida
+        "max_tokens": 8192,  # el informe con piezas[] (11 apartados × N piezas) supera el default de 4096
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
     }
     ultimo = "sin intento"

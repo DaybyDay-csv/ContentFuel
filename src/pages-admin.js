@@ -159,6 +159,7 @@ const FICHA = [
   ["historia", "Historia única", true],
   ["preferencias", "Preferencias de contenido y formatos", true],
   ["experiencia", "Experiencia personal: qué le ha funcionado", true],
+  ["canales", "Sus redes (IG / YouTube) — de aquí sale el análisis de SU contenido", false],
   ["strategy", "Estrategia del mes", true],
   ["contacto", "Contacto (wa.me / mailto)", false],
   ["notas", "Notas internas", true],
@@ -204,8 +205,8 @@ export function adminPage() {
     const FORMATOS = { reel: 'REEL', story: 'STORY', short: 'SHORT', tiktok: 'TIKTOK', linkedin: 'LINKEDIN', carrusel: 'CARRUSEL', yt_long: 'YT LARGO' };
     // P2 pipeline de análisis: etiqueta legible por estado (máquina de estados en clients.pipeline_status)
     // Rama YouTube largo (F1/F2): yt_recoleccion → yt_redaccion → plan_propuesto (mismo runner).
-    const PIPELINE = { '': 'sin iniciar', ficha: 'completando ficha (agente)', referentes: 'buscando referentes (agente)', recoleccion: 'recolectando material', informe: 'informando nicho', perfil: 'analizando perfil', playbook: 'playbook', estrategia: 'estrategia', redaccion: 'redactando', yt_recoleccion: 'investigando YouTube (playbook YT)', yt_redaccion: 'redactando YouTube largo', plan_propuesto: 'plan propuesto — revisar en Plan mensual' };
-    const PIPE_ACTIVO = ['ficha', 'referentes', 'recoleccion', 'informe', 'perfil', 'playbook', 'estrategia', 'redaccion', 'yt_recoleccion', 'yt_redaccion'];
+    const PIPELINE = { '': 'sin iniciar', ficha: 'completando ficha (agente)', referentes: 'buscando referentes (agente)', recoleccion: 'recolectando material', informe: 'informando nicho', forense_cliente: 'desglosando sus vídeos (forense de cliente)', perfil: 'analizando perfil', playbook: 'playbook', estrategia: 'estrategia', redaccion: 'redactando', yt_recoleccion: 'investigando YouTube (playbook YT)', yt_redaccion: 'redactando YouTube largo', plan_propuesto: 'plan propuesto — revisar en Plan mensual' };
+    const PIPE_ACTIVO = ['ficha', 'referentes', 'recoleccion', 'informe', 'forense_cliente', 'perfil', 'playbook', 'estrategia', 'redaccion', 'yt_recoleccion', 'yt_redaccion'];
     const MEDIOS_BASE = ['Instagram', 'TikTok', 'YouTube', 'LinkedIn'];
     const FICHA = ${JSON.stringify(FICHA)};
     // P2 Stripe: planes del catálogo (orden de presentación) y etiqueta legible
@@ -608,6 +609,7 @@ export function adminPage() {
         // P2 Stripe — pago: mismo patrón que en la ficha de solicitud (PATCH /pago del cliente)
         '<section><h2>Pago</h2><div id="pagobox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
         '<section><h2>Referentes del nicho</h2><div id="refbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
+        '<section><h2>Desglose de sus vídeos (experiencia propia)</h2><div id="fclbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
         '<section><h2>Centro de mandos</h2><div id="mandosbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
         '<section><h2>Estrategia de cliente</h2><div id="estrbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
         '<section><h2>Estilo predefinido (pre-onboarding)</h2>' +
@@ -727,6 +729,7 @@ export function adminPage() {
       };
       if ($('#ficha_run')) $('#ficha_run').onclick = (e) => completarFicha(e.currentTarget);
       renderReferentes();
+      renderForenseCliente();
       renderPropuestaFicha();
       renderMandos();
       renderEstrategia();
@@ -988,6 +991,132 @@ export function adminPage() {
         fb('#f_fb', 'Propuesta de referentes descartada', true);
       } catch (e) { fb('#ref_fb', e.message, false); }
     }
+    // ================= FORENSE DE SUS VÍDEOS (2026-10-07) =================
+    // Desglose vídeo a vídeo de los top del cliente + tips de experiencia propia (etapa
+    // forense_cliente, entre informe y perfil). Propuesta → Pablo edita los tips y aprueba;
+    // al aprobar viajan al redactor y al perfil (clients.experiencia_tips).
+    // Estados en clients.forense_cliente_estado: '' | 'propuesta' | 'aprobada' | 'descartada' | 'omitida'.
+    const TIPS_ORDEN = [
+      ["hooks", "Hooks que le funcionan"],
+      ["cuerpos", "Cuerpos / estructuras"],
+      ["temas", "Temas"],
+      ["ctas", "CTAs"],
+      ["autoridad", "Fórmulas de autoridad"],
+      ["explainers", "Explainers"],
+    ];
+    function parseForense(raw) {
+      try {
+        const d = JSON.parse(raw || '');
+        if (d && typeof d === 'object') return d;
+      } catch (e) {}
+      return null;
+    }
+    function renderForenseCliente() {
+      const box = $('#fclbox');
+      if (!box) return;
+      const estado = S.D.client.forense_cliente_estado || '';
+      const raw = S.D.client.forense_cliente || '';
+      if (!raw) {
+        box.innerHTML = '<p style="color:var(--gris);">' + (estado === 'omitida'
+          ? 'Omitida: el cliente no tenía contenido propio declarado. Rellena «Sus redes (IG / YouTube)» en la ficha y vuelve a lanzar «Analizar».'
+          : 'Sin desglose aún. Se genera en el pipeline (tras el informe) con el material de SUS redes: métricas de su universo + transcripciones de sus top performers (JEV o material manual). Requiere «Sus redes» en la ficha antes de Analizar.') + '</p>';
+        return;
+      }
+      if (!S.fcl || S.fcl.raw !== raw) S.fcl = { raw: raw, data: parseForense(raw), edit: false };
+      const d = S.fcl.data;
+      if (!d) {
+        box.innerHTML = '<p style="color:var(--rojo);">Desglose ilegible — descártalo para que el ciclo lo regenere.</p>' +
+          (estado === 'propuesta' ? '<p style="margin-top:10px;"><button class="btn sec mini" id="fcl_desc" style="color:var(--rojo);border-color:var(--rojo);">' + ico('x') + ' Descartar</button></p>' : '') +
+          '<div class="fb" id="fcl_fb"></div>';
+        const rd0 = $('#fcl_desc'); if (rd0) rd0.onclick = descartarForense;
+        return;
+      }
+      const tips = d.tips || {};
+      const vids = Array.isArray(d.videos) ? d.videos : [];
+      const huecos = Array.isArray(d.huecos) ? d.huecos : [];
+      const met = d.metricas || {};
+      const mat = d.material || {};
+      const tipsVal = (k) => (Array.isArray(tips[k]) ? tips[k] : []);
+      const editando = estado === 'propuesta' || (S.fcl && S.fcl.edit);
+      const chip = (t, col) => '<span class="tipochip" style="border-color:' + col + ';color:' + col + ';">' + t + '</span>';
+      const estLinea = estado === 'propuesta' ? chip('PROPUESTA — pendiente de tu aprobación', '#B07D2B')
+        : estado === 'aprobada' ? chip('APROBADA — alimenta al redactor', '#2E6B4F')
+        : estado === 'descartada' ? chip('DESCARTADA', 'var(--gris)')
+        : chip('SIN RESOLVER', 'var(--gris)');
+      const campo = (lbl, val) => val ? '<div class="razgrid"><span class="rlbl">' + lbl + '</span><span style="font-size:14px;">' + esc(val) + '</span><span></span></div>' : '';
+      const vidHtml = vids.map((v) => {
+        const h = v.hook || {}, es = v.estructura || {}, cta = v.cta || {};
+        return '<div class="fcard">' +
+          '<p style="font-size:15px;"><b>' + esc(v.ref || '') + '</b> ' + esc(v.titulo || '') + ' <span class="hint" style="display:inline;">' + esc(v.metricas || '') + '</span></p>' +
+          (v.url ? '<p class="hint"><a class="reflink" target="_blank" rel="noopener" href="' + esc(v.url) + '">' + esc(v.url) + '</a></p>' : '') +
+          campo('Hook', (h.tipo || '') + (h.veredicto ? ' · ' + h.veredicto : '') + (h.verbatim ? ' — ' + h.verbatim : '') + (h.mecanica ? ' · ' + h.mecanica : '')) +
+          campo('Estructura', (es.tipo || '') + (es.esqueleto ? ' — ' + es.esqueleto : '')) +
+          campo('Cobertura', es.cobertura || '') +
+          campo('Why', v.why || '') +
+          campo('Autoridad', v.autoridad || '') +
+          campo('Valor', v.valor || '') +
+          campo('Output value', v.output_value || '') +
+          campo('CTA', (cta.tipo || '') + (cta.verbatim ? ' — ' + cta.verbatim : '') + (cta.momento ? ' · ' + cta.momento : '')) +
+          campo('Tiene', (Array.isArray(v.tiene) ? v.tiene : []).join(' · ')) +
+          campo('Falta', (Array.isArray(v.falta) ? v.falta : []).join(' · ')) +
+          '</div>';
+      }).join('');
+      const tipsHtml = editando
+        ? TIPS_ORDEN.map(([k, lbl]) => '<div style="margin-top:10px;"><label>' + lbl + '</label><textarea id="fcl_t_' + k + '" rows="4" placeholder="Una instrucción por línea (con su — fuente: [C#])">' + esc(tipsVal(k).join('\\n')) + '</textarea></div>').join('')
+        : TIPS_ORDEN.map(([k, lbl]) => tipsVal(k).length
+            ? '<label style="margin-top:12px;">' + lbl + '</label>' + tipsVal(k).map((t) => '<div class="refitem">' + esc(t) + '</div>').join('')
+            : '').join('');
+      const acciones = editando
+        ? '<p style="margin-top:16px;display:flex;gap:10px;flex-wrap:wrap;">' +
+            '<button class="btn" id="fcl_save">' + ico('check') + ' ' + (estado === 'aprobada' ? 'Guardar tips' : 'Aprobar tips') + '</button>' +
+            (estado === 'propuesta'
+              ? '<button class="btn sec" id="fcl_desc" style="color:var(--rojo);border-color:var(--rojo);">' + ico('x') + ' Descartar propuesta</button>'
+              : '<button class="btn sec" id="fcl_cancel">Cancelar</button>') +
+          '</p>'
+        : (estado === 'propuesta' || estado === 'aprobada' ? '<p style="margin-top:16px;"><button class="btn sec mini" id="fcl_edit">Editar tips</button></p>' : '');
+      box.innerHTML =
+        '<p style="font-size:15px;">' + estLinea + ' <span class="hint" style="display:inline;">' + (mat.captura ? esc(mat.captura) : '') + '</span></p>' +
+        (mat.avisos ? '<p class="hint">Avisos: ' + esc(mat.avisos) + '</p>' : '') +
+        (met.universo ? '<p class="hint" style="margin-top:6px;">Universo: ' + esc(met.universo) + (met.top ? ' · Top: ' + esc(met.top) : '') + (met.criterio ? ' · Criterio: ' + esc(met.criterio) : '') + '</p>' : '') +
+        (vids.length ? '<label style="margin-top:14px;">Vídeos analizados (' + vids.length + ')</label>' + vidHtml : '<p style="color:var(--gris);margin-top:10px;">Sin vídeos con transcripción en esta propuesta (mira los huecos).</p>') +
+        (huecos.length ? '<label style="margin-top:16px;">Huecos</label>' + huecos.map((x) => '<div class="refitem">' + esc(x) + '</div>').join('') : '') +
+        '<label style="margin-top:16px;">Tips de experiencia propia (lo que YA le funciona)</label>' +
+        (tipsHtml || '<p style="color:var(--gris);font-size:14px;">Sin tips en esta propuesta.</p>') +
+        acciones + '<div class="fb" id="fcl_fb"></div>';
+      const sv = $('#fcl_save');
+      if (sv) sv.onclick = async () => {
+        const tipsOut = {};
+        TIPS_ORDEN.forEach(([k]) => {
+          const ta = $('#fcl_t_' + k);
+          tipsOut[k] = ta ? ta.value.split('\\n').map((x) => x.trim()).filter(Boolean) : tipsVal(k);
+        });
+        try {
+          await api('/api/admin/client/' + S.cid + '/forense-cliente/aprobar', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tips: tipsOut }) });
+          S.D.client.forense_cliente_estado = 'aprobada';
+          S.D.client.experiencia_tips = JSON.stringify(tipsOut);
+          S.fcl = null;
+          renderForenseCliente();
+          fb('#fcl_fb', 'Tips aprobados — ya alimentan al redactor y al perfil', true);
+        } catch (e) { fb('#fcl_fb', e.message, false); }
+      };
+      const ed = $('#fcl_edit');
+      if (ed) ed.onclick = () => { S.fcl.edit = true; renderForenseCliente(); };
+      const cc2 = $('#fcl_cancel');
+      if (cc2) cc2.onclick = () => { S.fcl.edit = false; renderForenseCliente(); };
+      const rd = $('#fcl_desc');
+      if (rd) rd.onclick = descartarForense;
+    }
+    async function descartarForense() {
+      if (!confirm('¿Descartar la propuesta de desglose? Los tips no alimentarán al redactor y el pipeline sigue.')) return;
+      try {
+        await api('/api/admin/client/' + S.cid + '/forense-cliente/descartar', { method: 'POST' });
+        S.D.client.forense_cliente_estado = 'descartada';
+        S.D.client.experiencia_tips = '';
+        S.fcl = null;
+        renderForenseCliente();
+        fb('#fcl_fb', 'Propuesta descartada — el pipeline sigue con el perfil', true);
+      } catch (e) { fb('#fcl_fb', e.message, false); }
+    }
     // ================= CENTRO DE MANDOS (2026-10-02) =================
     // Absorbe el antiguo renderPipeline: barra del journey con las etapas REALES del cliente
     // (GET /api/admin/client/:id/mandos → estado + note por etapa), contadores de la mesa de
@@ -1056,7 +1185,8 @@ export function adminPage() {
               ? '<label style="margin-top:16px;">Tareas de recolección</label>' +
                 (S.D.recoleccion || []).map((r) => {
                   const col = r.estado === 'hecha' ? '#2E6B4F' : '#B07D2B';
-                  return '<div class="refitem"><span class="tipochip" style="border-color:' + col + ';color:' + col + ';">' + (r.estado === 'hecha' ? 'HECHA' : 'PENDIENTE') + '</span>' + esc(r.handle) +
+                  return '<div class="refitem"><span class="tipochip" style="border-color:' + col + ';color:' + col + ';">' + (r.estado === 'hecha' ? 'HECHA' : 'PENDIENTE') + '</span>' +
+                    (r.tipo === 'cliente' ? ' <span class="tipochip" style="border-color:var(--tinta);">CLIENTE</span>' : '') + esc(r.handle) +
                     (r.plataforma ? ' <span class="hint" style="display:inline;">' + esc(r.plataforma) + '</span>' : '') +
                     (r.url ? ' <a class="reflink" target="_blank" rel="noopener" href="' + esc(r.url) + '">' + esc(r.url) + '</a>' : '') + '</div>';
                 }).join('')
@@ -1086,6 +1216,7 @@ export function adminPage() {
         }
         if (tipo === 'autorizar') { irA('#estrbox'); fb('#mnd_fb', 'Revisa y confirma la estrategia en «Estrategia de cliente» para autorizar la redacción.', true); return; }
         if (tipo === 'referentes') { irA('#refbox'); fb('#mnd_fb', 'Revisa y aprueba los referentes en «Referentes del nicho».', true); return; }
+        if (tipo === 'forense_cliente') { irA('#fclbox'); fb('#mnd_fb', 'Revisa el desglose vídeo a vídeo y aprueba los tips en «Desglose de sus vídeos».', true); return; }
         // circuito de arranque (2026-10-02): completar ficha → aplicar → buscar referentes → aprobar → Analizar
         if (tipo === 'completar-ficha') {
           ba.disabled = true;

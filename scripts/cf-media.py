@@ -28,7 +28,7 @@ Flags:
   --cookies FILE       cookies.txt alternativo
 
 Env: CF_API_KEY (para postear), CF_BASE_URL, VISION_API_KEY (Gemini), VISION_MODEL
-     (def gemini-2.0-flash), VISION_MAX_IMGS (def 4).
+     (def gemini-3.8-flash), VISION_MAX_IMGS (def 4).
 
 Salida local (auditoría): <out>/<shortcode>/  con video.mp4, audio.wav, sheet.jpg, key_*.jpg,
 transcript.txt, visual.json y material.txt (el bloque exacto que se postea).
@@ -230,7 +230,7 @@ def main():
     cf_key = os.environ.get("CF_API_KEY")
     base = os.environ.get("CF_BASE_URL", BASE_DEFECTO).rstrip("/")
     vision_key = os.environ.get("VISION_API_KEY")
-    vision_model = os.environ.get("VISION_MODEL", "gemini-2.0-flash")
+    vision_model = os.environ.get("VISION_MODEL", "gemini-3.8-flash")
     out = Path(args.out)
     prefijo = "C" if args.tipo == "cliente" else "O"
     views = [v.strip() for v in (args.views or "").split(",") if v.strip()]

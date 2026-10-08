@@ -166,7 +166,7 @@ const FICHA = [
 ];
 
 export function adminLoginPage() {
-  return `${head("Admin · ContentFlow")}<body>
+  return `${head("Admin · content.fuel")}<body>
   <main style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;padding:24px;">
     <div style="color:var(--tinta)">${LOGO_SVG}</div>
     <h1 style="font-weight:400;font-size:30px;">Panel interno</h1>
@@ -185,9 +185,9 @@ export function adminLoginPage() {
 }
 
 export function adminPage() {
-  return `${head("Admin · ContentFlow", ADMIN_CSS)}<body>
+  return `${head("Admin · content.fuel", ADMIN_CSS)}<body>
   <header class="top">
-    <div class="brand">${LOGO_SVG}<span>ContentFlow — panel</span></div>
+    <div class="brand">${LOGO_SVG}<span>content.fuel — panel</span></div>
     <a href="#" id="salir">Salir</a>
   </header>
   <div class="wrap">

@@ -397,10 +397,10 @@ const FEATURES = [
 ];
 
 export function loginPage() {
-  return `${head("Acceso · ContentFlow", APP_CSS)}<body>
+  return `${head("Acceso · content.fuel", APP_CSS)}<body>
   <main style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px;padding:24px;">
     <div style="color:var(--tinta)">${LOGO_SVG}</div>
-    <h1 style="font-family:'Source Serif 4',Georgia,serif;font-weight:400;font-size:36px;letter-spacing:-.01em;">ContentFlow</h1>
+    <h1 style="font-family:'Source Serif 4',Georgia,serif;font-weight:400;font-size:36px;letter-spacing:-.01em;">content.fuel</h1>
     <form id="f" style="display:flex;flex-direction:column;gap:14px;width:min(320px,100%);">
       <input name="email" type="email" placeholder="Email" required style="padding:13px 14px;border:1px solid var(--linea);border-radius:8px;background:#fff;font-size:16px;">
       <input name="code" placeholder="Código de acceso" required style="padding:13px 14px;border:1px solid var(--linea);border-radius:8px;background:#fff;font-size:16px;">
@@ -420,9 +420,9 @@ export function loginPage() {
 }
 
 export function appPage() {
-  return `${head("ContentFlow", APP_CSS)}<body>
+  return `${head("content.fuel", APP_CSS)}<body>
   <aside class="rail">
-    <div class="brand">${LOGO_SVG}<span>ContentFlow</span></div>
+    <div class="brand">${LOGO_SVG}<span>content.fuel</span></div>
     <nav>
       <button data-tab="hoy" class="on">HOY</button>
       <button data-tab="estudio">ESTUDIO</button>
@@ -439,7 +439,7 @@ export function appPage() {
   </aside>
   <main class="contenido">
     <div class="mhead">
-      <div class="brand">${LOGO_SVG}<span>ContentFlow</span></div>
+      <div class="brand">${LOGO_SVG}<span>content.fuel</span></div>
       <a href="#" id="salirm">Salir</a>
     </div>
     <div class="wrap"><div id="view"></div></div>
@@ -2073,7 +2073,7 @@ function legalPage(opts) {
   return `${head(title, LP_CSS + LEGAL_CSS, meta)}<body>
   <div class="lp">
     <header class="lpnav">
-      <div class="brand">${LOGO_SVG}<span>ContentFlow</span></div>
+      <div class="brand">${LOGO_SVG}<span>content.fuel</span></div>
       <div class="sp"></div>
       <a href="/">Inicio</a>
       <a href="/login">Acceso clientes</a>
@@ -2087,24 +2087,24 @@ function legalPage(opts) {
 ${body}
     </div></section>
     <footer class="legalfoot">
-      <span>DaybyDay Consulting · ContentFlow</span>
+      <span>DaybyDay Consulting · content.fuel</span>
       <a href="/privacidad">Privacidad</a>
       <a href="/terminos">Términos</a>
       <a href="https://www.daybydayconsulting.com/aviso-legal.html" target="_blank" rel="noopener">Aviso legal</a>
       <a href="https://www.daybydayconsulting.com/cookies.html" target="_blank" rel="noopener">Cookies</a>
-      <a href="/">← ContentFlow</a>
+      <a href="/">← content.fuel</a>
     </footer>
   </div>
 </body></html>`;
 }
 
 export function privacyPage() {
-  const meta = `<meta name="description" content="Qué datos personales trata DaybyDay Consulting (ContentFlow) en este portal, con qué base legal, con quién los comparte, cuánto tiempo los guarda y cómo ejercer tus derechos (RGPD y LOPDGDD).">
+  const meta = `<meta name="description" content="Qué datos personales trata DaybyDay Consulting (content.fuel) en este portal, con qué base legal, con quién los comparte, cuánto tiempo los guarda y cómo ejercer tus derechos (RGPD y LOPDGDD).">
   <meta name="robots" content="index, follow">
   <link rel="canonical" href="https://contentfuel.daybydayconsulting.com/privacidad">`;
   const body = `
       <h2>Quién trata tus datos</h2>
-      <p>El responsable es Pablo Santirso, que ejerce por cuenta propia bajo las marcas DaybyDay Consulting y ContentFlow. ContentFlow es un producto de DaybyDay Consulting: este portal, el equipo detrás y la persona responsable de tus datos son los mismos.</p>
+      <p>El responsable es Pablo Santirso, que ejerce por cuenta propia bajo las marcas DaybyDay Consulting y content.fuel. content.fuel es un producto de DaybyDay Consulting: este portal, el equipo detrás y la persona responsable de tus datos son los mismos.</p>
       <ul>
         <li>NIF: 53990683T</li>
         <li>Domicilio: Calle Santillana del Mar, 9 · 28660 Boadilla del Monte (Madrid)</li>
@@ -2113,7 +2113,7 @@ export function privacyPage() {
       <p>No estoy obligado a designar un delegado de protección de datos: la actividad es unipersonal y no hago tratamientos a gran escala de categorías especiales. Si eso cambia, se actualiza aquí.</p>
 
       <h2>Qué datos trato y de dónde salen</h2>
-      <p>Este portal es una herramienta de trabajo del servicio ContentFlow. Solo trato datos que me das tú, que generamos al prestarte el servicio o que son técnicos de la conexión. Nada de listas compradas ni enriquecimiento a escondidas.</p>
+      <p>Este portal es una herramienta de trabajo del servicio content.fuel. Solo trato datos que me das tú, que generamos al prestarte el servicio o que son técnicos de la conexión. Nada de listas compradas ni enriquecimiento a escondidas.</p>
       <ul>
         <li><b>Acceso al portal:</b> tu email y el código de acceso que te entrego en el onboarding.</li>
         <li><b>Tu material:</b> los vídeos que grabas y sueltas en el portal (tomas en bruto) y las piezas editadas que te devolvemos, junto con guiones, bullets y calendario del plan.</li>
@@ -2188,26 +2188,26 @@ export function privacyPage() {
       <h2>Cambios en esta política</h2>
       <p>Si cambia algo (un proveedor nuevo, una finalidad distinta, la normativa), actualizo esta página y la fecha de arriba. Los cambios no aplican con efecto retroactivo a los datos ya tratados bajo la política anterior salvo obligación legal.</p>`;
   return legalPage({
-    title: "Política de privacidad · ContentFlow (DaybyDay Consulting)",
+    title: "Política de privacidad · content.fuel (DaybyDay Consulting)",
     meta,
     h1: "Política de privacidad",
-    lead: "Sin letra pequeña: qué datos me das al usar el portal de ContentFlow, para qué los uso, quién más los ve y cómo los borras si quieres.",
+    lead: "Sin letra pequeña: qué datos me das al usar el portal de content.fuel, para qué los uso, quién más los ve y cómo los borras si quieres.",
     fecha: "28/09/2026",
     body,
   });
 }
 
 export function termsPage() {
-  const meta = `<meta name="description" content="Condiciones de uso del portal de ContentFlow y marco general del servicio de contenido para marcas personales de DaybyDay Consulting: alcance, precios y pagos, propiedad intelectual, confidencialidad y jurisdicción.">
+  const meta = `<meta name="description" content="Condiciones de uso del portal de content.fuel y marco general del servicio de contenido para marcas personales de DaybyDay Consulting: alcance, precios y pagos, propiedad intelectual, confidencialidad y jurisdicción.">
   <meta name="robots" content="index, follow">
   <link rel="canonical" href="https://contentfuel.daybydayconsulting.com/terminos">`;
   const body = `
       <h2>Qué regulan estos términos</h2>
-      <p>Estos términos y condiciones regulan el uso de este portal y el marco general del servicio de ContentFlow, un producto de DaybyDay Consulting. Al usar el portal los aceptas; si contratamos, además firmamos (o aceptamos por email) una propuesta concreta, que prevalece sobre esta página en todo lo que las contradiga.</p>
+      <p>Estos términos y condiciones regulan el uso de este portal y el marco general del servicio de content.fuel, un producto de DaybyDay Consulting. Al usar el portal los aceptas; si contratamos, además firmamos (o aceptamos por email) una propuesta concreta, que prevalece sobre esta página en todo lo que las contradiga.</p>
       <p>Estos términos complementan el <a href="https://www.daybydayconsulting.com/aviso-legal.html" target="_blank" rel="noopener">aviso legal</a>, la <a href="/privacidad">política de privacidad</a> y la <a href="https://www.daybydayconsulting.com/cookies.html" target="_blank" rel="noopener">política de cookies</a>, que forman parte de ellos.</p>
 
       <h2>El servicio</h2>
-      <p>ContentFlow es un servicio de contenido para marcas personales: análisis de tu nicho y competencia, guionización de tus piezas, edición de tus vídeos, y calendarización y publicación en tus redes (Instagram, TikTok, YouTube Shorts y LinkedIn). El método es el mismo en todos los casos: tú grabas —entre 10 y 20 minutos al día en las ventanas de grabación— y del resto nos encargamos nosotros, con un motor que arranca el primer mes y se optimiza con datos reales mes a mes.</p>
+      <p>content.fuel es un servicio de contenido para marcas personales: análisis de tu nicho y competencia, guionización de tus piezas, edición de tus vídeos, y calendarización y publicación en tus redes (Instagram, TikTok, YouTube Shorts y LinkedIn). El método es el mismo en todos los casos: tú grabas —entre 10 y 20 minutos al día en las ventanas de grabación— y del resto nos encargamos nosotros, con un motor que arranca el primer mes y se optimiza con datos reales mes a mes.</p>
       <p>Lo concreto de cada encargo (alcance, redes, volumen de piezas, precio y condiciones de pago) queda definido en la propuesta que aceptes. Esa propuesta es el contrato.</p>
 
       <h2>Precios y pagos</h2>
@@ -2217,14 +2217,14 @@ export function termsPage() {
 
       <h2>Lo que aporta cada parte</h2>
       <p>Para que el motor funcione, el cliente graba su material en las ventanas pactadas y lo suelta en el portal a tiempo. El cliente garantiza que tiene los derechos necesarios sobre lo que graba y sube (personas que aparecen, música, marcas y contenidos de terceros) y es responsable de sus propias cuentas de redes y calendario, que se conectan a su nombre y con su consentimiento.</p>
-      <p>ContentFlow aporta el análisis, los guiones, la edición, la calendarización, la publicación y la información de resultados con la periodicidad acordada, y responde de su diligencia profesional. Los datos que el cliente facilita deben ser ciertos y lícitos: sobre eso no se puede construir nada serio.</p>
+      <p>content.fuel aporta el análisis, los guiones, la edición, la calendarización, la publicación y la información de resultados con la periodicidad acordada, y responde de su diligencia profesional. Los datos que el cliente facilita deben ser ciertos y lícitos: sobre eso no se puede construir nada serio.</p>
 
       <h2>Resultados y responsabilidad</h2>
       <p>En contenido y marketing no existe el resultado garantizado, y quien promete lo contrario miente. Lo que se puede garantizar queda por escrito en la propuesta (métricas objetivo, criterios de éxito, garantías concretas si las hay); manda lo que diga esa propuesta antes que cualquier expectativa creada en conversaciones o en este sitio.</p>
-      <p>La responsabilidad de ContentFlow sobre el servicio queda limitada al importe efectivamente facturado en los últimos tres meses del mismo. Nadie responde aquí de daños indirectos o lucro cesante de la otra parte.</p>
+      <p>La responsabilidad de content.fuel sobre el servicio queda limitada al importe efectivamente facturado en los últimos tres meses del mismo. Nadie responde aquí de daños indirectos o lucro cesante de la otra parte.</p>
 
       <h2>Propiedad intelectual</h2>
-      <p>El material en bruto que el cliente graba y sube es del cliente siempre. Los entregables creados para él (guiones, vídeos editados, captions, calendario) son del cliente una vez pagados, para el uso de su negocio. Los métodos, el motor, las plantillas, el portal y los sistemas internos que ContentFlow aplique para producirlos siguen siendo de DaybyDay Consulting, que podrá reutilizarlos en otros proyectos sin datos ni confidencias del cliente.</p>
+      <p>El material en bruto que el cliente graba y sube es del cliente siempre. Los entregables creados para él (guiones, vídeos editados, captions, calendario) son del cliente una vez pagados, para el uso de su negocio. Los métodos, el motor, las plantillas, el portal y los sistemas internos que content.fuel aplique para producirlos siguen siendo de DaybyDay Consulting, que podrá reutilizarlos en otros proyectos sin datos ni confidencias del cliente.</p>
       <p>Los textos, el diseño y los elementos gráficos de este portal son titularidad de DaybyDay Consulting. Puedes citar fragmentos con atribución y enlace; para usos mayores, escríbeme primero.</p>
 
       <h2>Confidencialidad</h2>
@@ -2244,7 +2244,7 @@ export function termsPage() {
       <h2>Legislación y jurisdicción</h2>
       <p>Estos términos se rigen por la legislación española. Si eres consumidor, las controversias se someten a los juzgados de tu domicilio; en otro caso, a los de Madrid, sin perjuicio del intento honesto de resolverlo primero hablando.</p>`;
   return legalPage({
-    title: "Términos y condiciones · ContentFlow (DaybyDay Consulting)",
+    title: "Términos y condiciones · content.fuel (DaybyDay Consulting)",
     meta,
     h1: "Términos y condiciones",
     lead: "El marco general de usar este portal y de trabajar juntos. Cada cliente tiene su propuesta concreta, y esa propuesta manda.",
@@ -2254,17 +2254,17 @@ export function termsPage() {
 }
 
 export function landingPage() {
-  return `${head("ContentFlow — dirección de contenido para marcas personales", LP_CSS + SOLICITUD_CSS)}<body>
+  return `${head("content.fuel — dirección de contenido para marcas personales", LP_CSS + SOLICITUD_CSS)}<body>
   <div class="lp">
     <header class="lpnav">
-      <div class="brand">${LOGO_SVG}<span>ContentFlow</span></div>
+      <div class="brand">${LOGO_SVG}<span>content.fuel</span></div>
       <div class="sp"></div>
       <a href="#precios">Precios</a>
       <a href="/login">Acceso clientes</a>
       <a class="cta" href="#solicitud">Solicitar llamada de cualificación</a>
     </header>
     <section class="hero">
-      <h1>ContentFlow: tu equipo de contenido para tu <em>marca personal</em>.</h1>
+      <h1>content.fuel: tu equipo de contenido para tu <em>marca personal</em>.</h1>
       <p class="sub">Nosotros analizamos tu nicho, escribimos tus guiones con tu voz, editamos tus vídeos y los publicamos en tus redes. Tú solo apareces y grabas — 20 minutos al día.</p>
       <div class="ctas">
         <a class="p" href="#solicitud">Solicitar llamada de cualificación</a>
@@ -2340,7 +2340,7 @@ export function landingPage() {
     <section class="lpsec" id="solicitud">
       <div class="k">Empieza</div>
       <h2>Solicita tu llamada de cualificación.</h2>
-      <p class="oferta-sub">Cuéntame qué marca estás construyendo y te llamo para ver si ContentFlow encaja contigo. Sin compromiso y sin discurso: 20 minutos y una respuesta clara, sí o no.</p>
+      <p class="oferta-sub">Cuéntame qué marca estás construyendo y te llamo para ver si content.fuel encaja contigo. Sin compromiso y sin discurso: 20 minutos y una respuesta clara, sí o no.</p>
       <form id="sform" class="formgrid" autocomplete="on">
         <input name="nombre" placeholder="Tu nombre" required maxlength="80">
         <input name="email" type="email" placeholder="Tu email" required maxlength="120">
@@ -2355,7 +2355,7 @@ export function landingPage() {
     </section>
 
       <footer class="lp">
-      <span>DaybyDay Consulting · ContentFlow</span>
+      <span>DaybyDay Consulting · content.fuel</span>
       <a href="/login">Acceso clientes</a>
       <a href="https://wa.me/34644387715" target="_blank" rel="noopener">WhatsApp</a>
       <a href="/privacidad">Privacidad</a>

@@ -227,7 +227,7 @@ async function upsertPieces(db, env, ctx, clientId, list, review = "aprobado") {
   return { ok: true, inserted: n };
 }
 
-const htmlAviso = (msg, ok) => `<meta charset='utf-8'><body style='font-family:Helvetica,Arial,sans-serif;background:#FAF8F3;color:#14131A;padding:40px;max-width:560px;margin:0 auto;'><h2>${ok ? ico("check") + " Listo" : "Ups"}</h2><p>${msg}</p><p><a href='/app#funcionalidades'>Volver a ContentFlow</a></p></body>`;
+const htmlAviso = (msg, ok) => `<meta charset='utf-8'><body style='font-family:Helvetica,Arial,sans-serif;background:#FAF8F3;color:#14131A;padding:40px;max-width:560px;margin:0 auto;'><h2>${ok ? ico("check") + " Listo" : "Ups"}</h2><p>${msg}</p><p><a href='/app#funcionalidades'>Volver a content.fuel</a></p></body>`;
 
 // Solicitud de llamada de cualificación (landing) → contact@daybydayconsulting.com
 // El binding SEND_EMAIL exige el dominio onboarded en Email Sending; si no lo está,
@@ -246,7 +246,7 @@ async function sendLeadEmail(env, l) {
   try {
     await env.SEND_EMAIL.send({
       to: "contact@daybydayconsulting.com",
-      from: { email: "no-reply@daybydayconsulting.com", name: "ContentFlow" },
+      from: { email: "no-reply@daybydayconsulting.com", name: "content.fuel" },
       replyTo: l.email,
       subject: "Solicitud de llamada — " + l.marca + " (" + l.nombre + ")",
       html, text,
@@ -568,7 +568,7 @@ async function ttPostDraft(db, env, clientId, pieceId) {
 // body form-encoded (la API de Stripe no acepta JSON). Sin STRIPE_SECRET_KEY los endpoints
 // devuelven 503 con la instrucción de subirla.
 const STRIPE_API = "https://api.stripe.com";
-// Catálogo de precios ContentFlow (decisión Pablo, 2026-10): recurring mensual con interval_count,
+// Catálogo de precios content.fuel (decisión Pablo, 2026-10): recurring mensual con interval_count,
 // unit_amount en céntimos EUR. El nickname con ancla comercial es la clave de idempotencia:
 // la API no filtra GET /v1/prices por nickname (params: active/created/currency/limit/lookup_keys/
 // product/recurring/type), así que se lista el producto y se compara el nickname exacto en JS.
@@ -937,13 +937,13 @@ async function syncCal(db, env, clientId) {
     if (!tok || !tok.access_token) return { ok: false, detalle: "token outlook fallido: " + ((tok && tok.error_description) || "sin respuesta") };
     const H = { authorization: "Bearer " + tok.access_token, "content-type": "application/json" };
     const nowIso = new Date().toISOString();
-    const list = await sfFetch(`https://graph.microsoft.com/v1.0/me/calendar/events?$filter=categories/any(a:a eq 'ContentFlow') and start/dateTime ge '${nowIso}'&$top=100`, { headers: H }).then((r) => r.json()).catch(() => null);
+    const list = await sfFetch(`https://graph.microsoft.com/v1.0/me/calendar/events?$filter=categories/any(a:a eq 'content.fuel') and start/dateTime ge '${nowIso}'&$top=100`, { headers: H }).then((r) => r.json()).catch(() => null);
     for (const ev of (list && list.value) || []) await sfFetch(`https://graph.microsoft.com/v1.0/me/events/${ev.id}`, { method: "DELETE", headers: H }).catch(() => {});
     for (const p of futuras.results || futuras) {
       const bullets = JSON.parse(p.bullets || "[]").map((b) => "• " + b).join("\n");
       await sfFetch("https://graph.microsoft.com/v1.0/me/events", {
         method: "POST", headers: H,
-        body: JSON.stringify({ subject: "🎬 Grabar: " + p.title, body: { contentType: "Text", content: [p.why, bullets].filter(Boolean).join("\n\n") }, start: { dateTime: p.day + "T09:00:00.000", timeZone: "Europe/Madrid" }, end: { dateTime: p.day + "T09:20:00.000", timeZone: "Europe/Madrid" }, categories: ["ContentFlow"] }),
+        body: JSON.stringify({ subject: "🎬 Grabar: " + p.title, body: { contentType: "Text", content: [p.why, bullets].filter(Boolean).join("\n\n") }, start: { dateTime: p.day + "T09:00:00.000", timeZone: "Europe/Madrid" }, end: { dateTime: p.day + "T09:20:00.000", timeZone: "Europe/Madrid" }, categories: ["content.fuel"] }),
       }).catch(() => {});
     }
     return { ok: true, detalle: (futuras.results || futuras).length + " eventos en Outlook" };
@@ -1126,7 +1126,7 @@ async function handle(req, env, ctx) {
     ).bind(c.id, today).all();
     const dt = (day, h, min) => day.replace(/-/g, "") + "T" + String(h).padStart(2, "0") + String(min).padStart(2, "0") + "00";
     const escIcs = (x) => String(x || "").replace(/([,;])/g, "\\$1").replace(/\n/g, "\\n");
-    const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//ContentFlow//Plan//ES", "CALSCALE:GREGORIAN", "X-WR-CALNAME:ContentFlow — Grabaciones"];
+    const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//content.fuel//Plan//ES", "CALSCALE:GREGORIAN", "X-WR-CALNAME:content.fuel — Grabaciones"];
     for (const p of results || []) {
       const bullets = JSON.parse(p.bullets || "[]").map((b) => "• " + b).join("\n");
       const desc = [p.why, bullets].filter(Boolean).join("\n\n");

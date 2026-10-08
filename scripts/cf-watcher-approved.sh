@@ -34,7 +34,7 @@
 set -euo pipefail
 
 CF_ROOT="${CF_ROOT:-/Volumes/MB STUDIOS/1.AUDIOVISUAL CONTENT/03.CONTENTFLOW}"
-CF_PORTAL="${CF_PORTAL:-https://contentflow.daybydayconsulting.com}"
+CF_PORTAL="${CF_PORTAL:-https://contentfuel.daybydayconsulting.com}"
 CF_STATE="${CF_STATE:-${HOME}/.cache/cf-watcher-approved.state}"
 CF_LOCK="${CF_LOCK:-/tmp/cf-watcher-approved.lock}"
 CF_LOG="${CF_LOG:-${HOME}/.cache/cf-watcher-approved.log}"

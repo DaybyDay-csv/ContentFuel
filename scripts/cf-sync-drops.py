@@ -23,7 +23,7 @@ Modo --dry-run POR DEFECTO: no baja ni escribe nada, solo muestra el plan.
 (ruta de test; download_url puede ser file:// local).
 
 Env: CF_API_KEY (obligatorio salvo dry-run con --from-file), CF_BASE_URL
-(defecto: https://contentflow.daybydayconsulting.com), CF_DROPS_DEST
+(defecto: https://contentfuel.daybydayconsulting.com), CF_DROPS_DEST
 (obligatorio; p. ej. /Volumes/MB STUDIOS/1.AUDIOVISUAL CONTENT/03.CONTENTFLOW).
 """
 
@@ -40,7 +40,7 @@ import urllib.request
 from pathlib import Path
 
 LOCK_FILE = "/tmp/cf-sync-drops.lock"
-DEFAULT_BASE = "https://contentflow.daybydayconsulting.com"
+DEFAULT_BASE = "https://contentfuel.daybydayconsulting.com"
 # SLUG_CF_NNNN_Tn.ext — también SLUG_CF-NNNN_Tn.ext (tomas anteriores a fase F)
 RE_TOMA = re.compile(r"^(?P<slug>[A-Za-z0-9]+)_CF[_-](?P<nnnn>\d{4})_T(?P<n>\d+)\.(?P<ext>[A-Za-z0-9]+)$")
 

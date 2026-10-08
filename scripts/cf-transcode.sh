@@ -2,7 +2,7 @@
 # cf-transcode.sh v2 — normaliza TODA toma no-mp4 (webm del Estudio, .MOV HEVC/H264)
 # a MP4 H.264/AAC y reemplaza la original. Idempotente por take_id.
 set -u
-BASE="https://contentflow.daybydayconsulting.com"
+BASE="https://contentfuel.daybydayconsulting.com"
 KEYFILE="/srv/daybyday/secrets/contentflow-n8n-key"
 WORK="/srv/daybyday/know-how/contentflow"
 STATE="$WORK/transcoded.txt"

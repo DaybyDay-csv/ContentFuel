@@ -37,7 +37,7 @@ import urllib.request
 from pathlib import Path
 
 LOCK_FILE = "/tmp/cf-watcher-pieza.lock"
-DEFAULT_BASE = "https://contentflow.daybydayconsulting.com"
+DEFAULT_BASE = "https://contentfuel.daybydayconsulting.com"
 CLICKUP_API = "https://api.clickup.com/api/v2"
 RE_REF = re.compile(r"^(?:[A-Za-z0-9]+_)?CF[_-](\d{4})$", re.IGNORECASE)
 

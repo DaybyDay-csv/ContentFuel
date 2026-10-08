@@ -2101,7 +2101,7 @@ ${body}
 export function privacyPage() {
   const meta = `<meta name="description" content="Qué datos personales trata DaybyDay Consulting (ContentFlow) en este portal, con qué base legal, con quién los comparte, cuánto tiempo los guarda y cómo ejercer tus derechos (RGPD y LOPDGDD).">
   <meta name="robots" content="index, follow">
-  <link rel="canonical" href="https://contentflow.daybydayconsulting.com/privacidad">`;
+  <link rel="canonical" href="https://contentfuel.daybydayconsulting.com/privacidad">`;
   const body = `
       <h2>Quién trata tus datos</h2>
       <p>El responsable es Pablo Santirso, que ejerce por cuenta propia bajo las marcas DaybyDay Consulting y ContentFlow. ContentFlow es un producto de DaybyDay Consulting: este portal, el equipo detrás y la persona responsable de tus datos son los mismos.</p>
@@ -2200,7 +2200,7 @@ export function privacyPage() {
 export function termsPage() {
   const meta = `<meta name="description" content="Condiciones de uso del portal de ContentFlow y marco general del servicio de contenido para marcas personales de DaybyDay Consulting: alcance, precios y pagos, propiedad intelectual, confidencialidad y jurisdicción.">
   <meta name="robots" content="index, follow">
-  <link rel="canonical" href="https://contentflow.daybydayconsulting.com/terminos">`;
+  <link rel="canonical" href="https://contentfuel.daybydayconsulting.com/terminos">`;
   const body = `
       <h2>Qué regulan estos términos</h2>
       <p>Estos términos y condiciones regulan el uso de este portal y el marco general del servicio de ContentFlow, un producto de DaybyDay Consulting. Al usar el portal los aceptas; si contratamos, además firmamos (o aceptamos por email) una propuesta concreta, que prevalece sobre esta página en todo lo que las contradiga.</p>

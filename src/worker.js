@@ -961,10 +961,23 @@ async function resyncCal(db, env, ctx, clientId) {
   })());
 }
 
+function baseDe(req, env) {
+  // Base para redirect_uri de OAuth: el hostname REAL de la petición si es uno de los
+  // dominios del producto (así el flujo viejo sigue casando con su redirect_uri registrado
+  // mientras los paneles externos se actualizan), o el canónico PUBLIC_BASE si no.
+  const h = new URL(req.url).hostname;
+  return /^(contenido|contentflow|contentfuel)\.daybydayconsulting\.com$/.test(h) ? `https://${h}` : env.PUBLIC_BASE;
+}
+
 async function handle(req, env, ctx) {
   const { pathname, hostname } = new URL(req.url);
-  if (hostname === 'contenido.daybydayconsulting.com') {
-    return new Response(null, { status: 301, headers: { location: 'https://contentflow.daybydayconsulting.com' + pathname + (u2(req.url).search || '') } });
+  // Migración de dominio (07-10-2026): canónico = contentfuel. Los hostnames viejos redirigen
+  // el tráfico humano (301), pero /api/* se sirve DIRECTO en el viejo para no romper:
+  //  · callbacks OAuth con redirect_uri registrado en las apps (Meta/Google/Azure/TikTok),
+  //  · hooks de n8n y del runner (un 301 pierde el header de auth y la petición muere en 401).
+  const CANON_HOST = 'contentfuel.daybydayconsulting.com';
+  if ((hostname === 'contenido.daybydayconsulting.com' || hostname === 'contentflow.daybydayconsulting.com') && !pathname.startsWith('/api/')) {
+    return new Response(null, { status: 301, headers: { location: `https://${CANON_HOST}` + pathname + (u2(req.url).search || '') } });
   }
   const db = env.DB;
   const method = req.method;
@@ -978,7 +991,7 @@ async function handle(req, env, ctx) {
     if (!env.IG_APP_ID || !env.IG_APP_SECRET) {
       return new Response("<meta charset='utf-8'><body style='font-family:Helvetica,Arial;background:#FAF8F3;padding:40px;'><h2>OAuth todavía no configurado</h2><p>Faltan las variables IG_APP_ID e IG_APP_SECRET — se activan cuando la app de Meta tenga el producto Instagram + Business Login aprobado (App Review). Mientras tanto, usa la ruta manual: token largo en la ficha del cliente.</p></body>", { headers: { "content-type": "text/html; charset=utf-8" } });
     }
-    const redirect = `${env.PUBLIC_BASE}/api/ig/callback`;
+    const redirect = `${baseDe(req, env)}/api/ig/callback`;
     const state = `${randHex(8)}.${clientId}`;
     const auth = new URL("https://www.instagram.com/oauth/authorize");
     auth.searchParams.set("client_id", env.IG_APP_ID);
@@ -999,7 +1012,7 @@ async function handle(req, env, ctx) {
     if (!s) return html("Tu sesión ha caducado — entra de nuevo en el portal y vuelve a pulsar «Conectar Instagram».", false);
     if (s.role === "client" && Number(s.subject.split(":")[1]) !== clientId) return html("La sesión no coincide con la cuenta que se está conectando.", false);
     if (!env.IG_APP_ID || !env.IG_APP_SECRET) return html("OAuth no configurado (faltan IG_APP_ID / IG_APP_SECRET).", false);
-    const redirect = `${env.PUBLIC_BASE}/api/ig/callback`;
+    const redirect = `${baseDe(req, env)}/api/ig/callback`;
     const tk = await sfFetch("https://api.instagram.com/oauth/access_token", {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -1039,7 +1052,7 @@ async function handle(req, env, ctx) {
     if (!env.GCAL_CLIENT_ID || !env.GCAL_CLIENT_SECRET) return html("OAuth no configurado (faltan GCAL_CLIENT_ID / GCAL_CLIENT_SECRET).", false);
     const tk = await sfFetch("https://oauth2.googleapis.com/token", {
       method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ code, client_id: env.GCAL_CLIENT_ID, client_secret: env.GCAL_CLIENT_SECRET, redirect_uri: `${env.PUBLIC_BASE}/api/yt/callback`, grant_type: "authorization_code" }),
+      body: new URLSearchParams({ code, client_id: env.GCAL_CLIENT_ID, client_secret: env.GCAL_CLIENT_SECRET, redirect_uri: `${baseDe(req, env)}/api/yt/callback`, grant_type: "authorization_code" }),
     }).then((r) => r.json()).catch(() => null);
     if (!tk || !tk.refresh_token) return html("No se pudo completar el permiso: " + escHtml(tk?.error || tk?.error_description || "error de Google") + ". Vuelve a intentarlo — si Google no ofrece la casilla de permiso permanente, cierra sesión de Google en ese navegador y repite.", false);
     let channelId = "", channelTitle = "";
@@ -1079,7 +1092,7 @@ async function handle(req, env, ctx) {
     if (s.role === "client" && Number(s.subject.split(":")[1]) !== clientId) return html("La sesión no coincide con la cuenta que se está conectando.", false);
     const tk = await sfFetch("https://open.tiktokapis.com/v2/oauth/token/", {
       method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ client_key: env.TT_CLIENT_KEY, client_secret: env.TT_CLIENT_SECRET, code, grant_type: "authorization_code", redirect_uri: `${env.PUBLIC_BASE}/api/tiktok/callback` }),
+      body: new URLSearchParams({ client_key: env.TT_CLIENT_KEY, client_secret: env.TT_CLIENT_SECRET, code, grant_type: "authorization_code", redirect_uri: `${baseDe(req, env)}/api/tiktok/callback` }),
     }).then((r) => r.json()).catch(() => null);
     if (!tk || !tk.access_token) return html("No se pudo completar el permiso: " + escHtml((tk && (tk.error_description || tk.error)) || "sin respuesta de TikTok") + ". Vuelve a intentarlo.", false);
     let displayName = "";
@@ -2051,7 +2064,7 @@ async function handle(req, env, ctx) {
       const state = randHex(8) + "." + me.id;
       const auth = new URL("https://accounts.google.com/o/oauth2/v2/auth");
       auth.searchParams.set("client_id", env.GCAL_CLIENT_ID);
-      auth.searchParams.set("redirect_uri", `${env.PUBLIC_BASE}/api/gcal/callback`);
+      auth.searchParams.set("redirect_uri", `${baseDe(req, env)}/api/gcal/callback`);
       auth.searchParams.set("response_type", "code");
       auth.searchParams.set("scope", "https://www.googleapis.com/auth/calendar.events openid email");
       auth.searchParams.set("access_type", "offline");
@@ -2066,7 +2079,7 @@ async function handle(req, env, ctx) {
       if (!code || !clientId) return new Response(htmlAviso("Callback incompleto."), { headers: { "content-type": "text/html; charset=utf-8" }, status: 400 });
       const tk = await sfFetch("https://oauth2.googleapis.com/token", {
         method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({ code, client_id: env.GCAL_CLIENT_ID, client_secret: env.GCAL_CLIENT_SECRET, redirect_uri: `${env.PUBLIC_BASE}/api/gcal/callback`, grant_type: "authorization_code" }),
+        body: new URLSearchParams({ code, client_id: env.GCAL_CLIENT_ID, client_secret: env.GCAL_CLIENT_SECRET, redirect_uri: `${baseDe(req, env)}/api/gcal/callback`, grant_type: "authorization_code" }),
       }).then((r) => r.json()).catch(() => null);
       if (!tk || !tk.refresh_token) return new Response(htmlAviso("No se pudo completar el permiso: " + escHtml(tk?.error || "error de Google") + ". Vuelve a intentarlo."), { headers: { "content-type": "text/html; charset=utf-8" }, status: 400 });
       const email = tk.id_token ? JSON.parse(atob(tk.id_token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).email || "" : "";
@@ -2081,7 +2094,7 @@ async function handle(req, env, ctx) {
       const state = randHex(8) + "." + me.id;
       const auth = new URL("https://login.microsoftonline.com/common/oauth2/v2.0/authorize");
       auth.searchParams.set("client_id", env.MSCAL_CLIENT_ID);
-      auth.searchParams.set("redirect_uri", `${env.PUBLIC_BASE}/api/mscal/callback`);
+      auth.searchParams.set("redirect_uri", `${baseDe(req, env)}/api/mscal/callback`);
       auth.searchParams.set("response_type", "code");
       auth.searchParams.set("scope", "offline_access Calendars.ReadWrite User.Read");
       auth.searchParams.set("state", state);
@@ -2094,7 +2107,7 @@ async function handle(req, env, ctx) {
       if (!code || !clientId) return new Response(htmlAviso("Callback incompleto."), { headers: { "content-type": "text/html; charset=utf-8" }, status: 400 });
       const tk = await sfFetch("https://login.microsoftonline.com/common/oauth2/v2.0/token", {
         method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({ code, client_id: env.MSCAL_CLIENT_ID, client_secret: env.MSCAL_CLIENT_SECRET, redirect_uri: `${env.PUBLIC_BASE}/api/mscal/callback`, grant_type: "authorization_code" }),
+        body: new URLSearchParams({ code, client_id: env.MSCAL_CLIENT_ID, client_secret: env.MSCAL_CLIENT_SECRET, redirect_uri: `${baseDe(req, env)}/api/mscal/callback`, grant_type: "authorization_code" }),
       }).then((r) => r.json()).catch(() => null);
       if (!tk || !tk.refresh_token) return new Response(htmlAviso("No se pudo completar el permiso: " + escHtml(tk?.error_description || "error de Microsoft")), { headers: { "content-type": "text/html; charset=utf-8" }, status: 400 });
       let email = "";
@@ -2120,7 +2133,7 @@ async function handle(req, env, ctx) {
       const state = randHex(8) + "." + me.id;
       const auth = new URL("https://www.instagram.com/oauth/authorize");
       auth.searchParams.set("client_id", env.IG_APP_ID);
-      auth.searchParams.set("redirect_uri", `${env.PUBLIC_BASE}/api/ig/callback`);
+      auth.searchParams.set("redirect_uri", `${baseDe(req, env)}/api/ig/callback`);
       auth.searchParams.set("response_type", "code");
       auth.searchParams.set("scope", "instagram_business_basic,instagram_business_content_publish,instagram_business_manage_insights");
       auth.searchParams.set("state", state);
@@ -2143,7 +2156,7 @@ async function handle(req, env, ctx) {
       const state = randHex(8) + "." + me.id;
       const auth = new URL("https://accounts.google.com/o/oauth2/v2/auth");
       auth.searchParams.set("client_id", env.GCAL_CLIENT_ID);
-      auth.searchParams.set("redirect_uri", `${env.PUBLIC_BASE}/api/yt/callback`);
+      auth.searchParams.set("redirect_uri", `${baseDe(req, env)}/api/yt/callback`);
       auth.searchParams.set("response_type", "code");
       auth.searchParams.set("scope", "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.force-ssl");
       auth.searchParams.set("access_type", "offline");
@@ -2169,7 +2182,7 @@ async function handle(req, env, ctx) {
       auth.searchParams.set("client_key", env.TT_CLIENT_KEY);
       auth.searchParams.set("response_type", "code");
       auth.searchParams.set("scope", "user.info.basic,video.upload"); // video.upload = modo borrador (inbox)
-      auth.searchParams.set("redirect_uri", `${env.PUBLIC_BASE}/api/tiktok/callback`);
+      auth.searchParams.set("redirect_uri", `${baseDe(req, env)}/api/tiktok/callback`);
       auth.searchParams.set("state", state);
       return new Response(null, { status: 302, headers: { location: auth.toString() } });
     }

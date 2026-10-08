@@ -4,8 +4,10 @@ compatibility_date = "2026-09-01"
 workers_dev = true
 
 # Dominio propio (crea el DNS automáticamente en la zona daybydayconsulting.com).
-# Si el nombre del producto se decide más adelante, basta cambiar aquí y re-desplegar.
+# 07-10-2026: canónico = contentfuel. Los dos hostnames viejos se mantienen enrutados
+# (el worker sirve /api/* en todos y redirige el tráfico humano al canónico).
 routes = [
+  { pattern = "contentfuel.daybydayconsulting.com", custom_domain = true },
   { pattern = "contentflow.daybydayconsulting.com", custom_domain = true },
   { pattern = "contenido.daybydayconsulting.com", custom_domain = true }
 ]
@@ -26,6 +28,6 @@ bucket_name = "portal-drops"
 send_email = [{ name = "SEND_EMAIL" }]
 
 [vars]
-PUBLIC_BASE = "https://contentflow.daybydayconsulting.com"
+PUBLIC_BASE = "https://contentfuel.daybydayconsulting.com"
 PABLO_CONTACT = "https://wa.me/34644387715"
 # SECRET (ADMIN_CODE, N8N_KEY): se fijan con `wrangler secret put`

@@ -2854,6 +2854,41 @@ async function handle(req, env, ctx) {
       return j({ ok: true, status: ramaYt ? "yt_recoleccion" : "recoleccion", tareas: pendientes?.n || 0, cliente_tareas: clienteTareas });
     }
 
+    // 2026-10-08 — «Leer comentarios ahora» (admin): mismo trabajo que el cron n8n (cola + lectura
+    // de comentarios) pero para UN cliente y al momento — útil tras reconectar su cuenta IG.
+    const mAr = pathname.match(/^\/api\/admin\/client\/(\d+)\/audiencia-read$/);
+    if (mAr && method === "POST") {
+      const id = Number(mAr[1]);
+      const sa = await db.prepare(
+        "SELECT token_enc, username FROM social_accounts WHERE client_id = ? AND platform = 'instagram' AND status = 'activa'"
+      ).bind(id).first();
+      if (!sa) return err("El cliente no tiene cuenta de Instagram conectada/activa — conéctala en Conexiones", 409);
+      const token = await decryptToken(env, sa.token_enc);
+      const rMedia = await sfFetch(`https://graph.instagram.com/v21.0/me/media?fields=id,comments_count&limit=25&access_token=${encodeURIComponent(token)}`)
+        .then((x) => x.json()).catch(() => null);
+      if (!rMedia || rMedia.error) {
+        await db.prepare("UPDATE social_accounts SET status = 'caducada', updated_at = datetime('now') WHERE client_id = ? AND platform = 'instagram'").bind(id).run();
+        return err("La cuenta IG no responde (" + String((rMedia && rMedia.error && rMedia.error.message) || "sin acceso").slice(0, 140) + ") — reconéctala en Conexiones", 409);
+      }
+      let leidos = 0, nuevas = 0, mediaCon = 0;
+      for (const m of rMedia.data || []) {
+        if (!m.comments_count) continue;
+        const rc = await sfFetch(`https://graph.instagram.com/v21.0/${m.id}/comments?fields=id,text,username,timestamp,like_count&limit=50&access_token=${encodeURIComponent(token)}`)
+          .then((x) => x.json()).catch(() => null);
+        if (!rc || !Array.isArray(rc.data)) continue;
+        mediaCon++;
+        for (const c of rc.data) {
+          if (!c.text) continue;
+          leidos++;
+          const r = await db.prepare(
+            "INSERT OR IGNORE INTO audiencia_senales (client_id, fuente, id_externo, media_ref, autor, texto, likes, publicado_ts) VALUES (?,?,?,?,?,?,?,?)"
+          ).bind(id, "comment", String(c.id).slice(0, 120), m.id, String(c.username || "").slice(0, 120), String(c.text).slice(0, 2000), Number(c.like_count) || 0, String(c.timestamp || "").slice(0, 40)).run();
+          if (r.meta && r.meta.changes) nuevas++;
+        }
+      }
+      return j({ ok: true, media: (rMedia.data || []).length, media_con_comentarios: mediaCon, leidos, nuevas });
+    }
+
     // P1 — PATCH /api/admin/client/:id/estrategia {medios, funnel, confirmar?}: guarda la propuesta
     // de estrategia (redactor del agente o ajuste de Pablo en /admin); confirmar=true fija el estado.
     const mEstr = pathname.match(/^\/api\/admin\/client\/(\d+)\/estrategia$/);

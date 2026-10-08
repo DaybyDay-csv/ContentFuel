@@ -1060,11 +1060,21 @@ export function adminPage() {
           '<div class="refitem">' + esc(o.objecion || '') + '<div class="hint">' + esc(o.respuesta_sugerida || '') + '</div></div>').join('');
         if (dem.ponderacion) html += campo('Ponderación para el plan', dem.ponderacion);
       }
+      html += '<p style="margin-top:12px;"><button class="btn sec mini" id="aud_read">' + ico('refresco') + ' Leer comentarios ahora</button><span class="hint" style="margin-left:10px;">Lectura puntual (mismo proceso que el cron de 12 h).</span></p><div class="fb" id="aud_fb"></div>';
       if ((a.senales || []).length) {
         html += '<label style="margin-top:14px;">Últimos comentarios leídos</label>' + a.senales.map((x) =>
           '<div class="refitem" style="font-size:14px;">' + esc(x.autor || '?') + (x.likes ? ' <span class="hint" style="display:inline;">(' + x.likes + ' ♥)</span>' : '') + ': «' + esc((x.texto || '').slice(0, 220)) + '»' + (x.publicado_ts ? ' <span class="hint" style="display:inline;">' + esc(String(x.publicado_ts).slice(0, 10)) + '</span>' : '') + '</div>').join('');
       }
       box.innerHTML = html;
+      const ar = $('#aud_read');
+      if (ar) ar.onclick = async () => {
+        ar.disabled = true; ar.textContent = 'Leyendo…';
+        try {
+          const r = await api('/api/admin/client/' + S.cid + '/audiencia-read', { method: 'POST' });
+          fb('#aud_fb', 'Leídos ' + r.leidos + ' comentario(s) de ' + r.media + ' posts (' + r.nuevas + ' nuevos).', true);
+          await abrirFicha(S.cid);
+        } catch (e) { fb('#aud_fb', e.message, false); ar.disabled = false; ar.innerHTML = ico('refresco') + ' Leer comentarios ahora'; }
+      };
     }
     // sección «Informe de nicho»: renderiza el JSON de la etapa informe (piezas[] del top +
     // diagnóstico + estructuras + destilado + perfiles + huecos) — transparencia del criterio.

@@ -4,7 +4,7 @@
 Ejecuta UNA etapa por pasada para el PRIMER cliente de la cola del pipeline:
 GET /api/hooks/pipeline-queue (X-API-KEY) → ejecuta la etapa que indica
 clients.pipeline_status → POST /api/hooks/pipeline-result. La máquina de estados
-vive en D1 (worker): '' → ficha → referentes → recoleccion → informe → forense_cliente →
+vive en D1 (worker): '' → ficha → referentes → recoleccion → audiencia → informe → forense_cliente →
 perfil → playbook → estrategia → redaccion → plan_propuesto. El runner NUNCA borra datos y
 en fallo postea stage='error' (pipeline_note) sin avanzar el estado.
 
@@ -27,6 +27,9 @@ Ciclo por estado:
                    PROMPT-AGENTE-ANALISIS.md) → POST stage='informe' (el avance
                    recolección→informe lo decide el runner: la nota está en el ask).
 · informe      → ídem (mismo análisis; estado intermedio, p. ej. fijado a mano).
+· audiencia    → PROMPT-AGENTE-AUDIENCIA.md con las señales de la comunidad (comentarios):
+                 clasifica, agrupa demanda + objeciones y pondera → POST stage='audiencia'
+                 (clients.audiencia_demanda). Sin señales → omitida y avanza al informe.
 · forense_cliente → PROMPT-AGENTE-FORENSE-CLIENTE.md con ficha + informe + material del
                  CONTENIDO PROPIO (filas tipo='cliente') → desglose vídeo a vídeo + tips
                  → POST stage='forense_cliente' (PROPUESTA; el estado NO avanza hasta tu
@@ -429,9 +432,30 @@ def valida_forense_cliente(d: dict) -> str | None:
     return None
 
 
+def valida_audiencia(d: dict) -> str | None:
+    """Contrato «Qué pide tu audiencia»: 7 claves (material, senales, demanda, objeciones,
+    temas_emergentes, ponderacion, huecos)."""
+    faltan = [k for k in ["material", "senales", "demanda", "objeciones", "temas_emergentes", "ponderacion", "huecos"] if k not in d]
+    if faltan:
+        return f"audiencia sin las 7 claves del contrato — faltan: {', '.join(faltan)}"
+    for k in ("senales", "demanda", "objeciones", "temas_emergentes", "huecos"):
+        if not isinstance(d.get(k), list):
+            return f"audiencia: {k} debe ser una lista"
+    if not str(d.get("ponderacion") or "").strip():
+        return "audiencia: ponderacion obligatoria (el texto que alimenta a la redacción)"
+    for x in d["senales"]:
+        if not isinstance(x, dict) or not str(x.get("ref") or "").strip() or not str(x.get("tipo") or "").strip():
+            return "audiencia: cada señal necesita ref y tipo"
+    for x in d["demanda"]:
+        if not isinstance(x, dict) or not str(x.get("tema") or "").strip():
+            return "audiencia: cada demanda necesita tema"
+    return None
+
+
 VALIDADORES = {
     "informe": valida_informe,
     "forense_cliente": valida_forense_cliente,
+    "audiencia": valida_audiencia,
     "perfil": valida_perfil,
     "playbook": valida_playbook,
     "estrategia": valida_estrategia,
@@ -493,7 +517,26 @@ def bloque_ficha(job: dict) -> str:
 def compone_usuario(stage: str, job: dict) -> str:
     """Mensaje user del LLM según la etapa (los prompts definen los bloques)."""
     if stage in ("recoleccion", "informe"):
-        return bloque_material(job, "referente")
+        partes = [bloque_material(job, "referente")]
+        # la demanda destilada de la audiencia pondera en el informe (si existe)
+        if job.get("audiencia_demanda"):
+            partes.append(f'<AUDIENCIA>{job["audiencia_demanda"]}</AUDIENCIA>')
+        return "\n\n".join(partes)
+    if stage == "audiencia":
+        aud = job.get("audiencia") or {}
+        senales = aud.get("senales") or []
+        lineas = []
+        for i, x in enumerate(senales, 1):
+            autor = x.get("autor") or "?"
+            extra = ", ".join([p for p in [f"{x.get('likes')} likes" if x.get("likes") else "", (x.get("publicado_ts") or "")[:10]] if p])
+            lineas.append(f'  [S{i}] {autor}{" (" + extra + ")" if extra else ""}: "{x.get("texto", "")}"')
+        partes = [
+            bloque_ficha(job),
+            f'<AUDIENCIA total="{aud.get("total", len(senales))}">\n' + "\n".join(lineas) + "\n</AUDIENCIA>",
+        ]
+        if job.get("audiencia_demanda"):
+            partes.append(f'<DEMANDA_ANTERIOR>{job.get("audiencia_demanda")}</DEMANDA_ANTERIOR>')
+        return "\n\n".join(partes)
     if stage == "forense_cliente":
         return "\n\n".join([
             bloque_ficha(job),
@@ -520,6 +563,9 @@ def compone_usuario(stage: str, job: dict) -> str:
             f'<INPUT tipo="objetivo">estrategia confirmada — medios: {job.get("estrategia_medios") or "NO CONSTA"} · funnel: {job.get("estrategia_funnel") or "NO CONSTA"}</INPUT>',
             f'<INPUT tipo="logistica">client_id {job.get("id")} · cliente {job.get("name")} (slug {job.get("slug")}) · nota del gestor en piezas: ver ficha</INPUT>',
         ]
+        # «Qué pide tu audiencia»: la demanda documentada pondera por encima — prioridad de temas
+        if job.get("audiencia_demanda"):
+            partes.append(f'<INPUT tipo="audiencia">{job.get("audiencia_demanda")}</INPUT>')
         skill = job.get("_skill_copy")  # relleno por el llamador si existe el fichero
         if skill:
             partes.insert(2, f'<INPUT tipo="skill-copy">{skill}</INPUT>')
@@ -587,6 +633,7 @@ def compone_usuario(stage: str, job: dict) -> str:
 PROMPT_FICHEROS = {
     "informe": "PROMPT-AGENTE-ANALISIS.md",
     "forense_cliente": "PROMPT-AGENTE-FORENSE-CLIENTE.md",
+    "audiencia": "PROMPT-AGENTE-AUDIENCIA.md",
     "perfil": "PROMPT-ETAPA-PERFIL.md",
     "playbook": "PROMPT-ETAPA-PLAYBOOK.md",
     "estrategia": "PROMPT-ETAPA-ESTRATEGIA.md",
@@ -705,6 +752,12 @@ FIXTURE_JOB = {
         {"id": 6, "handle": "@laura.demo", "estado": "hecha", "created_at": "2026-10-07 09:01", "tipo": "cliente",
          "material": "[C2] url=https://instagram.com/reel/demo2, fecha=2026-09-01, formato=reel, views=18500, likes=900, comments=60 | titulo: \"Tres ejercicios para la cadera\"  (sin transcripción — top por fórmula sin guion, el fixture lo declara en huecos)"},
     ],
+    "audiencia": {"total": 3, "senales": [
+        {"autor": "@laura_fan", "likes": 4, "publicado_ts": "2026-10-01", "texto": "¿Y si me duele la rodilla al hacer sentadillas?"},
+        {"autor": "@otra_user", "likes": 0, "publicado_ts": "2026-09-30", "texto": "Haz un vídeo de la sentadilla búlgara por favor"},
+        {"autor": "@tercera", "likes": 1, "publicado_ts": "2026-09-29", "texto": "¿Sirve si voy a clases presenciales?"},
+    ]},
+    "audiencia_demanda": "",
     "call_transcript": "«…yo ahora mismo solo Instagram. La venta es por DM: me escriben, les mando el link de una llamada y cierro ahí mi plan de 12 semanas, 390 euros. En ads no estoy metida.»",
     "ana_form": "Objetivo: llenar 5 plazas del plan. No menciona inversión ni más canales.",
     "style_proposal": "Reel cara a cámara, luz natural, energía alta sin gritar; cortes secos.",
@@ -725,6 +778,22 @@ FIXTURE_LLM = {
         {"handle": "@entrenafuerte50", "nombre": "Entrena Fuerte 50", "razon": "candidato por verificar — sin búsqueda en esta ejecución"}],
         "mapa": [{"handle": "@fuerza40real", "nombre": "Fuerza 40+"}, {"handle": "@menopausiaenforma", "nombre": "Menopausia en forma"}],
         "nota": "Candidatos de conocimiento general — esta ejecución no dispone de búsqueda; verificar en recolección (fixture demo)."},
+    "audiencia": {
+        "material": {"captura": "3 comentarios (fixture) del 29-09 al 01-10; 3 útiles.", "avisos": ""},
+        "senales": [
+            {"ref": "[S1]", "tipo": "pregunta", "tema": "adaptar con dolor de rodilla", "autor": "@laura_fan", "cita": "¿Y si me duele la rodilla al hacer sentadillas?"},
+            {"ref": "[S2]", "tipo": "peticion", "tema": "vídeo sentadilla búlgara", "autor": "@otra_user", "cita": "Haz un vídeo de la sentadilla búlgara por favor"},
+            {"ref": "[S3]", "tipo": "objecion", "tema": "solape con clases presenciales", "autor": "@tercera", "cita": "¿Sirve si voy a clases presenciales?"},
+        ],
+        "demanda": [
+            {"tema": "Ejercicios adaptados con molestias (rodilla)", "tipo": "serie", "menciones": 1, "citas": ["[S1]"], "por_que": "señal única — provisional: pregunta clara sobre adaptación.", "uso_sugerido": "serie"},
+            {"tema": "Vídeo de la sentadilla búlgara", "tipo": "contenido", "menciones": 1, "citas": ["[S2]"], "por_que": "petición explícita; no está cubierto.", "uso_sugerido": "pieza"},
+        ],
+        "objeciones": [{"objecion": "«¿sirve si ya voy a clases?» — solape con presencial", "menciones": 1, "citas": ["[S3]"], "respuesta_sugerida": "Pieza educar mostrando el extra de planificación del plan online."}],
+        "temas_emergentes": [{"tema": "Adaptación a molestias", "menciones": 1, "senal": "señal única — provisional (fixture)."}],
+        "ponderacion": "La demanda cruza con el miedo de compra: entrar con serie de adaptación y resolver el solape con clases en el cierre de las convertir ([S1] [S3]).",
+        "huecos": ["Fixtures: universo de 3 señales por diseño."],
+    },
     "forense_cliente": {
         "material": {"captura": "JEV 2026-10-07 (fixture): universo de 2 piezas de @laura.demo + 1 transcripción.", "avisos": "[C2] sin transcripción."},
         "metricas": {"universo": "2 piezas; views 42.000 y 18.500; mediana 30.250.", "top": "[C1] 42.000 (score ≈ 0,075).", "criterio": "IG T3.3 (likes+3×comments)/views con piso mediana; 1 transcripción recibida (fixture) — [C2] top por views sin guion → huecos."},
@@ -864,13 +933,21 @@ def ejecutar_etapa(stage: str, job: dict, cfg: dict, prompt_dir: str, simulada_l
             (job.get("recoleccion") or []) and all((f.get("material") or "").strip() for f in job["recoleccion"]))
         if not listo:
             return None  # skip esperando material (no es error)
-        stage = "informe"
+        # con material listo: si hay señales de audiencia, la etapa es `audiencia` (clasifica y
+        # pondera la demanda); si no, directo al informe como siempre
+        tiene_senales = bool((job.get("audiencia") or {}).get("senales"))
+        stage = "audiencia" if tiene_senales else "informe"
     # circuito de arranque (2026-10-02): con propuesta ya pendiente de aprobación en /admin,
     # la etapa NO se repite (el estado se queda hasta que se aplique o descarte).
     if stage == "ficha" and (job.get("ficha_estado") or "") == "propuesta":
         return None
     if stage == "referentes" and (job.get("referentes_estado") or "") == "propuesta":
         return None
+    if stage == "audiencia":
+        if not ((job.get("audiencia") or {}).get("senales") or []):
+            # sin señales (comentarios por leer/cuenta sin conectar): se omite y avanza al informe
+            return {"client_id": cliente, "stage": "audiencia",
+                    "data": {"omitida": True, "motivo": "sin señales de audiencia todavía (comentarios por leer o cuenta sin conectar)"}}
     if stage == "forense_cliente":
         if (job.get("forense_cliente_estado") or "") == "propuesta":
             return None  # propuesta pendiente de aprobación en la ficha (gate — el estado no avanza)
@@ -930,6 +1007,8 @@ def compone_reescritura(job: dict) -> str:
         f'<INPUT tipo="skill-nicho">playbook validado: {job.get("playbook") or ""}</INPUT>',
         f'<INPUT tipo="objetivo">estrategia confirmada — medios: {job.get("estrategia_medios") or "NO CONSTA"} · funnel: {job.get("estrategia_funnel") or "NO CONSTA"}</INPUT>',
     ]
+    if job.get("audiencia_demanda"):
+        partes.append(f'<INPUT tipo="audiencia">{job.get("audiencia_demanda")}</INPUT>')
     skill = job.get("_skill_copy")
     if skill:
         partes.append(f'<INPUT tipo="skill-copy">{skill}</INPUT>')
@@ -1110,6 +1189,9 @@ def main() -> int:
                 job["ficha_estado"] = "propuesta"
                 log("  [GATE] en real: clients.ficha_propuesta pendiente de tu aprobación en /admin — al aplicarla el worker encadena a 'referentes' (simulado: aplicada)")
                 job["ficha_estado"] = "confirmada"
+            elif body["stage"] == "audiencia":
+                job["audiencia_demanda"] = json.dumps(body["data"], ensure_ascii=False)  # como haría el worker
+                log("  [EFECTO] la demanda destilada viaja ya en el job (informe y redacción la reciben)")
             elif body["stage"] == "forense_cliente":
                 job["forense_cliente_estado"] = "propuesta"
                 log("  [GATE] en real: clients.forense_cliente queda en PROPUESTA — al aprobar los tips en la ficha el worker avanza a 'perfil' (simulado: aprobada)")

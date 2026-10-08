@@ -1725,11 +1725,11 @@ async function handle(req, env, ctx) {
               c.referentes_propuestos, c.material_bruto, c.material_ready, c.style_proposal,
               c.nicho_informe, c.perfil_cliente, c.playbook, c.yt_playbook,
               c.estrategia_medios, c.estrategia_funnel, c.estrategia_estado, c.kw_default,
-              c.ficha_estado, c.referentes_estado, c.forense_cliente_estado,
+              c.ficha_estado, c.referentes_estado, c.forense_cliente_estado, c.audiencia_demanda,
               o.call_transcript, o.ana_form, o.investigacion, o.notas, o.web
        FROM clients c LEFT JOIN onboarding o ON o.client_id = c.id
        WHERE c.status = 'active' AND (c.pipeline_status IN
-             ('ficha','referentes','recoleccion','informe','forense_cliente','perfil','playbook','estrategia','redaccion','yt_recoleccion','yt_redaccion')
+             ('ficha','referentes','recoleccion','audiencia','informe','forense_cliente','perfil','playbook','estrategia','redaccion','yt_recoleccion','yt_redaccion')
              OR EXISTS (SELECT 1 FROM aprendizajes ax
                         WHERE ax.client_id = c.id AND ax.aplicada = 0
                           AND ax.piece_id IS NOT NULL AND ax.tipo = 'guion'))
@@ -1740,6 +1740,13 @@ async function handle(req, env, ctx) {
       const rec = await db.prepare(
         "SELECT id, handle, estado, material, created_at, plataforma, url, tipo FROM pipeline_recoleccion WHERE client_id = ? ORDER BY id"
       ).bind(c.id).all();
+      // «Qué pide tu audiencia»: señales recientes (sin spam) para la etapa `audiencia`
+      const senalesR = await db.prepare(
+        "SELECT autor, texto, likes, media_ref, publicado_ts FROM audiencia_senales WHERE client_id = ? AND clasificacion != 'spam' ORDER BY id DESC LIMIT 300"
+      ).bind(c.id).all();
+      const audTotal = await db.prepare(
+        "SELECT COUNT(*) AS n FROM audiencia_senales WHERE client_id = ?"
+      ).bind(c.id).first();
       // feedback-escritor: la reescritura más antigua en cola + memoria de aprendizajes (últimos 30)
       const reescRow = await db.prepare(
         "SELECT id, piece_id, texto AS feedback, created_at FROM aprendizajes WHERE client_id = ? AND aplicada = 0 AND piece_id IS NOT NULL AND tipo = 'guion' ORDER BY id LIMIT 1"
@@ -1786,6 +1793,8 @@ async function handle(req, env, ctx) {
         yt_playbook: c.yt_playbook || "", // F1/F2: playbook YT (entrada de la etapa yt_redaccion)
         estrategia_medios: c.estrategia_medios || "", estrategia_funnel: c.estrategia_funnel || "",
         estrategia_estado: c.estrategia_estado || "", kw_default: c.kw_default || "",
+        audiencia: { total: (audTotal && audTotal.n) || 0, senales: senalesR.results || [] },
+        audiencia_demanda: c.audiencia_demanda || "",
         reescritura: reescritura, // feedback-escritor: reescritura pendiente despachable (o vacía)
         aprendizajes: (aps.results || []).map((a) => ({ tipo: a.tipo, texto: a.texto, created_at: a.created_at })),
       });
@@ -1810,9 +1819,9 @@ async function handle(req, env, ctx) {
     const b = await req.json().catch(() => ({}));
     const clientId = Number(b.client_id);
     const stage = String(b.stage || "").trim();
-    const VALID = ["informe", "forense_cliente", "perfil", "playbook", "estrategia", "pieces", "yt_recoleccion", "ficha", "referentes", "error"];
+    const VALID = ["informe", "audiencia", "forense_cliente", "perfil", "playbook", "estrategia", "pieces", "yt_recoleccion", "ficha", "referentes", "error"];
     if (!clientId || !VALID.includes(stage)) {
-      return err("client_id y stage (informe|perfil|playbook|estrategia|pieces|yt_recoleccion|ficha|referentes|error) obligatorios");
+      return err("client_id y stage (informe|audiencia|forense_cliente|perfil|playbook|estrategia|pieces|yt_recoleccion|ficha|referentes|error) obligatorios");
     }
     const c = await db.prepare("SELECT id, status, pipeline_status FROM clients WHERE id = ?").bind(clientId).first();
     if (!c) return err("Cliente no encontrado", 404);
@@ -1877,6 +1886,19 @@ async function handle(req, env, ctx) {
       await db.prepare("UPDATE clients SET pipeline_status = 'plan_propuesto', pipeline_note = ? WHERE id = ?")
         .bind("pieces OK " + ts, clientId).run();
       return j({ ok: true, stage, pipeline_status: "plan_propuesto", inserted: r.inserted });
+    }
+    if (stage === "audiencia") {
+      // «Qué pide tu audiencia»: sin gate — es DATO. La demanda destilada queda en
+      // clients.audiencia_demanda y el informe/redaccion la consumen por el pipeline-queue.
+      if (data && typeof data === "object" && data.omitida === true) {
+        await db.prepare("UPDATE clients SET audiencia_demanda = '', audiencia_updated_at = ?, pipeline_status = 'informe', pipeline_note = ? WHERE id = ?")
+          .bind(ts, "audiencia omitida (" + String(data.motivo || "sin señales").slice(0, 200) + ") " + ts, clientId).run();
+        return j({ ok: true, stage, pipeline_status: "informe", omitida: true });
+      }
+      if (!data || typeof data !== "object" || Array.isArray(data)) return err("data (objeto audiencia {senales,demanda,…}) obligatorio");
+      await db.prepare("UPDATE clients SET audiencia_demanda = ?, audiencia_updated_at = ?, pipeline_status = 'informe', pipeline_note = ? WHERE id = ?")
+        .bind(JSON.stringify(data).slice(0, 400000), ts, "audiencia OK " + ts, clientId).run();
+      return j({ ok: true, stage, pipeline_status: "informe" });
     }
     if (stage === "forense_cliente") {
       // desglose vídeo a vídeo de los top del cliente + tips (etapa entre informe y perfil).
@@ -2906,7 +2928,7 @@ async function handle(req, env, ctx) {
       const c = await db.prepare(
         `SELECT id, name, slug, status, pipeline_status, pipeline_note, nicho_informe, perfil_cliente, playbook,
                 estrategia_estado, estrategia_medios, estrategia_funnel, material_ready, material_bruto, kw_default,
-                referentes_estado, ficha_estado, forense_cliente_estado, experiencia_tips
+                referentes_estado, ficha_estado, forense_cliente_estado, experiencia_tips, audiencia_demanda, audiencia_updated_at
          FROM clients WHERE id = ?`
       ).bind(id).first();
       if (!c) return err("Cliente no encontrado", 404);
@@ -2925,7 +2947,7 @@ async function handle(req, env, ctx) {
       const recolTotal = (recol && recol.total) || 0, recolHechas = Number(recol && recol.hechas) || 0;
       const cliTotal = Number(recol && recol.cliente_total) || 0, cliHechas = Number(recol && recol.cliente_hechas) || 0;
       const ps = c.pipeline_status || "";
-      const ORDER_PS = ["ficha", "referentes", "recoleccion", "informe", "forense_cliente", "perfil", "playbook", "estrategia", "redaccion", "plan_propuesto", "plan_enviado", "forense"];
+      const ORDER_PS = ["ficha", "referentes", "recoleccion", "audiencia", "informe", "forense_cliente", "perfil", "playbook", "estrategia", "redaccion", "plan_propuesto", "plan_enviado", "forense"];
       const idxPs = ORDER_PS.indexOf(ps); // -1 si '' (ciclo cerrado o sin arrancar)
       // piezas de la quincena en curso (hoy); si no hay, las de la quincena propuesta (mesa)
       const qHoy = quincenaKeyOf(madridToday());
@@ -2947,6 +2969,7 @@ async function handle(req, env, ctx) {
         { id: "ficha", label: "Ficha", estado: c.ficha_estado === "confirmada" ? "hecha" : ps === "ficha" ? "en_curso" : "pendiente", note: ps === "ficha" ? (c.ficha_estado === "propuesta" ? "propuesta del agente pendiente de tu aprobación" : "agente completando la ficha…") : (c.ficha_estado === "confirmada" ? "" : "sin completar — «Completar ficha»") },
         { id: "referentes", label: "Referentes", estado: c.referentes_estado === "aprobada" ? "hecha" : ps === "referentes" ? "en_curso" : (c.referentes_estado === "propuesta" ? "en_curso" : "pendiente"), note: ps === "referentes" ? (c.referentes_estado === "propuesta" ? "propuesta del agente pendiente de tu aprobación" : "agente buscando referentes…") : (c.referentes_estado === "propuesta" ? "propuesta por revisar" : "") },
         { id: "recoleccion", label: "Recolección", estado: ps === "recoleccion" ? "en_curso" : idxPs > ORDER_PS.indexOf("recoleccion") ? "hecha" : "pendiente", note: (recolTotal - cliTotal) ? (recolHechas - cliHechas) + "/" + (recolTotal - cliTotal) + " referentes recolectados" : "" },
+        { id: "audiencia", label: "Qué pide tu audiencia", estado: c.audiencia_demanda ? "hecha" : ps === "audiencia" ? "en_curso" : "pendiente", note: c.audiencia_demanda ? "demanda destilada (comentarios leídos)" : (c.audiencia_updated_at ? "sin señales todavía — llegan con la lectura de comentarios" : "sin lectura aún (comentarios al conectar/leer)") },
         { id: "informe", label: "Informe de nicho", estado: c.nicho_informe ? "hecha" : ps === "informe" ? "en_curso" : "pendiente", note: "" },
         { id: "forense_cliente", label: "Desglose de sus vídeos", estado: (c.forense_cliente_estado === "aprobada" || c.forense_cliente_estado === "descartada") ? "hecha" : (c.forense_cliente_estado === "propuesta") ? "en_curso" : ps === "forense_cliente" ? "en_curso" : idxPs > ORDER_PS.indexOf("forense_cliente") ? "hecha" : "pendiente", note: c.forense_cliente_estado === "propuesta" ? "propuesta (vídeo a vídeo + tips) pendiente de tu aprobación" : c.forense_cliente_estado === "aprobada" ? "tips aprobados → alimentan al redactor" : c.forense_cliente_estado === "descartada" ? "propuesta descartada" : c.forense_cliente_estado === "omitida" ? "sin contenido propio (canales vacíos en la ficha)" : ps === "forense_cliente" ? "esperando material de sus vídeos (JEV o manual)" : cliTotal ? cliHechas + "/" + cliTotal + " material propio recolectado" : "" },
         { id: "perfil", label: "Perfil del cliente", estado: c.perfil_cliente ? "hecha" : ps === "perfil" ? "en_curso" : "pendiente", note: "" },

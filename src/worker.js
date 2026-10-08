@@ -2569,6 +2569,13 @@ async function handle(req, env, ctx) {
       const recol = await db.prepare(
         "SELECT id, handle, estado, created_at, plataforma, url, tipo FROM pipeline_recoleccion WHERE client_id = ? ORDER BY id"
       ).bind(c.id).all();
+      // «Qué pide tu audiencia»: últimas señales + totales
+      const audSen = await db.prepare(
+        "SELECT autor, texto, likes, publicado_ts, media_ref FROM audiencia_senales WHERE client_id = ? ORDER BY id DESC LIMIT 30"
+      ).bind(c.id).all();
+      const audTot = await db.prepare(
+        "SELECT COUNT(*) AS n, MAX(created_at) AS ultima FROM audiencia_senales WHERE client_id = ?"
+      ).bind(c.id).first();
       return j({
         client: c,
         pieces: pieces.map((p) => ({
@@ -2585,6 +2592,12 @@ async function handle(req, env, ctx) {
         feedback: fbk.results || fbk,
         onboarding: onb || null,
         recoleccion: recol.results || [],
+        // «Qué pide tu audiencia»: señales recientes + contadores para la ficha del admin
+        audiencia: {
+          total: (audTot && audTot.n) || 0,
+          ultima: (audTot && audTot.ultima) || "",
+          senales: audSen.results || [],
+        },
       });
     }
     if (mC && method === "PATCH") {

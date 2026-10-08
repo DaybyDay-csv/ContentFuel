@@ -611,6 +611,7 @@ export function adminPage() {
         '<section><h2>Referentes del nicho</h2><div id="refbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
         '<section><h2>Desglose de sus vídeos (experiencia propia)</h2><div id="fclbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
         '<section><h2>Informe de nicho</h2><div id="infbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
+        '<section><h2>Audiencia (qué pide su comunidad)</h2><div id="audbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
         '<section><h2>Centro de mandos</h2><div id="mandosbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
         '<section><h2>Estrategia de cliente</h2><div id="estrbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
         '<section><h2>Estilo predefinido (pre-onboarding)</h2>' +
@@ -732,6 +733,7 @@ export function adminPage() {
       renderReferentes();
       renderForenseCliente();
       renderInforme();
+      renderAudienciaAdmin();
       renderPropuestaFicha();
       renderMandos();
       renderEstrategia();
@@ -1036,6 +1038,33 @@ export function adminPage() {
       if (Array.isArray(v.tiene) && v.tiene.length) arr.push(['Tiene', v.tiene.join(' · ')]);
       if (Array.isArray(v.falta) && v.falta.length) arr.push(['Falta', v.falta.join(' · ')]);
       return arr;
+    }
+    // sección «Audiencia»: señales leídas (comentarios) + demanda destilada por la etapa
+    // «audiencia» del pipeline. La lectura la corre el workflow n8n Audiencia (cada 12 h).
+    function renderAudienciaAdmin() {
+      const box = $('#audbox');
+      if (!box) return;
+      const a = S.D.audiencia || { total: 0, ultima: "", senales: [] };
+      let dem = null;
+      try { dem = JSON.parse(S.D.client.audiencia_demanda || 'null'); } catch (e) {}
+      let html = '<p style="font-size:15px;">' + (a.total
+        ? '<b>' + a.total + '</b> comentario(s) leído(s)' + (a.ultima ? ' · última lectura ' + esc(a.ultima) : '')
+        : 'Sin señales todavía: la lectura corre con el workflow n8n «ContentFlow Audiencia» (cada 12 h) una vez la cuenta IG esté conectada y con permiso de comentarios.') + '</p>';
+      if (dem) {
+        const demanda = Array.isArray(dem.demanda) ? dem.demanda : [];
+        const objeciones = Array.isArray(dem.objeciones) ? dem.objeciones : [];
+        if (demanda.length) html += '<label style="margin-top:12px;">Demanda destilada</label>' + demanda.map((x) =>
+          '<div class="refitem"><b>' + esc(x.tema || '') + '</b> <span class="hint" style="display:inline;">(' + (x.menciones || 0) + (x.menciones === 1 ? ' mención' : ' menciones') + (x.uso_sugerido ? ' · → ' + esc(x.uso_sugerido) : '') + ')</span>' +
+          (x.por_que ? '<div class="hint">' + esc(x.por_que) + '</div>' : '') + '</div>').join('');
+        if (objeciones.length) html += '<label style="margin-top:12px;">Objeciones / frenos</label>' + objeciones.map((o) =>
+          '<div class="refitem">' + esc(o.objecion || '') + '<div class="hint">' + esc(o.respuesta_sugerida || '') + '</div></div>').join('');
+        if (dem.ponderacion) html += campo('Ponderación para el plan', dem.ponderacion);
+      }
+      if ((a.senales || []).length) {
+        html += '<label style="margin-top:14px;">Últimos comentarios leídos</label>' + a.senales.map((x) =>
+          '<div class="refitem" style="font-size:14px;">' + esc(x.autor || '?') + (x.likes ? ' <span class="hint" style="display:inline;">(' + x.likes + ' ♥)</span>' : '') + ': «' + esc((x.texto || '').slice(0, 220)) + '»' + (x.publicado_ts ? ' <span class="hint" style="display:inline;">' + esc(String(x.publicado_ts).slice(0, 10)) + '</span>' : '') + '</div>').join('');
+      }
+      box.innerHTML = html;
     }
     // sección «Informe de nicho»: renderiza el JSON de la etapa informe (piezas[] del top +
     // diagnóstico + estructuras + destilado + perfiles + huecos) — transparencia del criterio.

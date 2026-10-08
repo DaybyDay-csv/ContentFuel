@@ -385,6 +385,7 @@ const FEATURES = [
   { id: "hoy", nombre: "Tu pieza de hoy", desc: "Qué tocar grabar hoy: etapa del funnel, para quién es, bullets a tu manera o guión palabra por palabra.", tier: "plan", accion: "Abrir", vista: "hoy" },
   { id: "calendario", nombre: "Calendario del plan", desc: "El mes completo de un vistazo: qué toca cada día y en qué estado está.", tier: "plan", accion: "Abrir", vista: "calendario" },
   { id: "analisis", nombre: "Análisis y rendimiento", desc: "Top 3 por período y totales de vistas y alcance de tus publicaciones.", tier: "plan", accion: "Abrir", vista: "analisis" },
+  { id: "audiencia", nombre: "Qué pide tu audiencia", desc: "Leemos los comentarios de tu comunidad: qué te preguntan, qué te piden y qué les frena — y el plan se escribe con eso.", tier: "plan", accion: "Abrir", vista: "audiencia" },
   { id: "drop", nombre: "Drop de vídeos", desc: "Suelta lo grabado y pasa a edición sin salir del portal. Tú solo grabas.", tier: "produccion", accion: "Abrir", vista: "hoy" },
   { id: "publicacion", nombre: "Calendarización y publicación", desc: "Programamos y publicamos cada pieza en tus redes — Reels, TikTok, Shorts y LinkedIn — según tu estrategia. Conecta tus cuentas en Conexiones.", tier: "produccion", accion: "Abrir", vista: "calendario" },
   { id: "gcal", nombre: "Sync con tu calendario", desc: "Tu pieza del día, también en tu Google Calendar. Despierta, mira y graba.", tier: "produccion", accion: "Abrir", vista: "videos" },
@@ -429,6 +430,7 @@ export function appPage() {
       <button data-tab="videos">MIS VÍDEOS</button>
       <button data-tab="calendario">CALENDARIO</button>
       <button data-tab="analisis">ANÁLISIS</button>
+      <button data-tab="audiencia">AUDIENCIA</button>
       <button data-tab="funcionalidades">PRODUCTO</button>
     </nav>
     <div class="bottom">
@@ -450,6 +452,7 @@ export function appPage() {
     <button data-tab="videos">VÍDEOS</button>
     <button data-tab="calendario">PLAN</button>
     <button data-tab="analisis">ANÁLISIS</button>
+    <button data-tab="audiencia">AUDIENCIA</button>
     <button data-tab="funcionalidades">PRODUCTO</button>
   </nav>
   <div class="overlay" id="overlay"><div class="modal" id="modal"></div></div>
@@ -795,6 +798,64 @@ export function appPage() {
       t.setUTCDate(t.getUTCDate() - dias);
       return t.toISOString().slice(0, 10);
     }
+    // «Qué pide tu audiencia» (2026-10-08): la demanda destilada de los comentarios reales
+    // (etapa «audiencia» del pipeline). Se pinta desde /api/audiencia.
+    const TIPOCHIP = { contenido: 'CONTENIDO', serie: 'SERIE', producto: 'PRODUCTO', respuesta: 'RESPUESTA' };
+    async function renderAudiencia() {
+      const v = $('#view');
+      v.innerHTML = '<h1 class="saludo">Lo que <em>pide tu audiencia</em> —</h1><div style="height:6px;"></div><div class="vacio">Leyendo a tu comunidad…</div>';
+      let d = null;
+      try { d = await api('/api/audiencia'); } catch (e) {}
+      if (!d) { v.innerHTML = '<h1 class="saludo">Lo que <em>pide tu audiencia</em> —</h1><div style="height:6px;"></div><div class="vacio">No se pudo cargar ahora mismo. Prueba en un momento.</div>'; return; }
+      const dem = d.demanda || null;
+      const senales = (dem && Array.isArray(dem.senales)) ? dem.senales : [];
+      const findSenal = (ref) => senales.find((x) => x.ref === ref) || null;
+      let html = '<h1 class="saludo">Lo que <em>pide tu audiencia</em> —</h1><div style="height:6px;"></div>' +
+        '<p class="estrategia">Leemos los comentarios de tu comunidad y el plan se escribe con lo que ellos piden.</p>';
+      const demanda = (dem && Array.isArray(dem.demanda)) ? dem.demanda : [];
+      const objeciones = (dem && Array.isArray(dem.objeciones)) ? dem.objeciones : [];
+      const emergentes = (dem && Array.isArray(dem.temas_emergentes)) ? dem.temas_emergentes : [];
+      if (!demanda.length && !objeciones.length) {
+        html += '<div class="vacio">Aún no tenemos señales de tu comunidad.<br><span style="font-size:14px;">Con tu cuenta de Instagram conectada y comentarios nuevos, aquí verás qué te están pidiendo — y eso entra directo al plan.</span></div>';
+      } else {
+        html += '<div class="totales">' +
+          '<div class="t"><div class="n">' + (d.total || 0) + '</div><div class="k">comentarios leídos</div></div>' +
+          '<div class="t"><div class="n">' + demanda.length + '</div><div class="k">temas pedidos</div></div>' +
+          '<div class="t"><div class="n">' + objeciones.length + '</div><div class="k">dudas / frenos</div></div>' +
+          '</div>';
+        if (demanda.length) {
+          html += '<div class="lblmid">Lo que más te piden</div>' + demanda.map((x) =>
+            '<div class="card">' +
+            '<div class="chips"><span class="chip">' + (TIPOCHIP[x.tipo] || esc(x.tipo || '')) + '</span>' +
+            '<span class="chip ghost">' + (x.menciones || 0) + (x.menciones === 1 ? ' vez' : ' veces') + '</span>' +
+            (x.uso_sugerido ? '<span class="chip ghost">→ ' + esc(x.uso_sugerido) + '</span>' : '') + '</div>' +
+            '<div class="titulo" style="font-size:19px;">' + esc(x.tema || '') + '</div>' +
+            (x.por_que ? '<div class="bloque"><div class="v" style="font-size:14px;">' + esc(x.por_que) + '</div></div>' : '') +
+            ((Array.isArray(x.citas) && x.citas.length) ? '<div class="bloque"><div class="k">Lo dicen ellos</div>' + x.citas.map((ref) => {
+              const sn = findSenal(ref);
+              return sn ? '<div class="v" style="font-size:14px;">«' + esc(sn.cita || '') + '» <span style="color:var(--gris);">' + esc(sn.autor || '') + '</span></div>' : '';
+            }).join('') + '</div>' : '') +
+            '</div>').join('');
+        }
+        if (objeciones.length) {
+          html += '<div class="lblmid">Dudas y frenos que aparecen</div>' + objeciones.map((o) =>
+            '<div class="card">' +
+            '<div class="chips"><span class="chip ghost">' + (o.menciones || 0) + (o.menciones === 1 ? ' vez' : ' veces') + '</span></div>' +
+            '<div class="titulo" style="font-size:17px;">' + esc(o.objecion || '') + '</div>' +
+            (o.respuesta_sugerida ? '<div class="bloque"><div class="k">Cómo lo vamos a responder en contenido</div><div class="v" style="font-size:14px;">' + esc(o.respuesta_sugerida) + '</div></div>' : '') +
+            '</div>').join('');
+        }
+        if (emergentes.length) {
+          html += '<div class="lblmid">Empezando a sonar</div><div class="card">' + emergentes.map((t) =>
+            '<div class="bloque"><div class="v" style="font-size:14px;">' + esc(t.tema || '') + ' <span style="color:var(--gris);">(' + (t.menciones || 0) + ')</span>' +
+            (t.senal ? '<div class="hint">' + esc(t.senal) + '</div>' : '') + '</div></div>').join('') + '</div>';
+        }
+        if (dem && dem.ponderacion && dem.ponderacion !== 'SIN DATOS') {
+          html += '<div class="card"><div class="bloque"><div class="k">Qué significa para tu plan</div><div class="v" style="font-size:14px;">' + esc(dem.ponderacion) + '</div></div></div>';
+        }
+      }
+      v.innerHTML = html;
+    }
     function renderAnalisis() {
       if (!S.plan.today) { $('#view').innerHTML = '<div class="vacio">Cargando tu rendimiento…</div>'; return; }
       const desde = inicioPeriodo();
@@ -1067,7 +1128,7 @@ export function appPage() {
     function abrirSOS(tipoPre, prefijo) {
       const pieza = S.today || S.next || (S.plan.pieces || [])[0] || null;
       const ctx = 'Pestaña: ' + S.tab + (pieza ? ' · Pieza: ' + pieza.title : '') + ' · ' + navigator.userAgent.slice(0, 120);
-      const nombresTab = { hoy: 'HOY', estudio: 'ESTUDIO', videos: 'MIS VÍDEOS', calendario: 'CALENDARIO', analisis: 'ANÁLISIS', funcionalidades: 'PRODUCTO' };
+      const nombresTab = { hoy: 'HOY', estudio: 'ESTUDIO', videos: 'MIS VÍDEOS', calendario: 'CALENDARIO', analisis: 'ANÁLISIS', audiencia: 'AUDIENCIA', funcionalidades: 'PRODUCTO' };
       $('#sosmodal').innerHTML =
         '<span class="chip">¿Qué pasa?</span>' +
         '<div class="sostipos">' +
@@ -1853,6 +1914,7 @@ export function appPage() {
       else if (S.tab === 'estudio') renderStudio();
       else if (S.tab === 'videos') renderGaleria();
       else if (S.tab === 'calendario') renderCal();
+      else if (S.tab === 'audiencia') renderAudiencia();
       else if (S.tab === 'funcionalidades') renderFuncionalidades();
       else renderAnalisis();
     }
@@ -1901,7 +1963,7 @@ export function appPage() {
     });
     window.addEventListener('hashchange', () => {
       const t = (location.hash || '').replace('#', '');
-      if (['hoy','estudio','videos','calendario','analisis','funcionalidades'].includes(t) && t !== S.tab) setTab(t);
+      if (['hoy','estudio','videos','calendario','analisis','audiencia','funcionalidades'].includes(t) && t !== S.tab) setTab(t);
     });
     document.addEventListener('visibilitychange', () => {
       if (S.tab !== 'estudio' || ST.sessionOpen || ST.recording) return;
@@ -1917,7 +1979,7 @@ export function appPage() {
         S.mes = [Number(t.split('/')[2]), Number(t.split('/')[1])];
         await recargar();
         const inicial = (location.hash || '').replace('#', '');
-        if (['hoy','estudio','videos','calendario','analisis','funcionalidades'].includes(inicial) && inicial !== S.tab) setTab(inicial);
+        if (['hoy','estudio','videos','calendario','analisis','audiencia','funcionalidades'].includes(inicial) && inicial !== S.tab) setTab(inicial);
       } catch (e) {
         if (e.message === 'auth') return;
         console.error('cargar error:', e.message, e.stack ? e.stack.slice(0, 300) : '');

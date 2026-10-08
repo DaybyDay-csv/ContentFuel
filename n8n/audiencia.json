@@ -1,0 +1,91 @@
+{
+  "name": "ContentFlow Audiencia",
+  "nodes": [
+    {
+      "name": "Cada 12 h",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-760, 0],
+      "parameters": {
+        "rule": {
+          "interval": [
+            { "field": "hours", "hoursInterval": 12 }
+          ]
+        }
+      },
+      "id": "a1b2c3d4-0001-4a1b-9c1d-000000000001"
+    },
+    {
+      "name": "Cola audiencia",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-540, 0],
+      "parameters": {
+        "method": "GET",
+        "url": "https://contentflow.daybydayconsulting.com/api/hooks/audiencia-cola",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-API-KEY", "value": "REDACTED_n8n_api_key_prod" }
+          ]
+        }
+      },
+      "id": "a1b2c3d4-0002-4a1b-9c1d-000000000002"
+    },
+    {
+      "name": "Media plana",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-320, 0],
+      "parameters": {
+        "jsCode": "// Aplana clientes→media. Salta clientes con aviso (token sin acceso: reconectar en Conexiones)\n// y media sin comentarios (comments_count=0) para no gastar llamadas.\nconst clientes = $json.clientes || [];\nconst out = [];\nfor (const c of clientes) {\n  if (c.aviso) continue;\n  for (const m of c.media || []) {\n    if (m.comments_count === 0) continue;\n    out.push({ json: { client_id: c.client_id, token: c.token, ig_media_id: m.ig_media_id } });\n  }\n}\nreturn out;\n"
+      },
+      "id": "a1b2c3d4-0003-4a1b-9c1d-000000000003"
+    },
+    {
+      "name": "Comentarios",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-100, 0],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://graph.instagram.com/v21.0/{{ $json.ig_media_id }}/comments?fields=id,text,username,timestamp,like_count,parent_id&limit=50&access_token={{ $json.token }}",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0004-4a1b-9c1d-000000000004",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "name": "Aplana comentarios",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [120, 0],
+      "parameters": {
+        "jsCode": "// Un media caído o sin permisos no tumba el cron (Comentarios usa onError=continueRegularOutput):\n// se salta el item con .error. Agrupa por cliente y corta a 500 por POST (límite del hook).\nconst medias = $('Media plana').all();\nconst resps = $('Comentarios').all();\nconst porCliente = new Map();\nfor (let i = 0; i < resps.length; i++) {\n  const r = resps[i].json || {};\n  if (r.error || !Array.isArray(r.data)) continue;\n  const m = (medias[i] && medias[i].json) || {};\n  const arr = porCliente.get(m.client_id) || [];\n  for (const c of r.data) {\n    if (!c.text) continue;\n    arr.push({\n      id_externo: c.id,\n      media_ref: m.ig_media_id,\n      autor: c.username || '',\n      texto: c.text,\n      likes: c.like_count || 0,\n      publicado_ts: c.timestamp || ''\n    });\n  }\n  porCliente.set(m.client_id, arr);\n}\nconst out = [];\nfor (const [client_id, items] of porCliente) {\n  if (items.length) out.push({ json: { client_id: client_id, items: items.slice(0, 500) } });\n}\nreturn out;\n"
+      },
+      "id": "a1b2c3d4-0005-4a1b-9c1d-000000000005"
+    },
+    {
+      "name": "Guardar audiencia",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [340, 0],
+      "parameters": {
+        "method": "POST",
+        "url": "https://contentflow.daybydayconsulting.com/api/hooks/audiencia",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-API-KEY", "value": "REDACTED_n8n_api_key_prod" }
+          ]
+        }
+      },
+      "id": "a1b2c3d4-0006-4a1b-9c1d-000000000006"
+    }
+  ]
+}

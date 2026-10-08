@@ -997,7 +997,7 @@ async function handle(req, env, ctx) {
     auth.searchParams.set("client_id", env.IG_APP_ID);
     auth.searchParams.set("redirect_uri", redirect);
     auth.searchParams.set("response_type", "code");
-    auth.searchParams.set("scope", "instagram_business_basic,instagram_business_content_publish,instagram_business_manage_insights");
+    auth.searchParams.set("scope", "instagram_business_basic,instagram_business_content_publish,instagram_business_manage_insights,instagram_business_manage_comments");
     auth.searchParams.set("state", state);
     return new Response(null, { status: 302, headers: { location: auth.toString() } });
   }
@@ -1346,6 +1346,63 @@ async function handle(req, env, ctx) {
     const out = [];
     for (const r of results) out.push({ piece_id: r.piece_id, ig_media_id: r.ig_media_id, ig_user_id: r.ig_user_id, token: await decryptToken(env, r.token_enc) });
     return j({ posts: out });
+  }
+  // 2026-10-08 — «Qué pide tu audiencia» (comentarios; DMs fase 2): cola de lectura para el cron
+  // n8n. Por cliente con cuenta IG activa: token desencriptado + media a leer (últimos 25 de SU
+  // cuenta + los posts que publicamos nosotros), con comments_count para saltar los vacíos.
+  if (method === "GET" && pathname === "/api/hooks/audiencia-cola") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const { results } = await db.prepare(
+      `SELECT c.id AS client_id, c.name, s.token_enc, s.ig_user_id, s.username
+       FROM clients c JOIN social_accounts s ON s.client_id = c.id AND s.platform = 'instagram' AND s.status = 'activa'
+       WHERE c.status = 'active' ORDER BY c.id`
+    ).all();
+    const clientes = [];
+    for (const r of results || []) {
+      const token = await decryptToken(env, r.token_enc);
+      const media = new Map();
+      const sp = await db.prepare(
+        "SELECT ig_media_id FROM social_posts WHERE client_id = ? AND ig_media_id != '' AND status = 'published' ORDER BY id DESC LIMIT 25"
+      ).bind(r.client_id).all();
+      for (const p of sp.results || []) if (p.ig_media_id && !media.has(p.ig_media_id)) media.set(p.ig_media_id, { ig_media_id: p.ig_media_id, origen: "publicado", comments_count: -1 });
+      // últimos media de su propia cuenta (la comunidad vive ahí, no solo en lo que publicamos)
+      const rMedia = await sfFetch(`https://graph.instagram.com/v21.0/me/media?fields=id,timestamp,comments_count&limit=25&access_token=${encodeURIComponent(token)}`)
+        .then((x) => x.json()).catch(() => null);
+      let aviso = "";
+      if (!rMedia || rMedia.error) {
+        // token caducado o sin permisos → la cuenta queda marcada para reconectar en Conexiones
+        aviso = "token IG sin acceso — reconectar la cuenta (Conexiones)";
+        await db.prepare("UPDATE social_accounts SET status = 'caducada', updated_at = datetime('now') WHERE client_id = ? AND platform = 'instagram'").bind(r.client_id).run();
+      }
+      for (const m of (rMedia && rMedia.data) || []) {
+        const cur = media.get(m.id);
+        if (cur) cur.comments_count = m.comments_count || 0;
+        else media.set(m.id, { ig_media_id: m.id, origen: "cuenta", comments_count: m.comments_count || 0 });
+      }
+      clientes.push({ client_id: r.client_id, nombre: r.name, username: r.username || "", token, aviso, media: [...media.values()] });
+    }
+    return j({ clientes });
+  }
+  // POST /api/hooks/audiencia {client_id, items:[{id_externo, media_ref?, autor?, texto, likes?, publicado_ts?}]}
+  // ingesta idempotente (UNIQUE client_id+fuente+id_externo → INSERT OR IGNORE). Máx 500 por POST.
+  if (method === "POST" && pathname === "/api/hooks/audiencia") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const b = await req.json().catch(() => ({}));
+    const clientId = Number(b.client_id);
+    const items = Array.isArray(b.items) ? b.items.slice(0, 500) : null;
+    if (!clientId || !items) return err("client_id y items[] obligatorios");
+    let nuevas = 0;
+    for (const it of items) {
+      const idExt = String(it.id_externo ?? "").trim().slice(0, 120);
+      const texto = String(it.texto ?? "").trim().slice(0, 2000);
+      if (!idExt || !texto) continue;
+      const r = await db.prepare(
+        "INSERT OR IGNORE INTO audiencia_senales (client_id, fuente, id_externo, media_ref, autor, texto, likes, publicado_ts) VALUES (?,?,?,?,?,?,?,?)"
+      ).bind(clientId, "comment", idExt, String(it.media_ref ?? "").slice(0, 120), String(it.autor ?? "").slice(0, 120), texto,
+             Number(it.likes) || 0, String(it.publicado_ts ?? "").slice(0, 40)).run();
+      if (r.meta && r.meta.changes) nuevas += 1;
+    }
+    return j({ ok: true, nuevas, total: items.length });
   }
   if (method === "POST" && pathname === "/api/hooks/metrics") {
     if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
@@ -1900,6 +1957,16 @@ async function handle(req, env, ctx) {
     // un cliente con devtools puede ver la quincena aún oculta en el JSON; el gating visible es solo de UI.
     // Gates de guiones (2026-10-02): ADEMÁS se filtra en el SQL — el cliente no ve NINGUNA pieza que no
     // esté 'aprobado' (la mesa de guiones la aprueba antes; 'Enviar quincena' las publica completas).
+    // «Qué pide tu audiencia»: señales leídas + demanda destilada por la etapa `audiencia`.
+    if (method === "GET" && pathname === "/api/audiencia") {
+      const tot = await db.prepare(
+        "SELECT COUNT(*) AS n, MAX(created_at) AS ultima FROM audiencia_senales WHERE client_id = ?"
+      ).bind(me.id).first();
+      const cli = await db.prepare("SELECT audiencia_demanda, audiencia_updated_at FROM clients WHERE id = ?").bind(me.id).first();
+      let demanda = null;
+      try { demanda = JSON.parse((cli && cli.audiencia_demanda) || "null"); } catch (_) { demanda = null; }
+      return j({ total: (tot && tot.n) || 0, leido_at: (tot && tot.ultima) || "", updated_at: (cli && cli.audiencia_updated_at) || "", demanda });
+    }
     if (method === "GET" && pathname === "/api/plan") {
       const today = madridToday();
       // transiciones lazy: grabado→editing cuando pasa su ventana, scheduled→published cuando pasa el día
@@ -2135,7 +2202,7 @@ async function handle(req, env, ctx) {
       auth.searchParams.set("client_id", env.IG_APP_ID);
       auth.searchParams.set("redirect_uri", `${baseDe(req, env)}/api/ig/callback`);
       auth.searchParams.set("response_type", "code");
-      auth.searchParams.set("scope", "instagram_business_basic,instagram_business_content_publish,instagram_business_manage_insights");
+      auth.searchParams.set("scope", "instagram_business_basic,instagram_business_content_publish,instagram_business_manage_insights,instagram_business_manage_comments");
       auth.searchParams.set("state", state);
       return new Response(null, { status: 302, headers: { location: auth.toString() } });
     }

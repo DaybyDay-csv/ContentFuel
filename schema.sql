@@ -12,6 +12,8 @@
 -- validado de la forense tipo 'forense').
 -- Actualizado 2026-10-07 (forense de vídeos del cliente): clients.canales/forense_cliente/
 -- forense_cliente_estado/experiencia_tips y pipeline_recoleccion.tipo (referente | cliente).
+-- Actualizado 2026-10-08 (Qué pide tu audiencia): tabla audiencia_senales (comentarios IG
+-- ingeridos; DMs fase 2) + clients.audiencia_demanda/audiencia_updated_at.
 -- Orden de columnas, tipos, defaults y constraints son los reales de producción:
 -- las columnas añadidas por ALTER TABLE conservan su posición al final (p.ej.
 -- clients: nicho..notas y luego tier..style_ref_key tras created_at).
@@ -111,7 +113,10 @@ CREATE TABLE IF NOT EXISTS clients (
   canales TEXT DEFAULT '',                        -- redes del propio cliente (texto libre: "@handle IG · youtube.com/@canal" — Analizar crea la fila tipo='cliente')
   forense_cliente TEXT DEFAULT '',                -- JSON del desglose vídeo a vídeo de SUS top (etapa forense_cliente: videos[], tips, huecos)
   forense_cliente_estado TEXT DEFAULT '',         -- '' | 'propuesta' | 'aprobada' | 'descartada' | 'omitida'
-  experiencia_tips TEXT DEFAULT ''                -- JSON de los tips aprobados (hooks/cuerpos/temas/ctas/autoridad/explainers) — alimenta al redactor y al perfil
+  experiencia_tips TEXT DEFAULT '',               -- JSON de los tips aprobados (hooks/cuerpos/temas/ctas/autoridad/explainers) — alimenta al redactor y al perfil
+  -- añadidas por ALTER TABLE (2026-10-08, Qué pide tu audiencia):
+  audiencia_demanda TEXT DEFAULT '',              -- JSON de la demanda destilada por la etapa `audiencia` (demanda[], objeciones[], temas_emergentes[], ponderacion, huecos[])
+  audiencia_updated_at TEXT DEFAULT ''            -- última pasada de la etapa `audiencia`
 );
 
 CREATE TABLE IF NOT EXISTS feedback (
@@ -328,6 +333,26 @@ CREATE TABLE IF NOT EXISTS social_posts (
   posted_at TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_social_posts_piece ON social_posts(piece_id);
+
+-- «Qué pide tu audiencia» (2026-10-08): señales de la comunidad del cliente ingeridas desde la
+-- API de Meta (comentarios de sus posts y de los publicados por nosotros; DMs = fase 2 con el
+-- mismo esquema, fuente='dm'). Alimentan la etapa `audiencia` del pipeline.
+CREATE TABLE IF NOT EXISTS audiencia_senales (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  client_id INTEGER NOT NULL REFERENCES clients(id),
+  fuente TEXT NOT NULL DEFAULT 'comment',         -- comment | dm (fase 2)
+  id_externo TEXT NOT NULL,                       -- id del comentario/mensaje en Meta (dedupe)
+  media_ref TEXT DEFAULT '',                      -- ig_media_id del post comentado
+  autor TEXT DEFAULT '',                          -- @username público
+  texto TEXT DEFAULT '',
+  likes INTEGER DEFAULT 0,
+  publicado_ts TEXT DEFAULT '',
+  clasificacion TEXT DEFAULT '',                  -- la escribe la etapa `audiencia`
+  tema TEXT DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(client_id, fuente, id_externo)
+);
+CREATE INDEX IF NOT EXISTS idx_audiencia_client ON audiencia_senales(client_id, publicado_ts);
 
 CREATE TABLE IF NOT EXISTS winners (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

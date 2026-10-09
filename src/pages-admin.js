@@ -98,7 +98,7 @@ const ADMIN_CSS = `
   /* ---- forense: fichas por pieza publicada ---- */
   .fcard{border:1px solid var(--linea);border-radius:10px;padding:16px;margin-bottom:14px;background:#fff;}
   .fcard.aprobada{border-color:#2E6B4F;background:#FBFCF9;}
-  .razgrid{display:grid;grid-template-columns:64px 1fr auto;gap:10px;align-items:center;padding:5px 0;border-bottom:1px solid var(--linea);}
+  .razgrid{display:grid;grid-template-columns:138px minmax(0,1fr) auto;gap:12px;align-items:start;padding:6px 0;border-bottom:1px solid var(--linea);}
   .razgrid:last-of-type{border-bottom:none;}
   .razgrid .rlbl{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:9.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--gris);}
   .vsel{width:auto;padding:5px 8px;font-size:12px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;border:1px solid var(--linea);border-radius:6px;background:var(--crema);}
@@ -1214,7 +1214,7 @@ export function adminPage() {
           '<td class="rend">' + esc(rec(es.tipo, 60) || '—') + '</td>' +
           '<td>' + chipTx(rec(ct.tipo, 60)) + (ct.verbatim ? '<div class="hint">' + esc(rec(ct.verbatim, 110)) + '</div>' : '') + '</td>' +
           '<td><span style="font-size:13.5px;">' + esc(rec(v.why_should_see || v.why || '—', 150)) + '</span></td>' +
-          '<td class="rend">' + esc(v.metricas || '—') + '</td>' +
+          '<td class="rend" style="white-space:normal;">' + esc(v.metricas || '—') + '</td>' +
           '</tr>' +
           '<tr class="fsub"><td colspan="6"><details><summary>Desglose completo · 11 apartados (transparencia del criterio)</summary>' +
             piezaCampos(v).map(([l, x]) => campo(l, x)).join('') + '</details></td></tr>';
@@ -1231,14 +1231,14 @@ export function adminPage() {
         (est.length
           ? '<label style="margin-top:16px;">Estructuras que se repiten</label>' +
             '<div class="scrollx"><table><thead><tr><th style="width:16%;">Nombre</th><th style="width:44%;">Esqueleto</th><th style="width:26%;">Ejemplo</th><th style="width:14%;">Fuentes</th></tr></thead><tbody>' +
-            est.map((e) => '<tr><td><b>' + esc(e.nombre || '') + '</b></td><td>' + esc(e.esqueleto || '') + '</td><td class="rend">' + esc(rec(e.ejemplo_verbatim, 140) || '—') + '</td><td class="rend">' + esc(e.fuentes || '') + '</td></tr>').join('') + '</tbody></table></div>'
+            est.map((e) => '<tr><td><b>' + esc(e.nombre || '') + '</b></td><td>' + esc(e.esqueleto || '') + '</td><td class="rend" style="white-space:normal;">' + esc(rec(e.ejemplo_verbatim, 140) || '—') + '</td><td class="rend">' + esc(e.fuentes || '') + '</td></tr>').join('') + '</tbody></table></div>'
           : '') +
         '<label style="margin-top:16px;">Destilado (reglas para redactar)</label>' +
         campo('Reglas', dest.reglas) + campo('Ángulos', dest.angulos) + campo('Hooks', dest.hooks) + campo('Temas', dest.temas) + campo('Tabúes', dest.tabues) +
         (perf.length
           ? '<label style="margin-top:16px;">Perfiles de referentes</label>' +
             '<div class="scrollx"><table><thead><tr><th style="width:14%;">Handle</th><th style="width:24%;">Voz</th><th style="width:22%;">Formato</th><th style="width:24%;">Ángulos</th><th style="width:16%;">Frecuencia</th></tr></thead><tbody>' +
-            perf.map((pf) => '<tr><td><b>' + esc(pf.handle || '') + '</b></td><td>' + esc(rec(pf.voz, 160) || '—') + '</td><td>' + esc(rec(pf.formato, 150) || '—') + '</td><td>' + esc(rec(pf.angulos, 160) || '—') + '</td><td class="rend">' + esc(rec(pf.frecuencia, 120) || '—') + '</td></tr>').join('') + '</tbody></table></div>'
+            perf.map((pf) => '<tr><td><b>' + esc(pf.handle || '') + '</b></td><td>' + esc(rec(pf.voz, 160) || '—') + '</td><td>' + esc(rec(pf.formato, 150) || '—') + '</td><td>' + esc(rec(pf.angulos, 160) || '—') + '</td><td class="rend" style="white-space:normal;">' + esc(rec(pf.frecuencia, 120) || '—') + '</td></tr>').join('') + '</tbody></table></div>'
           : '') +
         (huecos.length ? '<label style="margin-top:16px;">Huecos</label>' + huecos.map((x) => '<div class="refitem" style="font-size:14px;">' + esc(x) + '</div>').join('') : '');
     }
@@ -1284,13 +1284,13 @@ export function adminPage() {
           '<td>' + chipTx(rec(h.tipo, 60)) + ' ' + chipVerdicto(h.veredicto) + (h.verbatim ? '<div class="hint">' + esc(rec(h.verbatim, 120)) + '</div>' : '') + '</td>' +
           '<td class="rend">' + esc(rec(es.tipo, 60) || '—') + '</td>' +
           '<td>' + chipTx(rec(ct.tipo, 60)) + (ct.verbatim ? '<div class="hint">' + esc(rec(ct.verbatim, 100)) + '</div>' : '') + '</td>' +
-          '<td class="rend">' + esc(v.metricas || '—') + '</td>' +
+          '<td class="rend" style="white-space:normal;">' + esc(v.metricas || '—') + '</td>' +
           '</tr>' +
           '<tr class="fsub"><td colspan="5"><details><summary>Desglose completo (anatomía vídeo a vídeo)</summary>' +
             piezaCampos(v).map(([l, x]) => campo(l, x)).join('') + '</details></td></tr>';
       };
       const tipsHtml = editando
-        ? TIPS_ORDEN.map(([k, lbl]) => '<div style="margin-top:10px;"><label>' + lbl + '</label><textarea id="fcl_t_' + k + '" rows="4" placeholder="Una instrucción por línea (con su — fuente: [C#])">' + esc(tipsVal(k).join('\\n')) + '</textarea></div>').join('')
+        ? '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">' + TIPS_ORDEN.map(([k, lbl]) => '<div><label>' + lbl + '</label><textarea id="fcl_t_' + k + '" rows="3" style="min-height:64px;" placeholder="Una instrucción por línea (con su — fuente: [C#])">' + esc(tipsVal(k).join('\\n')) + '</textarea></div>').join('') + '</div>'
         : TIPS_ORDEN.map(([k, lbl]) => tipsVal(k).length
             ? '<label style="margin-top:12px;">' + lbl + '</label>' + tipsVal(k).map((t) => '<div class="refitem">' + esc(t) + '</div>').join('')
             : '').join('');
@@ -1750,7 +1750,18 @@ export function adminPage() {
           : 'Revisa la propuesta, corrige a mano los pesos que quieras y confirma: hasta entonces el runner no redacta (gate).') + '</span></div>';
       // sin filas que ponderar no hay nada que confirmar: guía + huecos, sin mezcla ni botones
       if (!matriz.length && !ofertas.length && !perf.length && !comu.length) {
-        box.innerHTML = html + '<p style="margin-top:14px;color:var(--gris);">Sin propuesta todavía: la etapa <b>ponderaciones</b> corre en el runner entre la estrategia confirmada y la redacción (necesita el informe de nicho, la forense del cliente, la audiencia y la estrategia). Cuando llegue, aparecerá aquí para revisar los pesos y confirmar el gate.</p>' + huecosHtml;
+        const pe = String(S.D.client.pipeline_status || '');
+        const destino = { ficha: '#fpropbox', referentes: '#refbox', recoleccion: '#mandosbox', informe: '#infbox', forense_cliente: '#fclbox', perfil: '#mandosbox', playbook: '#mandosbox', estrategia: '#estrbox', redaccion: '#mandosbox' }[pe] || '';
+        const que = { ficha: 'aplicar la propuesta de ficha', referentes: 'aprobar los referentes', recoleccion: 'entregar material (los posts de los referentes)', informe: 'revisar el informe de nicho', forense_cliente: 'aprobar los tips del desglose de sus vídeos', perfil: 'revisar el perfil de voz', playbook: 'revisar el playbook', estrategia: 'confirmar la estrategia', redaccion: 'la redacción en curso' }[pe] || '';
+        box.innerHTML = html +
+          '<div style="margin-top:14px;border:1px dashed var(--linea);border-radius:10px;padding:16px;">' +
+            '<p style="font-size:15px;margin:0;"><b>La matriz aún no existe para este cliente</b> — y es lo correcto: la etapa <b>ponderaciones</b> corre en el runner entre la estrategia confirmada y la redacción, y necesita antes el informe de nicho, la forense del cliente, la audiencia y la estrategia. En cuanto corra, aparecerá aquí con sus colores y podrás cambiar cada peso a mano.</p>' +
+            (pe ? '<p style="margin:10px 0 0;font-size:14px;">Ahora el pipeline está en: <b>' + esc(PIPELINE[pe] || pe) + '</b>' + (que ? ' → le toca ' + esc(que) + '.' : '') + '</p>' : '') +
+            '<p style="margin:12px 0 0;">' + (destino ? '<button class="btn sec mini" id="pond_goto">Ir a lo que toca ahora</button>' : '') +
+              '<span class="hint" style="margin-left:10px;">Mientras tanto, la anatomía de los referentes (hooks/temas/CTAs en tabla) está en <b>Análisis</b>.</span></p>' +
+          '</div>' + huecosHtml;
+        const pg = $('#pond_goto');
+        if (pg && destino) pg.onclick = () => irA(destino);
         return;
       }
       const leyenda = '<div class="pondleyenda">' + ['fuerte', 'medio_fuerte', 'medio', 'flojo'].map((k) =>

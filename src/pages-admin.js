@@ -41,6 +41,22 @@ const ADMIN_CSS = `
   .cabeceracliente{display:flex;align-items:baseline;gap:16px;flex-wrap:wrap;margin-top:14px;}
   .cabeceracliente .n{font-size:34px;font-weight:500;}
   .cabeceracliente .m{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;color:var(--gris);letter-spacing:.08em;}
+  /* Ficha por áreas (2026-10-09): cabecera con estado real + tabs accionables */
+  .fichahead{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-top:14px;}
+  .fichahead .n{font-size:30px;font-weight:500;}
+  .fichahead .m{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;color:var(--gris);letter-spacing:.08em;}
+  .fichahead .fh-right{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+  .tabsficha{display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--linea);margin:16px 0 20px;}
+  .tabf{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;background:none;border:none;border-bottom:2px solid transparent;color:var(--gris);padding:10px 14px 12px;cursor:pointer;margin-bottom:-1px;}
+  .tabf:hover{color:var(--tinta);}
+  .tabf.active{color:var(--tinta);border-bottom-color:var(--tinta);}
+  .tabf .badge{margin-left:7px;}
+  .badge{display:inline-block;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:9px;font-weight:700;letter-spacing:.08em;border:1.5px solid var(--gris);border-radius:9px;padding:2px 8px;color:var(--gris);vertical-align:1px;}
+  .badge.ok{border-color:#2E6B4F;color:#2E6B4F;}
+  .badge.warn{border-color:#B07D2B;color:#B07D2B;}
+  .badge.err{border-color:var(--rojo);color:var(--rojo);}
+  .tabpane{display:none;}
+  .tabpane.active{display:block;}
   .totales{display:flex;gap:30px;flex-wrap:wrap;}
   .totales .t .n{font-size:28px;font-weight:500;}
   .totales .t .k{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--gris);margin-top:2px;}
@@ -489,6 +505,7 @@ export function adminPage() {
     // ================= VISTA FICHA CLIENTE =================
     async function abrirFicha(id, msgAlEntrar) {
       S.view = 'cliente'; S.cid = id; S.dirty = {}; S.newRows = [];
+      S.tabf = 'resumen'; // la ficha abre SIEMPRE en Resumen (pipeline + acción del momento)
       S.ref = { estado: '', data: null, edit: false };
       S.estr = null; // P2: los chips de medios se re-precargan de la ficha al (re)abrirla
       location.hash = 'cliente/' + id;
@@ -594,13 +611,59 @@ export function adminPage() {
           '<th>Día</th><th>Gancho</th><th>Etapa</th><th>Para quién (why)</th><th>Bullets (1 por línea)</th><th>Guión palabra por palabra</th><th>Formato</th><th>Estado</th><th>Rendimiento</th>' +
           '</tr></thead><tbody>' + filas + '</tbody></table></div>'
         : '<p style="color:var(--gris);">Sin piezas todavía. <button class="btn sec mini" id="nueva">+ Nueva pieza</button></p><div class="fb" id="t_fb"></div>';
+      const bdAnalisis = [
+        c.referentes_estado === 'aprobada',
+        !!(c.nicho_informe || '').trim(),
+        !!(c.forense_cliente || '').trim(),
+        !!(c.audiencia_demanda || '').trim(),
+      ].filter(Boolean).length;
+      const bdContenido =
+        (c.ponderaciones_estado === 'propuesta' || c.ponderaciones_estado === 'cambios_pendientes')
+          ? ' <span class="badge warn">gate ponderaciones</span>'
+          : (c.estrategia_estado === 'propuesta' ? ' <span class="badge warn">estrategia por confirmar</span>'
+          : (c.ponderaciones_estado === 'confirmada' ? ' <span class="badge ok">fórmula confirmada</span>' : ''));
+      const bdIdentidad = c.ficha_estado === 'propuesta' ? ' <span class="badge warn">propuesta</span>' : (c.ficha_estado === 'confirmada' ? ' <span class="badge ok">ok</span>' : '');
+      const nPend = (S.D.requests || []).filter((r) => r.status !== 'hecho').length;
+      const nAv = (S.D.avisos || []).length;
+      const bdComercial = (nPend || nAv) ? ' <span class="badge warn">' + (nPend ? nPend + ' pedidos' : '') + (nPend && nAv ? ' · ' : '') + (nAv ? nAv + ' avisos' : '') + '</span>' : '';
       $('#view').innerHTML =
         '<button class="volver" id="btnvolver">← Volver al panel</button>' +
-        '<div class="cabeceracliente"><div class="n">' + esc(c.name) + '</div>' +
+        '<div class="fichahead"><div>' +
+        '<div class="n">' + esc(c.name) + '</div>' +
         '<div class="m">' + esc(c.email) + ' · ' + esc(c.slug) + '</div></div>' +
+        '<div class="fh-right"><span id="pipechip"></span></div></div>' +
+        '<nav class="tabsficha">' +
+        '<button class="tabf" data-tab="resumen">Resumen</button>' +
+        '<button class="tabf" data-tab="analisis">Análisis' + (bdAnalisis ? ' <span class="badge' + (bdAnalisis === 4 ? ' ok' : '') + '">' + bdAnalisis + '/4</span>' : '') + '</button>' +
+        '<button class="tabf" data-tab="contenido">Contenido' + bdContenido + '</button>' +
+        '<button class="tabf" data-tab="identidad">Identidad' + bdIdentidad + '</button>' +
+        '<button class="tabf" data-tab="comercial">Comercial' + bdComercial + '</button>' +
+        '</nav>' +
+        '<div class="tabpane" id="tab-resumen">' +
         (c.ficha_estado === 'propuesta' && c.ficha_propuesta
           ? '<section style="border-color:#B07D2B;"><h2>Propuesta del agente (revisar)</h2><div id="fpropbox"><p style="color:var(--gris);">Cargando…</p></div></section>'
           : '') +
+        '<section><h2>Centro de mandos · pipeline y acción del momento</h2><div id="mandosbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
+        '</div>' +
+        '<div class="tabpane" id="tab-analisis">' +
+        '<section><h2>Referentes del nicho</h2><div id="refbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
+        '<section><h2>Informe de nicho</h2><div id="infbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
+        '<section><h2>Desglose de sus vídeos (experiencia propia)</h2><div id="fclbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
+        '<section><h2>Audiencia (qué pide su comunidad)</h2><div id="audbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
+        '</div>' +
+        '<div class="tabpane" id="tab-contenido">' +
+        '<section><h2>Estrategia de cliente</h2><div id="estrbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
+        '<section><h2>Ponderaciones de la quincena</h2><div id="pondbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
+        '<section><h2>Rendimiento</h2><div class="totales">' +
+          '<div class="t"><div class="n">' + fmtK(S.D.totales.vistas) + '</div><div class="k">vistas</div></div>' +
+          '<div class="t"><div class="n">' + fmtK(S.D.totales.alcance) + '</div><div class="k">alcance</div></div>' +
+          '<div class="t"><div class="n">' + fmtK(S.D.totales.likes) + '</div><div class="k">likes</div></div>' +
+          '<div class="t"><div class="n">' + fmtK(S.D.totales.compartidos) + '</div><div class="k">compartidos</div></div></div>' +
+          '<div class="top3"><b style="font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:10px;letter-spacing:.14em;color:var(--gris);">TOP 3</b><br>' +
+          (S.D.top.length ? S.D.top.map((p, i) => '<span class="i">' + (i + 1) + 'º</span>' + esc(p.day) + ' — ' + esc(p.title) + ' <span style="color:var(--gris);">(' + fmtK(p.views) + ' vistas)</span>').join('<br>') : '<span style="color:var(--gris);">Sin publicaciones con datos aún.</span>') + '</div></section>' +
+        '<section><h2>Plan mensual · redacción en tabla</h2>' + contenido + '</section>' +
+        '</div>' +
+        '<div class="tabpane" id="tab-identidad">' +
         '<section><h2>Ficha de onboarding</h2>' + formFicha() + '</section>' +
         '<section><h2>Onboarding · llamada, dossier de Ana e investigación</h2>' +
           '<div class="fichagrid" style="grid-template-columns:1fr;">' +
@@ -619,25 +682,11 @@ export function adminPage() {
           '<button class="btn sec" id="ficha_run" style="margin-left:10px;">' + ico('rayo') + ' Completar ficha</button>' +
           '<span class="hint" style="margin-left:12px;">Guarda el material y lanza al agente: completa y ordena la ficha (redes, presencia, web) y te llega como propuesta para aprobar. El runner lo ejecuta en ≤5 min.</span>' +
           '</p><div class="fb" id="onb_fb"></div></section>' +
-        // P2 Stripe — pago: mismo patrón que en la ficha de solicitud (PATCH /pago del cliente)
-        '<section><h2>Pago</h2><div id="pagobox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
-        '<section><h2>Referentes del nicho</h2><div id="refbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
-        '<section><h2>Desglose de sus vídeos (experiencia propia)</h2><div id="fclbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
-        '<section><h2>Informe de nicho</h2><div id="infbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
-        '<section><h2>Audiencia (qué pide su comunidad)</h2><div id="audbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
-        '<section><h2>Centro de mandos</h2><div id="mandosbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
-        '<section><h2>Estrategia de cliente</h2><div id="estrbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
-        '<section><h2>Ponderaciones de la quincena</h2><div id="pondbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
         '<section><h2>Estilo predefinido (pre-onboarding)</h2>' +
           '<div id="stylebox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
-        '<section><h2>Rendimiento</h2><div class="totales">' +
-          '<div class="t"><div class="n">' + fmtK(S.D.totales.vistas) + '</div><div class="k">vistas</div></div>' +
-          '<div class="t"><div class="n">' + fmtK(S.D.totales.alcance) + '</div><div class="k">alcance</div></div>' +
-          '<div class="t"><div class="n">' + fmtK(S.D.totales.likes) + '</div><div class="k">likes</div></div>' +
-          '<div class="t"><div class="n">' + fmtK(S.D.totales.compartidos) + '</div><div class="k">compartidos</div></div></div>' +
-          '<div class="top3"><b style="font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:10px;letter-spacing:.14em;color:var(--gris);">TOP 3</b><br>' +
-          (S.D.top.length ? S.D.top.map((p, i) => '<span class="i">' + (i + 1) + 'º</span>' + esc(p.day) + ' — ' + esc(p.title) + ' <span style="color:var(--gris);">(' + fmtK(p.views) + ' vistas)</span>').join('<br>') : '<span style="color:var(--gris);">Sin publicaciones con datos aún.</span>') + '</div></section>' +
-        '<section><h2>Plan mensual · redacción en tabla</h2>' + contenido + '</section>' +
+        '</div>' +
+        '<div class="tabpane" id="tab-comercial">' +
+        '<section><h2>Pago</h2><div id="pagobox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
         '<section><h2>Peticiones del cliente</h2>' +
           (S.D.requests && S.D.requests.length
             ? '<table><tr><th>Fecha</th><th>Tipo</th><th>Petición</th><th>Para</th><th>Estado</th></tr>' +
@@ -657,7 +706,10 @@ export function adminPage() {
             : '<p style="color:var(--gris);">Sin avisos pendientes.</p>') + '</section>' +
         '<section><h2>Conexión Instagram (publicar como cliente)</h2><div id="socialbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
         '<p style="margin-top:16px;"><button class="btn sec mini" id="c_del" style="color:var(--rojo);border-color:var(--rojo);">Borrar cliente</button>' +
-        '<span class="hint" style="margin-left:12px;">Borra TODO: ficha, plan, vídeos subidos, conexiones y accesos. Con confirmación.</span></p>';
+        '<span class="hint" style="margin-left:12px;">Borra TODO: ficha, plan, vídeos subidos, conexiones y accesos. Con confirmación.</span></p>' +
+        '</div>';
+      document.querySelectorAll('.tabf').forEach((t) => { t.onclick = () => actTab(t.dataset.tab); });
+      actTab(S.tabf || 'resumen');
       $('#btnvolver').onclick = volverPanel;
       $('#c_del').onclick = async () => {
         if (!confirm('¿Borrar a ' + c.name + ' COMPLETO? Se borran su ficha, plan, vídeos subidos, conexiones y accesos. No se puede deshacer.')) return;
@@ -1237,7 +1289,23 @@ export function adminPage() {
       error: { col: 'var(--rojo)', icono: 'alerta', lbl: 'ERROR' },
     };
     const ACCION_ICO = { analizar: 'rayo', reintentar: 'refresco', autorizar: 'check', enviar: 'flecha', mesa: 'ojo', referentes: 'usuario', forense: 'ojo', 'completar-ficha': 'rayo', 'buscar-referentes': 'usuario', ficha: 'ojo', ponderaciones: 'grafico' };
-    const irA = (sel) => { const el = $(sel); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+    // Tabs de la ficha por áreas (2026-10-09): activa un pane, guarda la elección y re-mide
+    // los textareas que quedan visibles (los ocultos miden 0 con display:none).
+    const actTab = (name) => {
+      S.tabf = name;
+      document.querySelectorAll('.tabf').forEach((t) => t.classList.toggle('active', t.dataset.tab === name));
+      document.querySelectorAll('.tabpane').forEach((p) => p.classList.toggle('active', p.id === 'tab-' + name));
+      document.querySelectorAll('#tab-' + name + ' textarea.f, #tab-' + name + ' .tabla-c textarea').forEach((t) => {
+        t.style.height = 'auto'; t.style.height = (t.scrollHeight + 2) + 'px';
+      });
+    };
+    const irA = (sel) => {
+      const el = $(sel);
+      if (!el) return;
+      const pane = el.closest('.tabpane');
+      if (pane && !pane.classList.contains('active')) actTab(pane.id.replace('tab-', ''));
+      setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' }), 40);
+    };
     async function renderMandos() {
       const box = $('#mandosbox');
       if (!box) return;
@@ -1303,6 +1371,10 @@ export function adminPage() {
           '<div><button class="btn sec" id="pipe_kwsave">Guardar kw</button></div><div></div></div>' +
         '<p class="hint">Si hay kw definida, cada toma aprobada genera/reutiliza automáticamente su link /l/{slug} con UTM (campaign=kw · content=video_ref) — ver panel Atribución.</p>' +
         '<div class="fb" id="mnd_fb"></div><div class="fb" id="pipe_fb2"></div>';
+      // cabecera de la ficha (2026-10-09): el estado del pipeline, visible de un vistazo
+      const hc = $('#pipechip');
+      if (hc) hc.innerHTML = '<span class="tipochip" style="border-color:' + colChip + ';color:' + colChip + ';">' + esc(PIPELINE[estado] || 'sin iniciar') + '</span>' +
+        (esError ? ' <span class="badge err">error</span>' : '');
       const ba = $('#mnd_accion');
       if (ba) ba.onclick = async () => {
         const tipo = ba.dataset.tipo;

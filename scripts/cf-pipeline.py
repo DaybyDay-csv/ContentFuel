@@ -5,8 +5,8 @@ Ejecuta UNA etapa por pasada para el PRIMER cliente de la cola del pipeline:
 GET /api/hooks/pipeline-queue (X-API-KEY) → ejecuta la etapa que indica
 clients.pipeline_status → POST /api/hooks/pipeline-result. La máquina de estados
 vive en D1 (worker): '' → ficha → referentes → recoleccion → audiencia → informe → forense_cliente →
-perfil → playbook → estrategia → redaccion → plan_propuesto. El runner NUNCA borra datos y
-en fallo postea stage='error' (pipeline_note) sin avanzar el estado.
+perfil → playbook → estrategia → ponderaciones → redaccion → plan_propuesto. El runner NUNCA borra
+datos y en fallo postea stage='error' (pipeline_note) sin avanzar el estado.
 
 Ciclo por estado:
 · ficha        → PROMPT-AGENTE-FICHA.md con el onboarding (transcript, form de Ana,
@@ -41,10 +41,25 @@ Ciclo por estado:
                  {temas, series, hooks, ctas, cuerpos, huecos}.
 · estrategia   → PROMPT-ETAPA-ESTRATEGIA.md con call_transcript + ana_form →
                  valida {medios[≤12], funnel}.
+· ponderaciones → PROMPT-ETAPA-PONDERACIONES.md (contrato v1 2026-10-09) con ficha + onboarding
+                 (call_transcript + ana_form + notas), informe, forense del cliente, demanda de
+                 audiencia y estrategia CONFIRMADA. GUARD: sin estrategia confirmada la etapa se
+                 salta (la máquina solo llega aquí tras confirmar en /admin — el POST stage=
+                 'estrategia' del worker pasa a 'ponderaciones'). Tras el LLM, el CLASIFICADOR
+                 DETERMINISTA (Python, jamás el LLM) pinta estados por celda (hook/CTA: etiqueta en
+                 ≥2 referentes → fuerte, en 1 → flojo; tema: grupo+ángulo → medio_fuerte/medio/flojo),
+                 calcula el estado y el peso por fila (mapa 3/2/1/0,5 normalizado), los pesos de
+                 ofertas (1/0,75/0,5…) → POST stage='ponderaciones' (el worker compone LA fórmula
+                 final — única implementación — y aplica el gate: la 1ª vez para en 'ponderaciones'
+                 hasta «Confirmar ponderaciones»; con confirmación previa el worker auto-confirma
+                 y avanza a 'redaccion').
 · redaccion    → PROMPT-AGENTE-REDACCTOR.md con ficha + informe + playbook +
-                 estrategia (+ skill-copy-<slug>.md si existe en PROMPT_DIR) →
-                 valida {client_id, pieces[]} (8 campos por pieza) → POST
-                 stage='pieces' (el worker hace el mismo upsert que /admin).
+                 estrategia (+ skill-copy-<slug>.md si existe en PROMPT_DIR) + <INPUT
+                 tipo="ponderaciones"> si el job trae la fórmula vigente (el worker la sirve como
+                 DATO en job.ponderaciones; el runner monta el bloque) →
+                 valida {client_id, pieces[]} (8 campos por pieza + hook_tipo/cta_tipo/tema/
+                 accion_estrategia del contrato v2) → POST stage='pieces' (el worker hace el mismo
+                 upsert que /admin).
 · yt_recoleccion → PROMPT-AGENTE-INVESTIGADOR-YT.md (PLAN-YOUTUBE-LARGO F1/F2) con
                  ficha + referentes + material (filas [Y*] de YouTube por la
                  recolección F1 o captura manual) → valida el playbook YT
@@ -75,24 +90,28 @@ DESPACHABLE ('' o 'plan_propuesto'), el runner ejecuta UNA reescritura en vez de
 la etapa normal: PROMPT-AGENTE-REDACCTOR.md + ficha + informe + playbook +
 estrategia + TODOS los aprendizajes del cliente (guion + forense, últimos 30) +
 la pieza actual + el feedback concreto → valida que vuelve UNA pieza con la MISMA
-day (misma quincena, no se reubica) → POST stage='pieces' marcado
-reescritura:true (el upsert la reemplaza por day y vuelve a 'pendiente', gate de
-mesa; el worker NO avanza la máquina en ese POST) → POST
+day (misma quincena, no se reubica) + los 4 campos del contrato v2 → POST
+stage='pieces' marcado reescritura:true (el upsert la reemplaza por day y vuelve a
+'pendiente', gate de mesa; el worker NO avanza la máquina en ese POST) → POST
 /api/hooks/aprendizaje-ok {id} (aplicada=1). En estados de gate (ficha,
-referentes, recoleccion, informe, perfil, playbook, estrategia, redaccion, yt_*)
-la reescritura NO salta la cola: se espera a que el ciclo esté despachable.
+referentes, recoleccion, informe, perfil, playbook, estrategia, ponderaciones,
+redaccion, yt_*) la reescritura NO salta la cola: se espera a que el ciclo esté
+despachable.
 'redaccion' se excluyó el 2026-10-04: allí la etapa pendiente es la redacción del
 plan nuevo y una reescritura la pisaría (bug: la máquina saltaba a
-plan_propuesto y el plan nuevo nunca se redactaba).
+plan_propuesto y el plan nuevo nunca se redactaba). 'ponderaciones' (2026-10-09)
+es gate por la misma razón: una reescritura postearía pieces pisando la
+ponderación pendiente.
 
 Idempotente: flock sobre su lock + re-GET de la cola justo antes del POST (si el
 estado ya avanzó respecto a la lectura inicial, NO postea — otra pasada o instancia
 ya lo hizo). Cero secretos hardcodeados: todo por env.
 
 Modo --dry-run POR DEFECTO: fixture demo integrado (job completo + respuestas LLM
-simuladas) que recorre el arranque (ficha → referentes), las 5 etapas reels encadenadas
-y el ciclo YT (yt_recoleccion, yt_redaccion), y muestra qué haría SIN llamar a nada
-(ni portal ni LLM). --apply es el modo real.
+simuladas) que recorre el arranque (ficha → referentes), las 6 etapas reels encadenadas
+(estrategia → ponderaciones → redaccion), el ciclo YT (yt_recoleccion, yt_redaccion) y el
+ciclo de reescritura, y muestra qué haría SIN llamar a nada (ni portal ni LLM). --apply es
+el modo real.
 
 Env: CF_BASE_URL (defecto https://contentfuel.daybydayconsulting.com), CF_API_KEY,
 AGENT_API_BASE (URL base OpenAI-compatible del agent-api, p. ej.
@@ -113,6 +132,7 @@ import re
 import sys
 import urllib.error
 import urllib.request
+from collections import Counter
 
 LOCK_FILE = "/tmp/cf-pipeline.lock"
 DEFAULT_CF_BASE = "https://contentfuel.daybydayconsulting.com"
@@ -127,15 +147,17 @@ LLM_REINTENTOS = 2  # 1 intento + 1 reintento
 # sigue siendo la X-API-KEY del worker. (Medido en casa 2026-10-02; ver PIPELINE-MONTADO.md §3.)
 USER_AGENT = "contentflow-pipeline/1.0 (+https://contentfuel.daybydayconsulting.com)"
 
-ETAPAS_LLM = ["informe", "forense_cliente", "perfil", "playbook", "estrategia", "redaccion"]
+ETAPAS_LLM = ["informe", "forense_cliente", "perfil", "playbook", "estrategia", "ponderaciones", "redaccion"]
 # PLAN-YOUTUBE-LARGO F2: etapas long — requieren estados yt_* en el worker (ver docstring)
 ETAPAS_YT = ["yt_recoleccion", "yt_redaccion"]
 # Feedback-escritor (2026-10-03): estados en los que una reescritura pendiente puede despacharse
 # en vez de la etapa normal. NO en gates abiertos (ficha/referentes/recoleccion/informe/perfil/
-# playbook/estrategia/yt_*): una reescritura postearía pieces y saltaría la máquina a
+# playbook/estrategia/ponderaciones/yt_*): una reescritura postearía pieces y saltaría la máquina a
 # plan_propuesto pisando el gate. Tampoco en plan_enviado/forense (ciclo ya enviado o en revisión).
 # NI en 'redaccion' (2026-10-04): allí la etapa pendiente es la redacción del plan nuevo — una
 # reescritura se despacharía ANTES que ella y su POST pisaría la máquina (fix: ver reescritura:true).
+# NI en 'ponderaciones' (2026-10-09): gate nuevo entre estrategia y redaccion — la ponderación
+# pendiente de confirmar se pisa igual que la redacción (contrato v1 de la pestaña Ponderaciones).
 ESTADOS_REESCRITURA = {"", "plan_propuesto"}
 
 
@@ -277,6 +299,25 @@ def valida_redaccion(d: dict, client_id: int) -> str | None:
             malas = [k for k in ("hook", "tema", "tono", "cta") if k in rz and not isinstance(rz[k], str)]
             if malas:
                 return f"pieces[{i}] razones.{malas[0]} debe ser texto"
+        # v2 ponderaciones (2026-10-09): cada pieza declara los 4 campos que la fórmula de la
+        # quincena gobierna (SPEC §1.4). hook_tipo/cta_tipo con la taxonomía del sistema
+        # (H-xx / C-xx), tema ≤120 y accion_estrategia ≤160 ('' = la pieza no empuja oferta).
+        hook_tipo = str(p.get("hook_tipo") or "").strip()
+        if not re.match(r"^H-\d{2}\b", hook_tipo):
+            return f"pieces[{i}] hook_tipo debe ser una etiqueta H-xx (llegó {p.get('hook_tipo')!r})"
+        cta_tipo = str(p.get("cta_tipo") or "").strip()
+        if not re.match(r"^C-\d{2}\b", cta_tipo):
+            return f"pieces[{i}] cta_tipo debe ser una etiqueta C-xx (llegó {p.get('cta_tipo')!r})"
+        tema = str(p.get("tema") or "").strip()
+        if not tema:
+            return f"pieces[{i}] sin tema (≤120 chars: el grupo/tema de la fórmula)"
+        if len(tema) > 120:
+            return f"pieces[{i}] tema demasiado largo ({len(tema)} > 120 chars)"
+        if "accion_estrategia" not in p:
+            return f"pieces[{i}] sin accion_estrategia (≤160 chars; '' si la pieza no empuja oferta)"
+        accion = str(p.get("accion_estrategia") or "").strip()
+        if len(accion) > 160:
+            return f"pieces[{i}] accion_estrategia demasiado larga ({len(accion)} > 160 chars)"
     if d["client_id"] != client_id:
         log(f"[WARN] el LLM devolvió client_id={d['client_id']} ≠ job {client_id} — el worker manda: se postea el del job")
     return None
@@ -452,6 +493,90 @@ def valida_audiencia(d: dict) -> str | None:
     return None
 
 
+# Contrato v1 (2026-10-09) del PROMPT-ETAPA-PONDERACIONES.md: 8 claves en orden fijo.
+# El runner NO valida estados/pesos (no vienen del LLM: los calcula él mismo después —
+# ver procesa_ponderaciones) pero sí exige la forma y los topes de tamaño (D1: verbatim ≤120).
+CLAVES_PONDERACIONES = ["matriz_nicho", "performance", "comunidad", "ofertas",
+                        "mezcla_propuesta", "formula_cliente", "formula_nicho", "huecos"]
+
+
+def _valida_fila_taxa(fila, donde: str) -> str | None:
+    """Fila de matriz_nicho/performance: fila (handle/CF-XXXX) + hook/tema/cta tipificados."""
+    if not isinstance(fila, dict):
+        return f"ponderaciones: {donde} no es un objeto"
+    if not str(fila.get("fila") or "").strip():
+        return f"ponderaciones: {donde} sin fila (handle del referente / CF-XXXX del vídeo)"
+    if len(str(fila.get("fila"))) > 200:
+        return f"ponderaciones: {donde} fila demasiado larga (≤200)"
+    for var in ("hook", "cta"):
+        celda = fila.get(var)
+        if not isinstance(celda, dict):
+            return f"ponderaciones: {donde} sin {var} ({{tipo, verbatim}})"
+        if len(str(celda.get("tipo") or "")) > 200 or len(str(celda.get("verbatim") or "")) > 120:
+            return f"ponderaciones: {donde}.{var} fuera de tamaño (tipo ≤200, verbatim ≤120)"
+    tema = fila.get("tema")
+    if not isinstance(tema, dict) or not str(tema.get("texto") or "").strip():
+        return f"ponderaciones: {donde} sin tema ({{texto, grupo_tema, angulo}})"
+    if (len(str(tema.get("texto") or "")) > 200 or len(str(tema.get("grupo_tema") or "")) > 120
+            or len(str(tema.get("angulo") or "")) > 160):
+        return f"ponderaciones: {donde}.tema fuera de tamaño (texto ≤200, grupo_tema ≤120, angulo ≤160)"
+    return None
+
+
+def valida_ponderaciones(d: dict) -> str | None:
+    """Contrato del agente de ponderaciones: 8 claves, topes del prompt (matriz_nicho ≤8,
+    performance ≤12, comunidad ≤12, ofertas ≤8, huecos ≤20 — los mismos que re-valida el worker
+    en normPonderaciones) y strings cortos.
+    «Sin inventar» (cada fila con su fuente) es regla del prompt; aquí se exige que cada fila
+    traiga dato útil: una fila sin tipificar va a huecos, no a la matriz."""
+    faltan = [k for k in CLAVES_PONDERACIONES if k not in d]
+    if faltan:
+        return f"ponderaciones sin las 8 claves del contrato — faltan: {', '.join(faltan)}"
+    for k in ("matriz_nicho", "performance", "comunidad", "ofertas", "huecos"):
+        if not isinstance(d.get(k), list):
+            return f"ponderaciones: {k} debe ser una lista"
+    for k, tope in (("matriz_nicho", 8), ("performance", 12), ("comunidad", 12), ("ofertas", 8), ("huecos", 20)):
+        if len(d[k]) > tope:
+            return f"ponderaciones: {k} ≤{tope} filas (llegan {len(d[k])})"
+    for i, fila in enumerate(d["matriz_nicho"]):
+        fallo = _valida_fila_taxa(fila, f"matriz_nicho[{i}]")
+        if fallo:
+            return fallo
+    for i, fila in enumerate(d["performance"]):
+        fallo = _valida_fila_taxa(fila, f"performance[{i}]")
+        if fallo:
+            return fallo
+    for i, c in enumerate(d["comunidad"]):
+        if not isinstance(c, dict) or not str(c.get("fila") or "").strip():
+            return f"ponderaciones: comunidad[{i}] sin fila (la demanda)"
+        if str(c.get("fuente") or "").strip().lower() not in ("comentario", "dm"):
+            return f"ponderaciones: comunidad[{i}] fuente debe ser comentario|dm (llegó {c.get('fuente')!r})"
+        if len(str(c.get("verbatim") or "")) > 120:
+            return f"ponderaciones: comunidad[{i}] verbatim demasiado largo (≤120)"
+        try:
+            if int(c.get("menciones")) < 0:
+                raise ValueError(c.get("menciones"))
+        except (TypeError, ValueError):
+            return f"ponderaciones: comunidad[{i}] menciones debe ser un entero ≥0 (llegó {c.get('menciones')!r})"
+    for i, o in enumerate(d["ofertas"]):
+        if not isinstance(o, dict) or not str(o.get("nombre") or "").strip():
+            return f"ponderaciones: ofertas[{i}] sin nombre"
+        try:
+            if int(o.get("orden")) < 1:
+                raise ValueError(o.get("orden"))
+        except (TypeError, ValueError):
+            return f"ponderaciones: ofertas[{i}] orden debe ser un entero ≥1 (llegó {o.get('orden')!r})"
+    mez = d.get("mezcla_propuesta")
+    if isinstance(mez, bool) or not isinstance(mez, (int, float)) or not (0 <= mez <= 1):
+        return f"ponderaciones: mezcla_propuesta debe ser un número 0-1 (llegó {mez!r})"
+    for k in ("formula_cliente", "formula_nicho"):
+        if not str(d.get(k) or "").strip():
+            return f"ponderaciones: {k} obligatoria (texto; «SIN DATOS» si no consta)"
+    if not isinstance(d.get("huecos"), list):
+        return "ponderaciones: huecos debe ser una lista"
+    return None
+
+
 VALIDADORES = {
     "informe": valida_informe,
     "forense_cliente": valida_forense_cliente,
@@ -459,13 +584,154 @@ VALIDADORES = {
     "perfil": valida_perfil,
     "playbook": valida_playbook,
     "estrategia": valida_estrategia,
+    "ponderaciones": valida_ponderaciones,
     "yt_recoleccion": valida_yt_recoleccion,
     "ficha": valida_ficha,
     "referentes": valida_referentes,
 }
 
 
-# ---------- composición de bloques de entrada por etapa ----------
+# ---------- ponderaciones (2026-10-09): clasificador determinista + pesos ----------
+# Contrato v1: el LLM emite TIPOS y GRUPOS; el runner cuenta coincidencias y fija estados
+# (fuerte | medio_fuerte | medio | flojo) y pesos. Jamás el LLM. La fórmula FINAL la compone el
+# worker (única implementación) desde las mitades + la mezcla + los pesos efectivos.
+PESOS_ESTADO = {"fuerte": 3.0, "medio_fuerte": 2.0, "medio": 1.0, "flojo": 0.5}
+
+
+def _etiqueta(valor) -> str:
+    """Etiqueta taxonómica limpia; '' si vacía o SIN DATOS (no computa coincidencia ni grupo)."""
+    s = str(valor if valor is not None else "").strip()
+    if not s or s.upper().startswith("SIN DATOS"):
+        return ""
+    return s
+
+
+def clasifica_etiquetas(etiquetas: list) -> list:
+    """Columna de taxonomía cerrada (hook/cta): etiqueta presente en ≥2 filas → 'fuerte' en todas
+    esas celdas; presente en 1 → 'flojo'; sin etiqueta ('' o SIN DATOS) → '' (no computa).
+    Nunca da 'medio'."""
+    limpias = [_etiqueta(e) for e in etiquetas]
+    cuenta = Counter(e for e in limpias if e)
+    return [("fuerte" if cuenta[e] >= 2 else "flojo") if e else "" for e in limpias]
+
+
+def clasifica_temas(temas: list) -> list:
+    """Columna de TEMA (abierta, agrupada por el LLM): grupo_tema presente en ≥2 filas → si un
+    mismo ángulo aparece en ≥2 de ellas, 'medio_fuerte' en esas filas y 'medio' en el resto del
+    grupo (grupo comparte, ángulo sin pareja); si los ángulos son todos distintos → 'medio';
+    grupo único → 'flojo'; sin grupo → '' (no computa). El tema nunca da 'fuerte'."""
+    grupos = [_etiqueta(t.get("grupo_tema")) for t in temas]
+    angulos = [str(t.get("angulo") or "").strip() for t in temas]
+    cuenta_grupo = Counter(g for g in grupos if g)
+    cuenta_angulo = Counter((g, a) for g, a in zip(grupos, angulos) if g and a)
+    estados = []
+    for g, a in zip(grupos, angulos):
+        if not g:
+            estados.append("")
+        elif cuenta_grupo[g] < 2:
+            estados.append("flojo")
+        elif a and cuenta_angulo[(g, a)] >= 2:
+            estados.append("medio_fuerte")
+        else:
+            estados.append("medio")
+    return estados
+
+
+def estado_fila(celdas: list) -> str:
+    """Estado por FILA (referente/vídeo), regla del contrato: ≥2 celdas fuertes → 'fuerte';
+    1 fuerte + ≥1 medio* → 'medio_fuerte'; ≥2 medio* → 'medio'; resto → 'flojo'.
+    OJO: con la estructura de celdas del contrato (hook/CTA ∈ {fuerte, flojo}, tema ∈
+    {medio_fuerte, medio, flojo}) 'medio' no llega a darse en la práctica — queda implementado
+    por contrato; la UI/el worker deben derivar el estado de fila con ESTA misma regla."""
+    n_fuerte = sum(1 for c in celdas if c == "fuerte")
+    n_medio = sum(1 for c in celdas if c in ("medio_fuerte", "medio"))
+    if n_fuerte >= 2:
+        return "fuerte"
+    if n_fuerte == 1 and n_medio >= 1:
+        return "medio_fuerte"
+    if n_medio >= 2:
+        return "medio"
+    return "flojo"
+
+
+def _normaliza_a_uno(pesos: list) -> list:
+    """Pesos → normalizados a suma 1 (redondeo a 4 decimales); todos 0 si no hay señal."""
+    total = sum(pesos)
+    if not total:
+        return [0.0 for _ in pesos]
+    return [round(p / total, 4) for p in pesos]
+
+
+def _clasifica_bloque(filas: list) -> None:
+    """Añade en sitio estado por celda, estado de fila y peso_propuesto a matriz_nicho/performance."""
+    for var in ("hook", "cta"):
+        etiquetas = []
+        for fila in filas:
+            celda = fila.get(var) if isinstance(fila.get(var), dict) else {}
+            fila[var] = celda
+            etiquetas.append(_etiqueta(celda.get("tipo")))
+        for celda, estado in zip((f.get(var) for f in filas), clasifica_etiquetas(etiquetas)):
+            celda["estado"] = estado
+    temas = []
+    for fila in filas:
+        celda = fila.get("tema") if isinstance(fila.get("tema"), dict) else {}
+        fila["tema"] = celda
+        temas.append(celda)
+    for celda, estado in zip(temas, clasifica_temas(temas)):
+        celda["estado"] = estado
+    sumas = []
+    for fila in filas:
+        celdas = [fila[var].get("estado") or "" for var in ("hook", "tema", "cta")]
+        celdas = [c for c in celdas if c]
+        fila["estado"] = estado_fila(celdas)
+        sumas.append(sum(PESOS_ESTADO[c] for c in celdas))
+    for fila, peso in zip(filas, _normaliza_a_uno(sumas)):
+        fila["peso_propuesto"] = peso
+
+
+def compone_formula_final(d: dict) -> str:
+    """RETIRADO (integración 2026-10-09): la fórmula final tiene UNA sola implementación, en el
+    worker (`componFormulaFinal`, worker.js — mitades del LLM + mezcla vigente + pesos efectivos,
+    recompuesta en POST/PATCH/confirmar). El runner ya NO compone ni postea `data.formula_final`:
+    el worker la compone al persistir la propuesta y el redactor la recibe en
+    `job.ponderaciones.formula_final` (bloque <INPUT tipo="ponderaciones">)."""
+    raise NotImplementedError("la fórmula final la compone el worker (única implementación)")
+
+
+def procesa_ponderaciones(d: dict) -> dict:
+    """Clasificación determinista + pesos (después del LLM, antes del POST).
+    Devuelve el data enriquecido que se postea a stage='ponderaciones'. Comunidad: `fuente` y
+    `menciones` viajan crudos (la tabla D1 tiene SUS columnas — schema.sql:408-409) y el peso
+    propuesto es la normalización de las menciones dentro del bloque. El estado por FILA viaja
+    calculado (`estado`), pero NO tiene columna en D1: worker y UI lo derivan de las celdas con
+    la misma regla (estado_fila — el worker ya la implementa igual en estadoFilaPond).
+    La FÓRMULA FINAL no se compone aquí (integración 2026-10-09): la compone el worker desde las
+    mitades + la mezcla vigente + los pesos efectivos (única implementación — si viniera también
+    del runner habría dos textos)."""
+    datos = json.loads(json.dumps(d))  # copia: el fixture compartido no se muta
+    for bloque in ("matriz_nicho", "performance"):
+        _clasifica_bloque(datos.get(bloque) or [])
+    comunidad = datos.get("comunidad") or []
+    menciones = []
+    for fila in comunidad:
+        try:
+            n = max(0, int(fila.get("menciones")))
+        except (TypeError, ValueError):
+            n = 0
+        fila["menciones"] = n
+        menciones.append(n)
+    for fila, peso in zip(comunidad, _normaliza_a_uno(menciones)):
+        fila["peso_propuesto"] = peso
+    for i, oferta in enumerate(datos.get("ofertas") or []):
+        try:
+            orden = max(1, int(oferta.get("orden")))
+        except (TypeError, ValueError):
+            orden = i + 1
+        oferta["orden"] = orden
+        # reparto por orden propuesto: 1 · 0,75 · 0,5 · 0,25 · 0 (salvo manual, que pone Pablo)
+        oferta["peso_propuesto"] = round(max(0.0, 1.0 - 0.25 * (orden - 1)), 4)
+    return datos
+
 
 def bloque_material(job: dict, tipo: str | None = None) -> str:
     """Bloques <MATERIAL> para el análisis: filas de recolección + material_bruto.
@@ -503,7 +769,7 @@ def bloque_material(job: dict, tipo: str | None = None) -> str:
     return "\n\n".join(partes)
 
 
-def bloque_ficha(job: dict) -> str:
+def bloque_ficha(job: dict, extra: list | None = None) -> str:
     f = job.get("ficha") or {}
     lineas = [f"{k}: {f.get(k, '')}" for k in ["nicho", "strategy", "voz", "diferenciador", "historia", "preferencias", "experiencia"]]
     if f.get("canales"):
@@ -511,7 +777,91 @@ def bloque_ficha(job: dict) -> str:
     # tips aprobados de la forense de cliente (experiencia propia) — solo llegan si están aprobados
     if f.get("experiencia_tips"):
         lineas.append(f"experiencia_tips (aprobados — hooks/cuerpos/temas/ctas que YA le funcionan): {f.get('experiencia_tips')}")
+    if extra:
+        lineas.extend(extra)
     return "<FICHA>" + "\n".join(lineas) + "</FICHA>"
+
+
+def bloque_ponderaciones(job: dict) -> str:
+    """<INPUT tipo="ponderaciones"> del redactor (etapas redaccion y reescritura) — contrato v1:
+    la fórmula confirmada MANDA. El worker sirve los DATOS en job.ponderaciones
+    {estado, mezcla_cliente, formula_final, nicho[], performance[], comunidad[], ofertas[]} y el
+    runner monta el bloque aquí (los <INPUT>/<MATERIAL> los compone el runner, no el worker).
+    Cada fila usa su peso vigente (peso_manual si no es NULL, si no peso_propuesto)."""
+    pond = job.get("ponderaciones")
+    if isinstance(pond, str):  # compatibilidad: si algún día el worker sirve el bloque ya montado
+        return pond if pond.lstrip().startswith("<INPUT") else f'<INPUT tipo="ponderaciones">{pond}</INPUT>'
+    if not isinstance(pond, dict) or not pond:
+        return ""
+    lineas = []
+    if pond.get("formula_final"):
+        lineas.append("FÓRMULA FINAL: " + str(pond["formula_final"]))
+    try:
+        mezcla = float(pond.get("mezcla_cliente"))
+    except (TypeError, ValueError):
+        mezcla = None
+    if mezcla is not None:
+        lineas.append(f"MEZCLA: cliente {mezcla:g} · nicho {max(0.0, 1 - mezcla):g}")
+
+    def _peso(fila: dict) -> str:
+        for clave in ("peso_manual", "peso_propuesto", "peso"):
+            v = fila.get(clave)
+            if isinstance(v, (int, float)):
+                return f"{v:g}"
+        return "s/p"
+
+    def _taxa(celda) -> str:
+        if not isinstance(celda, dict):
+            return "SIN DATOS"
+        return str(celda.get("tipo") or "").strip() or "SIN DATOS"
+
+    def _tema(fila) -> str:
+        # el payload del worker sirve el texto del tema en `verbatim` (columna única) y en el
+        # POST del runner viaja en `texto` — se aceptan las dos formas
+        celda = fila.get("tema") if isinstance(fila.get("tema"), dict) else {}
+        for clave in ("texto", "verbatim"):
+            v = str(celda.get(clave) or "").strip()
+            if v:
+                return v
+        return str(celda.get("grupo_tema") or "").strip() or "SIN DATOS"
+
+    for fila in pond.get("nicho") or []:
+        if not isinstance(fila, dict):
+            continue
+        lineas.append(f"[nicho] {fila.get('fila') or '?'} · peso {_peso(fila)} · hook {_taxa(fila.get('hook'))} "
+                      f"· tema {_tema(fila)} · cta {_taxa(fila.get('cta'))}")
+    for fila in pond.get("performance") or []:
+        if not isinstance(fila, dict):
+            continue
+        lineas.append(f"[cliente] {fila.get('fila') or fila.get('ref') or '?'} · peso {_peso(fila)} · hook {_taxa(fila.get('hook'))} "
+                      f"· tema {_tema(fila)} · cta {_taxa(fila.get('cta'))}")
+    for fila in pond.get("comunidad") or []:
+        if not isinstance(fila, dict):
+            continue
+        lineas.append(f"[comunidad] {fila.get('fila') or '?'} · {fila.get('menciones', '?')} menciones "
+                      f"({fila.get('fuente') or 'comentario'}) · peso {_peso(fila)}")
+    for oferta in pond.get("ofertas") or []:
+        if not isinstance(oferta, dict):
+            continue
+        lineas.append(f"[oferta] {oferta.get('orden', '?')} · {oferta.get('nombre') or '?'} · peso {_peso(oferta)}"
+                      + (f" · etapa {oferta.get('etapa')}" if oferta.get("etapa") else ""))
+    return '<INPUT tipo="ponderaciones">' + "\n".join(lineas) + "</INPUT>"
+
+
+def ponderaciones_para_job(data: dict) -> dict:
+    """Job.ponderaciones tal como lo sirve el worker (DATO) — usado por el dry-run para simular
+    el pipeline-queue tras confirmar. Filas con peso vigente = peso_propuesto (sin manuales).
+    `formula_final` no se simula aquí: la compone el worker (única implementación, worker.js
+    componFormulaFinal) desde las mitades + mezcla + pesos — el runner ya no la compone.
+    En producción el bloque del redactor lleva además la línea FÓRMULA FINAL del worker."""
+    return {
+        "estado": "confirmada",
+        "mezcla_cliente": data.get("mezcla_propuesta"),
+        "nicho": data.get("matriz_nicho") or [],
+        "performance": data.get("performance") or [],
+        "comunidad": data.get("comunidad") or [],
+        "ofertas": data.get("ofertas") or [],
+    }
 
 
 def compone_usuario(stage: str, job: dict) -> str:
@@ -555,6 +905,21 @@ def compone_usuario(stage: str, job: dict) -> str:
                   f"<ANA_FORM>{job.get('ana_form') or ''}</ANA_FORM>",
                   f"<FICHA_STRATEGY>{(job.get('ficha') or {}).get('strategy', '')}</FICHA_STRATEGY>"]
         return "\n\n".join(partes)
+    if stage == "ponderaciones":
+        # bloques del contrato v1: ficha (con onboarding), informe, forense del cliente,
+        # audiencia y estrategia confirmada. El prompt espera <FORENSE_CLIENTE> (nombre exacto).
+        onboarding = [f"call_transcript: {job.get('call_transcript') or ''}",
+                      f"ana_form: {job.get('ana_form') or ''}",
+                      f"notas: {job.get('onb_notas') or ''}"]
+        estrategia = (f"medios: {job.get('estrategia_medios') or 'SIN DATOS'} · "
+                      f"funnel: {job.get('estrategia_funnel') or 'SIN DATOS'}")
+        return "\n\n".join([
+            bloque_ficha(job, extra=onboarding),
+            f"<INFORME>{job.get('nicho_informe') or 'SIN DATOS'}</INFORME>",
+            f"<FORENSE_CLIENTE>{job.get('forense_cliente') or 'SIN DATOS (la forense de sus vídeos no llegó al job)'}</FORENSE_CLIENTE>",
+            f"<AUDIENCIA>{job.get('audiencia_demanda') or 'SIN DATOS (sin señales de audiencia)'}</AUDIENCIA>",
+            f"<ESTRATEGIA>{estrategia}</ESTRATEGIA>",
+        ])
     if stage == "redaccion":
         partes = [
             f'<INPUT tipo="ficha">{bloque_ficha(job)}</INPUT>',
@@ -566,6 +931,11 @@ def compone_usuario(stage: str, job: dict) -> str:
         # «Qué pide tu audiencia»: la demanda documentada pondera por encima — prioridad de temas
         if job.get("audiencia_demanda"):
             partes.append(f'<INPUT tipo="audiencia">{job.get("audiencia_demanda")}</INPUT>')
+        # v2 ponderaciones (2026-10-09): la fórmula de la quincena MANDA (hook/tema/CTA por pieza
+        # y mezcla cliente↔nicho) — el worker la sirve como job.ponderaciones (DATO)
+        bloque_pond = bloque_ponderaciones(job)
+        if bloque_pond:
+            partes.append(bloque_pond)
         skill = job.get("_skill_copy")  # relleno por el llamador si existe el fichero
         if skill:
             partes.insert(2, f'<INPUT tipo="skill-copy">{skill}</INPUT>')
@@ -637,6 +1007,7 @@ PROMPT_FICHEROS = {
     "perfil": "PROMPT-ETAPA-PERFIL.md",
     "playbook": "PROMPT-ETAPA-PLAYBOOK.md",
     "estrategia": "PROMPT-ETAPA-ESTRATEGIA.md",
+    "ponderaciones": "PROMPT-ETAPA-PONDERACIONES.md",
     "redaccion": "PROMPT-AGENTE-REDACCTOR.md",
     "yt_recoleccion": "PROMPT-AGENTE-INVESTIGADOR-YT.md",
     "yt_redaccion": "PROMPT-AGENTE-REDACCION-YT.md",
@@ -739,7 +1110,7 @@ FIXTURE_JOB = {
         "diferenciador": "yo misma pasé la menopausia entrenando", "historia": "entrenadora, 40+, compite en fuerza",
         "preferencias": "reels cara a cámara, serie «mito del lunes», IG", "experiencia": "reels de mitos >100k vistas",
     },
-    "referentes_propuestos": '{"fiables":[{"handle":"@fuerza40real","nombre":"F40"},{"handle":"@menopausiaenforma","nombre":"MEN"}],"mapa":[]}',
+    "referentes_propuestos": '{"fiables":[{"handle":"@fuerza40real","nombre":"F40"},{"handle":"@menopausiaenforma","nombre":"MEN"},{"handle":"@entrenafuerte50","nombre":"EF50"}],"mapa":[]}',
     "material_bruto": "Captura manual de @laura: su reel «mito del lunes» tiene 210k vistas; comentarios piden plan de fuerza.",
     "material_ready": 1,
     "recoleccion": [
@@ -747,6 +1118,8 @@ FIXTURE_JOB = {
          "material": '[O1] fecha=2026-09-12, views=310000, likes=18000, comments=1200 | "Nadie te dice que a los 45 tu entrenamiento de treintañera te está lesionando…"'},
         {"id": 2, "handle": "@menopausiaenforma", "estado": "hecha", "created_at": "2026-09-30 10:05", "tipo": "referente",
          "material": '[O2] fecha=2026-09-20, views=150000, likes=9200, comments=810 | "Deja de hacer cardio en ayunas si tienes 48 años…"'},
+        {"id": 7, "handle": "@entrenafuerte50", "estado": "hecha", "created_at": "2026-09-30 10:10", "tipo": "referente",
+         "material": '[O3] fecha=2026-09-25, views=98000, likes=5100, comments=430 | "Si a los 50 te duele la espalda al levantarte, no es la cama: es cómo cargas…"'},
         {"id": 5, "handle": "@laura.demo", "estado": "hecha", "created_at": "2026-10-07 09:00", "tipo": "cliente",
          "material": '[C1] url=https://instagram.com/reel/demo1, fecha=2026-08-10, formato=reel, views=42000, likes=2600, comments=180 | titulo: "El error que casi todas cometen con la sentadilla" | guion: "No es tu rodilla, es tu cadera. Pruébalo conmigo en una pierna… y ahora mete la pelvis. Diez segundos y ya lo notas. Guárdalo para tu próximo entrenamiento."'},
         {"id": 6, "handle": "@laura.demo", "estado": "hecha", "created_at": "2026-10-07 09:01", "tipo": "cliente",
@@ -853,10 +1226,55 @@ FIXTURE_LLM = {
     "estrategia": {"medios": ["Instagram"],
                    "funnel": "TIPO DE FUNNEL: orgánico IG → DM → llamada de cierre (dijo: «me escriben, les mando el link de una llamada»).\nMAIN OFFER: plan 12 semanas 390 € · INVERSIÓN PUB: NO CONSTA como gasto (dijo: «en ads no estoy metida») · CRM: NO CONSTA · ETAPAS: IG → DM → llamada · HUECOS: sin CRM ni ads.\nREPARTO: educar 60% · entretener 20% · conectar 10% · convertir 10% [PROPUESTA]",
                    "huecos": ["CRM: preguntar en onboarding.", "REPARTO [PROPUESTA]: validar su mezcla real de contenido en el primer seguimiento."]},
+    # ponderaciones (contrato v1, 2026-10-09): el LLM emite SOLO tipos/grupos/textos — estados,
+    # pesos y fórmula final los calcula el runner (procesa_ponderaciones). Fixture calibrado para
+    # ejercitar el clasificador: 3 referentes (hook/CTA compartidos + familia con ángulo repetido),
+    # 2 ofertas, mezcla 0.6, performance con [C2] SIN DATOS (no pondera) y comunidad por menciones.
+    "ponderaciones": {
+        "matriz_nicho": [
+            {"fila": "@fuerza40real", "ref": "[O1]", "titulo": "Nadie te dice que a los 45 tu entrenamiento de treintañera te está lesionando",
+             "hook": {"tipo": "H-05 · Verdad inesperada", "verbatim": "«Nadie te dice que a los 45 tu entrenamiento de treintañera te está lesionando»"},
+             "tema": {"texto": "Entrenamiento de treintañera que lesiona a los 45", "grupo_tema": "Rutinas heredadas que ya no encajan", "angulo": "programa de otra edad aplicado a los 45"},
+             "cta": {"tipo": "C-02 · Guardado", "verbatim": "«Guárdalo para tu próximo entrenamiento»"}},
+            {"fila": "@menopausiaenforma", "ref": "[O2]", "titulo": "Deja de hacer cardio en ayunas si tienes 48 años",
+             "hook": {"tipo": "H-05 · Verdad inesperada", "verbatim": "«Nadie te dice que el cardio en ayunas a los 48 te resta fuerza»"},
+             "tema": {"texto": "Cardio en ayunas heredado de los 30", "grupo_tema": "Rutinas heredadas que ya no encajan", "angulo": "programa de otra edad aplicado a los 45"},
+             "cta": {"tipo": "C-01 · Comenta palabra", "verbatim": "«Comenta AYUNAS y te mando la guía»"}},
+            {"fila": "@entrenafuerte50", "ref": "[O3]", "titulo": "Si a los 50 te duele la espalda al levantarte, no es la cama",
+             "hook": {"tipo": "H-07 · Identificación/dolor", "verbatim": "«Si a los 50 te duele la espalda al levantarte…»"},
+             "tema": {"texto": "Dolor de espalda al entrenar fuerza", "grupo_tema": "Adaptar cargas con molestias", "angulo": "carga ajustada al dolor"},
+             "cta": {"tipo": "C-02 · Guardado", "verbatim": "«Guárdalo y pruébalo esta semana»"}},
+        ],
+        "performance": [
+            {"fila": "[C1]", "ref": "[C1]", "titulo": "El error que casi todas cometen con la sentadilla", "metrica": "42.000 views · 2.600 likes · 180 comments",
+             "hook": {"tipo": "H-03 · Coste / error revelado", "verbatim": "«No es tu rodilla, es tu cadera»"},
+             "tema": {"texto": "Culpable falso de un dolor (rodilla → cadera)", "grupo_tema": "Técnica y dolor", "angulo": "reencuadre del culpable"},
+             "cta": {"tipo": "C-02 · Guardado", "verbatim": "«Guárdalo para tu próximo entrenamiento»"}},
+            {"fila": "[C2]", "ref": "[C2]", "titulo": "Tres ejercicios para la cadera", "metrica": "18.500 views · 900 likes · 60 comments (top por views, llegó sin transcripción)",
+             "hook": {"tipo": "SIN DATOS", "verbatim": ""},
+             "tema": {"texto": "Tres ejercicios para la cadera", "grupo_tema": "SIN DATOS", "angulo": ""},
+             "cta": {"tipo": "SIN DATOS", "verbatim": ""}},
+        ],
+        "comunidad": [
+            {"fila": "Ejercicios adaptados con molestias (rodilla)", "fuente": "comentario", "verbatim": "¿Y si me duele la rodilla al hacer sentadillas?", "menciones": 1},
+            {"fila": "Vídeo de la sentadilla búlgara", "fuente": "comentario", "verbatim": "Haz un vídeo de la sentadilla búlgara por favor", "menciones": 1},
+        ],
+        "ofertas": [
+            {"orden": 1, "nombre": "Plan de 12 semanas (390 €)", "descripcion": "Programa online de fuerza y movilidad; cierre por DM → llamada.", "fuente": "transcript"},
+            {"orden": 2, "nombre": "Guía de rodillas (lead magnet)", "descripcion": "Guía para captar DMs y subir al plan.", "fuente": "ana_form"},
+        ],
+        "mezcla_propuesta": 0.6,
+        "formula_cliente": "Hook de error revelado de su top [C1] (42.000 views) + tema de la demanda más repetida (adaptación con molestias) + CTA de guardado, hacia la oferta 1.",
+        "formula_nicho": "Hook de verdad inesperada compartido por @fuerza40real y @menopausiaenforma + familia «rutinas heredadas que ya no encajan» + CTA de guardado (C-02) en dos referentes.",
+        "huecos": ["[C2] llega sin transcripción → SIN DATOS en performance: no pondera (provisional por título).",
+                   "DMs sin ingesta (fase 2): comunidad solo con comentarios."],
+    },
     "redaccion": {"diagnostico": "awareness 3 · sofisticación 3 · jugada: mechanism propio · REPARTO [PROPUESTA] 60/20/10/10 sobre 10 piezas de la quincena → educar 6 · entretener 2 · conectar 1 · convertir 1 (redondeo: mayor resto primero); muestra del fixture: 1 educar + 1 entretener",
                   "client_id": 1,
                   "pieces": [
                       {"day": "2026-10-01", "title": "A los 45 no necesitas motivación. Necesitas esto.", "stage": "educar",
+                       "hook_tipo": "H-05 · Verdad inesperada", "cta_tipo": "C-02 · Guardado",
+                       "tema": "La motivación no es sistema: mecanismo propio", "accion_estrategia": "",
                        "why": "Apertura de quincena, sin conversión dura.", "bullets": ["la motivación no es sistema", "qué cambia a los 40", "mínimo viable"],
                        "script": "Si llevas meses esperando tener ganas, te digo algo incómodo: las ganas no vienen…", "format": "reel",
                        "caption": "Las ganas no vienen. El sistema sí se construye.",
@@ -865,6 +1283,8 @@ FIXTURE_LLM = {
                                    "tono": "directa y sin humo, voz del perfil; sin skill-copy en el fixture.",
                                    "cta": "guardar/seguir (CTA fija de educar): el link/DM solo va en las convertir del funnel (DM → llamada)."}},
                       {"day": "2026-10-02", "title": "El ejercicio que tus rodillas agradecen a los 50", "stage": "entretener",
+                       "hook_tipo": "H-07 · Identificación/dolor", "cta_tipo": "C-01 · Comenta palabra",
+                       "tema": "El ejercicio que las rodillas agradecen", "accion_estrategia": "Ninguna oferta: etapa entretener del REPARTO — el micro-reto vive en comentarios.",
                        "why": "Mini-reto visual (entretener según el REPARTO [PROPUESTA]): demo que invita a probar — sin conversión dura.",
                        "bullets": ["rodillas y edad", "el ejercicio", "progresión"], "script": "Tus rodillas no fallan por la edad…", "format": "reel",
                        "caption": "Rodillas fuertes sin milagros. ¿Cuántos segundos aguantas en la última? Cuéntamelo en comentarios.",
@@ -909,6 +1329,8 @@ FIXTURE_LLM = {
                     "client_id": 1,
                     "pieces": [
                         {"day": "2026-10-01", "title": "A los 45 no necesitas motivación. Necesitas esto.", "stage": "educar",
+                         "hook_tipo": "H-05 · Verdad inesperada", "cta_tipo": "C-02 · Guardado",
+                         "tema": "La motivación no es sistema: mecanismo propio", "accion_estrategia": "",
                          "why": "Reescrita por feedback del gestor: misma day, cierre reescrito sin segundo ask.",
                          "bullets": ["la motivación no es sistema", "qué cambia a los 40", "mínimo viable"],
                          "script": "Si llevas meses esperando tener ganas, te digo algo incómodo: las ganas no vienen. Nadie se levanta un martes con ganas de sentadillas. Lo que sí puedes construir es un sistema que no dependa de las ganas…",
@@ -943,6 +1365,17 @@ def ejecutar_etapa(stage: str, job: dict, cfg: dict, prompt_dir: str, simulada_l
         return None
     if stage == "referentes" and (job.get("referentes_estado") or "") == "propuesta":
         return None
+    if stage == "ponderaciones":
+        if (job.get("estrategia_estado") or "") != "confirmada":
+            # gate (contrato v1): la máquina solo pasa a 'ponderaciones' tras confirmar la estrategia
+            # en /admin; sin confirmación la etapa NO corre (el estado se queda esperando).
+            return None
+        pond_prev = job.get("ponderaciones")
+        if isinstance(pond_prev, dict) and pond_prev.get("estado") == "propuesta":
+            # propuesta ya pendiente de confirmar en la pestaña (patrón de los guards de ficha/
+            # referentes/forense): la etapa NO se repite — sin esto el runner re-llamaría al LLM
+            # en cada tick mientras el gate sigue abierto.
+            return None
     if stage == "audiencia":
         if not ((job.get("audiencia") or {}).get("senales") or []):
             # sin señales (comentarios por leer/cuenta sin conectar): se omite y avanza al informe
@@ -989,6 +1422,12 @@ def ejecutar_etapa(stage: str, job: dict, cfg: dict, prompt_dir: str, simulada_l
     if fallo:
         raise RuntimeError(f"JSON fuera de contrato: {fallo}")
     log(f"[JSON] contrato de {stage} OK ({len(json.dumps(data))} bytes)")
+    if stage == "ponderaciones":
+        # CLASIFICADOR DETERMINISTA (contrato v1): después del LLM y antes del POST — jamás el LLM.
+        data = procesa_ponderaciones(data)
+        log("[PONDERACIONES] " + " · ".join(
+            f"{f.get('fila')}={f.get('estado')}({f.get('peso_propuesto')})" for f in (data.get("matriz_nicho") or [])))
+        log("[PONDERACIONES] la fórmula final la compone el worker (única implementación) desde las mitades + mezcla + pesos")
     stage_post = "pieces" if stage in ("redaccion", "yt_redaccion") else stage
     data_out = {"pieces": data["pieces"]} if stage in ("redaccion", "yt_redaccion") else data
     return {"client_id": cliente, "stage": stage_post, "data": data_out}
@@ -1009,6 +1448,11 @@ def compone_reescritura(job: dict) -> str:
     ]
     if job.get("audiencia_demanda"):
         partes.append(f'<INPUT tipo="audiencia">{job.get("audiencia_demanda")}</INPUT>')
+    # v2 ponderaciones: la reescritura también recibe la fórmula vigente (el prompt v2 gobierna
+    # los dos modos; sin bloque, la pieza reescrita no podría declarar los 4 campos del contrato)
+    bloque_pond = bloque_ponderaciones(job)
+    if bloque_pond:
+        partes.append(bloque_pond)
     skill = job.get("_skill_copy")
     if skill:
         partes.append(f'<INPUT tipo="skill-copy">{skill}</INPUT>')
@@ -1152,8 +1596,9 @@ def main() -> int:
             log(f"[FIXTURE] demo integrado: job Laura (id 1) + respuestas LLM simuladas — sin portal ni LLM")
             log(f"[WARN] PROMPT_DIR no existe ({prompt_dir}) ni fallback local: el ciclo fallará en cargar_prompt (así se ve el fallo)")
         job = dict(FIXTURE_JOB)
-        estados = ["ficha", "referentes", "recoleccion", "informe", "forense_cliente", "perfil", "playbook", "estrategia", "redaccion"]
+        estados = ["ficha", "referentes", "recoleccion", "informe", "forense_cliente", "perfil", "playbook", "estrategia", "ponderaciones", "redaccion"]
         total_post = 0
+        ejecutadas = []  # etapas reales (no estados): alimenta el [RESUMEN] final
         for estado in estados:
             job["pipeline_status"] = estado
             log(f"\n[CICLO] pipeline_status={estado}")
@@ -1161,7 +1606,7 @@ def main() -> int:
                 log(f"  [JEV] JEV_ENABLED activo: el lanzador JEV real (externo) consume GET /api/hooks/recoleccion-queue y entrega por POST /api/hooks/recoleccion-material — STUB aquí (llega con el pilotaje); nada se encola desde el runner")
                 continue
             if estado == "recoleccion":
-                log("  [MATERIAL] material_ready=1 y 2/2 referentes con material → el runner ejecuta el informe (y después el forense de cliente)")
+                log("  [MATERIAL] material_ready=1 y 3/3 referentes con material → el runner ejecuta el informe (y después el forense de cliente)")
             try:
                 body = ejecutar_etapa(estado, job, {"base": agent_base, "key": agent_key, "model": model},
                                       prompt_dir, simulada_llm=FIXTURE_LLM)
@@ -1173,6 +1618,7 @@ def main() -> int:
                 log("  [SKIP] sin material listo — se espera (no marca error)")
                 continue
             total_post += 1
+            ejecutadas.append(body["stage"] if body["stage"] != "pieces" else estado)
             resumen = json.dumps(body["data"], ensure_ascii=False)
             log(f"  [VALIDA] contrato de {body['stage']} OK")
             log(f"  [POST] POST {cf_base}/api/hooks/pipeline-result {{client_id: {body['client_id']}, stage: '{body['stage']}'}} · data={resumen[:180]}{'…' if len(resumen) > 180 else ''}")
@@ -1185,6 +1631,20 @@ def main() -> int:
             elif body["stage"] == "estrategia":
                 job["estrategia_medios"] = json.dumps(body["data"]["medios"], ensure_ascii=False)
                 job["estrategia_funnel"] = body["data"]["funnel"]
+                job["estrategia_estado"] = "propuesta"
+                log("  [GATE] en real: la estrategia queda PROPUESTA hasta que Pablo la confirma en /admin — al confirmar, la máquina pasa a 'ponderaciones' (simulado: confirmada)")
+                job["estrategia_estado"] = "confirmada"
+            elif body["stage"] == "ponderaciones":
+                # el worker guarda la propuesta, compone LA fórmula final (única implementación) y
+                # sirve mezcla + fórmula + filas (peso vigente) en job.ponderaciones
+                job["ponderaciones"] = dict(ponderaciones_para_job(body["data"]), estado="propuesta")
+                log("  [PONDERACIONES] clasificador determinista + peso por fila compuestos por el runner; la fórmula final la compone el worker (el LLM no emite nada de esto)")
+                log("  [GATE] en real: la 1ª vez la máquina SE QUEDA en 'ponderaciones' (botón «Revisar y confirmar ponderaciones»); con formula_ts previo se auto-confirma; al confirmar pasa a 'redaccion' (simulado: confirmada)")
+                if ejecutar_etapa("ponderaciones", job, {"base": agent_base, "key": agent_key, "model": model},
+                                  prompt_dir, simulada_llm=FIXTURE_LLM) is None:
+                    log("  [SKIP] otra pasada con la propuesta aún pendiente → el guard NO repite la etapa (no quema LLM en cada tick)")
+                job["ponderaciones"]["estado"] = "confirmada"
+                log('  [EFECTO] filas vigentes + mezcla viajan en el job (y en real también la formula_final del worker) → la redacción las recibe como <INPUT tipo="ponderaciones">')
             elif body["stage"] == "ficha":
                 job["ficha_estado"] = "propuesta"
                 log("  [GATE] en real: clients.ficha_propuesta pendiente de tu aprobación en /admin — al aplicarla el worker encadena a 'referentes' (simulado: aplicada)")
@@ -1222,6 +1682,7 @@ def main() -> int:
                 log(f'  [POST] POST {cf_base}/api/hooks/pipeline-result {{"client_id": 1, "stage": "error", "data": {{"message": "…"}}}} (el estado NO avanza)')
                 continue
             total_post += 1
+            ejecutadas.append(body["stage"] if body["stage"] != "pieces" else estado)
             resumen = json.dumps(body["data"], ensure_ascii=False)
             log(f"  [VALIDA] contrato de {body['stage']} OK")
             log(f"  [POST] POST {cf_base}/api/hooks/pipeline-result {{client_id: {body['client_id']}, stage: '{body['stage']}'}} · data={resumen[:180]}{'…' if len(resumen) > 180 else ''}")
@@ -1239,7 +1700,9 @@ def main() -> int:
             "pendientes": 1, "id": 77,
             "feedback": "La CTA suena a anuncio (dos asks: guardar y comentar). Cambia el cierre a UNA acción (guardar) y baja el tono de la segunda frase.",
             "pieza": {"id": 101, "day": "2026-10-01", "title": "A los 45 no necesitas motivación. Necesitas esto.",
-                      "stage": "educar", "why": "Apertura de quincena, sin conversión dura.",
+                      "stage": "educar", "hook_tipo": "H-05 · Verdad inesperada", "cta_tipo": "C-02 · Guardado",
+                      "tema": "La motivación no es sistema: mecanismo propio", "accion_estrategia": "",
+                      "why": "Apertura de quincena, sin conversión dura.",
                       "bullets": ["la motivación no es sistema", "qué cambia a los 40", "mínimo viable"],
                       "script": "Si llevas meses esperando tener ganas, te digo algo incómodo: las ganas no vienen…",
                       "format": "reel", "caption": "Las ganas no vienen. El sistema sí se construye.",
@@ -1260,7 +1723,9 @@ def main() -> int:
             log(f"  [POST] POST {cf_base}/api/hooks/pipeline-result {{client_id: 1, stage: 'pieces', reescritura: true, pieces: [la pieza reescrita]}} → review_status='pendiente' (gate de mesa; el worker NO avanza la máquina)")
             log(f"  [POST] POST {cf_base}/api/hooks/aprendizaje-ok {{id: 77}} → aplicada=1 (cola cerrada)")
             total_post += 1
-        log(f"\n[RESUMEN] etapas ejecutadas en el ciclo={total_post} modo=DRY-RUN (usa --apply con las env del portal y del agent-api)")
+            ejecutadas.append("reescritura")
+        log(f"\n[RESUMEN] etapas ejecutadas en el ciclo={total_post}: {' → '.join(ejecutadas)} modo=DRY-RUN "
+            f"(usa --apply con las env del portal y del agent-api)")
         return 0
 
     # ---- APPLY: ciclo real, UNA etapa ----

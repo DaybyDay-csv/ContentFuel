@@ -15,6 +15,9 @@
 //                    + forense + acción contextual) · PATCH /api/admin/pieces/:id/guion-ok {ok,nota?}
 //                    (aprobado|rechazado) · POST /api/admin/client/:id/plan-enviar (0 sin aprobar
 //                    en la quincena propuesta → plan_enviado + resyncCal)
+// Ponderaciones (2026-10-09): GET/PATCH /api/admin/client/:id/ponderaciones (propuesta + pesos
+//                    manuales) y POST /api/admin/client/:id/ponderaciones/confirmar (gate: la
+//                    etapa `ponderaciones` propone → Pablo confirma → la máquina pasa a 'redaccion')
 // Forense (vista de Ana): GET /api/admin/forense (global, por cliente: publicadas con métricas +
 //                    winners + razones AI) · POST /api/admin/forense/:piece_id (veredictos +
 //                    aprendizaje) · POST /api/admin/forense/:piece_id/aprobar (volcado del
@@ -109,6 +112,10 @@ const pieceShape = (p) => p && ({
   // gates de guiones (2026-10-02): estado de revisión (aprobado|pendiente|rechazado) y razones AI
   review_status: p.review_status || "aprobado",
   razones: jsonObj(p.razones),
+  // pestaña Ponderaciones (2026-10-09): campos estructurados del redactor v2 (chips de la mesa
+  // de guiones y de la pestaña PLAN del cliente). Interfaz worker↔UI: no renombrar sin tocar las dos.
+  hook_tipo: p.hook_tipo || "", cta_tipo: p.cta_tipo || "",
+  tema: p.tema || "", accion_estrategia: p.accion_estrategia || "",
 });
 // array JSON de una columna TEXT (tags/shorts de la capa long): nunca lanza; [] si está corrupto
 const jsonArr = (s) => { try { const a = JSON.parse(s || "[]"); return Array.isArray(a) ? a : []; } catch (_) { return []; } };
@@ -210,16 +217,23 @@ async function upsertPieces(db, env, ctx, clientId, list, review = "aprobado") {
     // un edit manual posterior no las borra.
     const tieneRz = !!(p.razones && typeof p.razones === "object" && !Array.isArray(p.razones));
     const rz = tieneRz ? JSON.stringify(p.razones).slice(0, 8000) : "";
+    // pestaña Ponderaciones (2026-10-09): campos estructurados del redactor v2 (hook_tipo H-xx,
+    // cta_tipo C-xx, tema, accion_estrategia). Como razones: campo a campo, solo se pisa si viene.
+    const pondSets = [], pondVals = [];
+    for (const k of ["hook_tipo", "cta_tipo", "tema", "accion_estrategia"]) {
+      if (p[k] !== undefined && p[k] !== null) { pondSets.push(k + " = ?"); pondVals.push(String(p[k]).slice(0, 200)); }
+    }
+    const pondFila = (k) => (p[k] === undefined || p[k] === null) ? "" : String(p[k]).slice(0, 200);
     if (!existe) {
       const vref = await nextVideoRef(db, clientId);
       await db.prepare(
-        `INSERT INTO pieces (client_id, day, title, stage, why, bullets, script, format, staging, video_ref, caption, titulo_b, capitulos, tags, thumbnail, shorts, razones, review_status)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
-      ).bind(clientId, p.day, p.title, p.stage || "educar", p.why || "", JSON.stringify(p.bullets || []), p.script || "", p.format || "reel", p.staging || "", vref, L.caption, L.titulo_b, L.capitulos, L.tags, L.thumbnail, L.shorts, rz, rs).run();
+        `INSERT INTO pieces (client_id, day, title, stage, why, bullets, script, format, staging, video_ref, caption, titulo_b, capitulos, tags, thumbnail, shorts, razones, review_status, hook_tipo, cta_tipo, tema, accion_estrategia)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+      ).bind(clientId, p.day, p.title, p.stage || "educar", p.why || "", JSON.stringify(p.bullets || []), p.script || "", p.format || "reel", p.staging || "", vref, L.caption, L.titulo_b, L.capitulos, L.tags, L.thumbnail, L.shorts, rz, rs, pondFila("hook_tipo"), pondFila("cta_tipo"), pondFila("tema"), pondFila("accion_estrategia")).run();
     } else {
       await db.prepare(
-        `UPDATE pieces SET title=?, stage=?, why=?, bullets=?, script=?, format=?, staging=?, caption=?, titulo_b=?, capitulos=?, tags=?, thumbnail=?, shorts=?, ${tieneRz ? "razones=?, " : ""}review_status=?, updated_at=datetime('now') WHERE id=?`
-      ).bind(p.title, p.stage || "educar", p.why || "", JSON.stringify(p.bullets || []), p.script || "", p.format || "reel", p.staging || "", L.caption, L.titulo_b, L.capitulos, L.tags, L.thumbnail, L.shorts, ...(tieneRz ? [rz] : []), rs, existe.id).run();
+        `UPDATE pieces SET title=?, stage=?, why=?, bullets=?, script=?, format=?, staging=?, caption=?, titulo_b=?, capitulos=?, tags=?, thumbnail=?, shorts=?, ${tieneRz ? "razones=?, " : ""}${pondSets.length ? pondSets.join(", ") + ", " : ""}review_status=?, updated_at=datetime('now') WHERE id=?`
+      ).bind(p.title, p.stage || "educar", p.why || "", JSON.stringify(p.bullets || []), p.script || "", p.format || "reel", p.staging || "", L.caption, L.titulo_b, L.capitulos, L.tags, L.thumbnail, L.shorts, ...(tieneRz ? [rz] : []), ...pondVals, rs, existe.id).run();
     }
     n++;
   }
@@ -885,6 +899,290 @@ function normPago(b) {
   if ("promo" in b) { sets.push("pago_promo = ?"); vals.push(String(b.promo ?? "").trim().slice(0, 100)); }
   if (!sets.length) return { error: "Nada que actualizar" };
   return { ok: { sets, vals } };
+}
+
+// ---------- pestaña Ponderaciones (2026-10-09, SPEC-PONDERACIONES-ADMIN §F1) ----------
+// La etapa `ponderaciones` del runner propone la matriz de nicho, los tops del cliente, la
+// demanda de la comunidad y las ofertas. El worker persiste la propuesta (jamás pisa peso_manual
+// ni las ofertas fuente='manual'), compone LA fórmula final (única implementación: las dos
+// mitades del LLM + la mezcla vigente + los pesos efectivos) y sirve el dato por pipeline-queue
+// (el runner lo monta como bloque <PONDERACIONES>) y por los endpoints admin de la ficha.
+// Estado de una fila (referente/vídeo) derivado de los estados de sus celdas — no tiene columna
+// (una sola implementación, para que runner y UI no lo calculen distinto): ≥2 celdas fuertes →
+// fuerte · 1 fuerte + ≥1 medio* → medio_fuerte · ≥2 medio* → medio · resto → flojo.
+function estadoFilaPond(cells) {
+  const est = (cells || []).map((c) => String((c && c.estado) || ""));
+  const fuertes = est.filter((e) => e === "fuerte").length;
+  const medios = est.filter((e) => e === "medio" || e === "medio_fuerte").length;
+  if (fuertes >= 2) return "fuerte";
+  if (fuertes === 1 && medios >= 1) return "medio_fuerte";
+  if (medios >= 2) return "medio";
+  return "flojo";
+}
+// peso efectivo de una fila/oferta: el manual manda siempre sobre el propuesto (null = sin dato)
+const pesoEfectivo = (r) => {
+  if (!r) return null;
+  if (r.peso_manual !== null && r.peso_manual !== undefined) return Number(r.peso_manual);
+  if (r.peso_propuesto !== null && r.peso_propuesto !== undefined) return Number(r.peso_propuesto);
+  return null;
+};
+// fórmula final de la quincena (texto, ≤4000): mitades CLIENTE/NICHO (texto del LLM) envueltas con
+// la mezcla vigente + la ponderación efectiva (manual si la hay, propuesta si no). Es la ÚNICA
+// implementación de la fórmula: la usan el POST de la etapa, el PATCH y el confirmar (nada de
+// recomponer en Python — el texto persistido siempre sale de aquí).
+function componFormulaFinal(fc, fn, mezcla, filas, ofertas) {
+  const m = Number.isFinite(Number(mezcla)) ? Math.min(1, Math.max(0, Number(mezcla))) : 0.6;
+  const fmt = (x) => String(Math.round(x * 100) / 100);
+  const pares = new Map(); // clave → {k (etiqueta), p (peso), manual}
+  for (const r of filas || []) {
+    if (r.variable === "demanda") continue; // la demanda no lleva ponderación propia en la fórmula
+    const p = pesoEfectivo(r);
+    if (p === null || !Number.isFinite(p)) continue;
+    if (!pares.has(r.fila)) pares.set(r.fila, { k: r.fila, p, manual: r.peso_manual !== null && r.peso_manual !== undefined });
+  }
+  for (const o of ofertas || []) {
+    const p = pesoEfectivo(o);
+    if (p === null || !Number.isFinite(p)) continue;
+    pares.set("oferta:" + o.id, { k: "oferta «" + String(o.nombre || "") + "»", p, manual: o.peso_manual !== null && o.peso_manual !== undefined });
+  }
+  const lista = [...pares.values()].sort((a, b) => b.p - a.p).slice(0, 8);
+  const linea = "CLIENTE(x" + fmt(m) + "): " + (String(fc || "").trim() || "—") +
+                " || NICHO(x" + fmt(1 - m) + "): " + (String(fn || "").trim() || "—");
+  const pond = lista.length
+    ? "\nPONDERACIÓN (" + (lista.some((x) => x.manual) ? "manual" : "propuesta") + "): " + lista.map((x) => x.k + " " + fmt(x.p)).join(" · ")
+    : "";
+  return (linea + pond).slice(0, 4000);
+}
+// normaliza una celda de la matriz (hook/cta: {tipo,verbatim,estado}; tema: {texto,grupo_tema,angulo,estado})
+// — acepta también un string suelto (tolerancia con el payload del runner).
+function celdaPond(x, tipo) {
+  if (x === null || x === undefined) return {};
+  if (typeof x === "string") return tipo === "tema" ? { texto: x.slice(0, 200) } : { tipo: x.slice(0, 200) };
+  if (typeof x !== "object" || Array.isArray(x)) return {};
+  const s = (k, max) => String(x[k] ?? "").slice(0, max);
+  const out = { estado: s("estado", 40), refs: s("refs", 300) };
+  if (tipo === "tema") { out.texto = s("texto", 200); out.grupo_tema = s("grupo_tema", 200); out.angulo = s("angulo", 200); }
+  else { out.tipo = s("tipo", 200); out.verbatim = s("verbatim", 300); }
+  if (Number.isFinite(Number(x.peso_propuesto))) out.peso = Number(x.peso_propuesto);
+  else if (Number.isFinite(Number(x.peso))) out.peso = Number(x.peso);
+  return out;
+}
+// valida y normaliza el payload del hook stage='ponderaciones' (las 8 claves del contrato) a las
+// filas de la tabla `ponderaciones`. Formas aceptadas por fila (nicho/performance):
+//   {fila, hook:{tipo,verbatim,estado,peso_propuesto}, tema:{texto,grupo_tema,angulo,estado},
+//    cta:{tipo,verbatim,estado}, peso_propuesto?} — o alias planos: hook_tipo/hook_estado,
+//   cta_tipo/cta_estado, tema, grupo_tema, angulo. Devuelve {ok:{filas,ofertas,mezcla,fc,fn,huecos}}.
+function normPonderaciones(data) {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return { error: "data (objeto con las 8 claves) obligatorio" };
+  const FALTAN = ["matriz_nicho", "performance", "comunidad", "ofertas", "mezcla_propuesta", "formula_cliente", "formula_nicho", "huecos"].filter((k) => !(k in data));
+  if (FALTAN.length) return { error: "ponderaciones: faltan claves (" + FALTAN.join(", ") + ")" };
+  if (!Array.isArray(data.matriz_nicho) || data.matriz_nicho.length > 8) return { error: "matriz_nicho: array (máx 8 referentes)" };
+  if (!Array.isArray(data.performance) || data.performance.length > 12) return { error: "performance: array (máx 12)" };
+  if (!Array.isArray(data.comunidad) || data.comunidad.length > 12) return { error: "comunidad: array (máx 12)" };
+  if (!Array.isArray(data.ofertas) || data.ofertas.length > 8) return { error: "ofertas: array (máx 8)" };
+  if (!Array.isArray(data.huecos) || data.huecos.length > 20) return { error: "huecos: array (máx 20)" };
+  if (typeof data.formula_cliente !== "string" || typeof data.formula_nicho !== "string") return { error: "formula_cliente/formula_nicho: texto" };
+  const mz = Number(data.mezcla_propuesta);
+  if (!Number.isFinite(mz) || mz < 0 || mz > 1) return { error: "mezcla_propuesta: número 0-1" };
+  const filas = [];
+  const addFila = (x, bloque) => {
+    if (!x || typeof x !== "object" || Array.isArray(x)) return;
+    const fila = String(x.fila ?? x.handle ?? x.ref ?? "").trim().slice(0, 300);
+    if (!fila) return;
+    const hook = celdaPond(x.hook ?? x.hook_tipo, "hook");
+    const tema = celdaPond(x.tema, "tema");
+    const cta = celdaPond(x.cta ?? x.cta_tipo, "cta");
+    if (!hook.estado && x.hook_estado) hook.estado = String(x.hook_estado).slice(0, 40);
+    if (!cta.estado && x.cta_estado) cta.estado = String(x.cta_estado).slice(0, 40);
+    if (!tema.grupo_tema && x.grupo_tema) tema.grupo_tema = String(x.grupo_tema).slice(0, 200);
+    if (!tema.angulo && x.angulo) tema.angulo = String(x.angulo).slice(0, 200);
+    if (!tema.estado && x.tema_estado) tema.estado = String(x.tema_estado).slice(0, 40);
+    // refs (D1: fuentes «[O1] [C2]»): la celda manda; si el LLM solo trae la ref de la FILA
+    // (el `ref` del prompt de ponderaciones), se propaga a sus celdas para que la pestaña la pinte
+    const refFila = String(x.refs ?? x.ref ?? "").slice(0, 300);
+    let pesoFila = null;
+    if (Number.isFinite(Number(x.peso_propuesto))) pesoFila = Number(x.peso_propuesto);
+    else if (Number.isFinite(Number(x.peso))) pesoFila = Number(x.peso);
+    const pv = (c) => (pesoFila !== null ? pesoFila : (c && Number.isFinite(Number(c.peso)) ? Number(c.peso) : null));
+    filas.push({ bloque, fila, variable: "hook", tipo: hook.tipo || "", grupo_tema: "", angulo: "", estado: hook.estado || "", peso_propuesto: pv(hook), verbatim: hook.verbatim || "", fuente: "", menciones: 0, refs: hook.refs || refFila });
+    filas.push({ bloque, fila, variable: "tema", tipo: "", grupo_tema: tema.grupo_tema || "", angulo: tema.angulo || "", estado: tema.estado || "", peso_propuesto: pv(tema), verbatim: tema.texto || "", fuente: "", menciones: 0, refs: tema.refs || refFila });
+    filas.push({ bloque, fila, variable: "cta", tipo: cta.tipo || "", grupo_tema: "", angulo: "", estado: cta.estado || "", peso_propuesto: pv(cta), verbatim: cta.verbatim || "", fuente: "", menciones: 0, refs: cta.refs || refFila });
+  };
+  for (const x of data.matriz_nicho) addFila(x, "nicho");
+  for (const x of data.performance) addFila(x, "performance");
+  for (const x of data.comunidad) {
+    if (!x || typeof x !== "object" || Array.isArray(x)) continue;
+    const verbatim = String(x.verbatim ?? x.fila ?? x.tema ?? "").trim().slice(0, 300);
+    const fila = String(x.fila ?? x.tema ?? verbatim).trim().slice(0, 300);
+    if (!fila) continue;
+    const fRaw = String(x.fuente ?? "").trim().toLowerCase();
+    filas.push({
+      bloque: "comunidad", fila, variable: "demanda", tipo: "", grupo_tema: "", angulo: "",
+      estado: String(x.estado ?? "").slice(0, 40),
+      peso_propuesto: Number.isFinite(Number(x.peso_propuesto)) ? Number(x.peso_propuesto) : (Number.isFinite(Number(x.peso)) ? Number(x.peso) : null),
+      verbatim, fuente: fRaw === "dm" ? "dm" : "comentario",
+      menciones: Math.max(0, Math.floor(Number(x.menciones) || 0)),
+      refs: String(x.refs ?? x.ref ?? "").slice(0, 300),
+    });
+  }
+  const ofertas = [];
+  let i = 0;
+  for (const x of data.ofertas) {
+    i++;
+    if (!x || typeof x !== "object" || Array.isArray(x)) continue;
+    const nombre = String(x.nombre ?? "").trim().slice(0, 200);
+    if (!nombre) continue;
+    ofertas.push({
+      orden: Number.isFinite(Number(x.orden)) ? Math.max(1, Math.floor(Number(x.orden))) : i,
+      nombre, descripcion: String(x.descripcion ?? "").slice(0, 2000),
+      fuente: String(x.fuente ?? "").slice(0, 40),
+      peso_propuesto: Number.isFinite(Number(x.peso_propuesto)) ? Number(x.peso_propuesto) : (Number.isFinite(Number(x.peso)) ? Number(x.peso) : null),
+    });
+  }
+  if (filas.length > 60) return { error: "ponderaciones: demasiadas filas (máx 60)" };
+  return { ok: { filas, ofertas, mezcla: mz, fc: data.formula_cliente.slice(0, 3000), fn: data.formula_nicho.slice(0, 3000), huecos: data.huecos.map((h) => String(h).slice(0, 500)) } };
+}
+// aplica el cuerpo del PATCH (y del POST confirmar, que puede traer los manuales editados):
+// pesos manuales por fila — por `id` (contrato) o por {bloque, fila, variable} (UI) —, ofertas por
+// `id` o por nombre (bloque='estrategia' / variable='oferta', la forma del UI) y la mezcla (número
+// = manual; null = volver a la propuesta de la etapa). Marca 'cambios_pendientes' cuando la
+// propuesta ya estaba confirmada. Valida TODO antes de escribir: {ok} o {error} (→ 400).
+async function pondAplicaManuales(db, clientId, b) {
+  const manuales = Array.isArray(b.manuales) ? b.manuales : [];
+  const ofManuales = Array.isArray(b.ofertas) ? b.ofertas : [];
+  const tieneMezcla = "mezcla_cliente" in b;
+  const flagAuto = ("mezcla_manual" in b) && Number(b.mezcla_manual) === 0;
+  if (manuales.length > 300 || ofManuales.length > 50) return { error: "demasiadas filas (máx 300 manuales / 50 ofertas)" };
+  if (!manuales.length && !ofManuales.length && !tieneMezcla && !flagAuto) return { error: "Nada que actualizar (manuales, ofertas o mezcla_cliente)" };
+  const numPeso = (x) => (x === null || x === "") ? null : (Number.isFinite(Number(x)) && Number(x) >= 0 && Number(x) <= 1 ? Number(x) : NaN);
+  const destinos = [], destinosOf = [];
+  for (const m of manuales) {
+    if (!m || typeof m !== "object") return { error: "manuales: [{id, peso_manual} | {bloque, fila, peso_manual}]" };
+    if (!("peso_manual" in m)) return { error: "manuales: falta peso_manual (0-1 o null)" };
+    const p = numPeso(m.peso_manual);
+    if (Number.isNaN(p)) return { error: "peso_manual (fila " + (m.id ?? m.fila) + "): número 0-1 o null" };
+    // ofertas (el UI las manda como bloque='estrategia' / variable='oferta' con el nombre en `fila`)
+    if (m.bloque === "estrategia" || m.variable === "oferta") {
+      const nombre = String(m.fila ?? m.nombre ?? "").trim().slice(0, 200);
+      if (!nombre) return { error: "oferta: falta el nombre en `fila`" };
+      const r = await db.prepare("SELECT id FROM ofertas WHERE client_id = ? AND lower(nombre) = lower(?) LIMIT 1").bind(clientId, nombre).first();
+      if (!r) return { error: "Oferta «" + nombre + "» no existe en este cliente" };
+      destinosOf.push({ id: r.id, peso: p });
+      continue;
+    }
+    if (Number.isInteger(Number(m.id))) {
+      const r = await db.prepare("SELECT bloque, fila FROM ponderaciones WHERE id = ? AND client_id = ?").bind(Number(m.id), clientId).first();
+      if (!r) return { error: "Fila " + m.id + " no existe en este cliente" };
+      destinos.push({ bloque: r.bloque, fila: r.fila, peso: p });
+    } else {
+      const bloque = String(m.bloque ?? "").trim(), fila = String(m.fila ?? "").trim().slice(0, 300);
+      if (!["nicho", "performance", "comunidad"].includes(bloque) || !fila) return { error: "manuales: {id, peso_manual} o {bloque, fila, peso_manual}" };
+      const r = await db.prepare("SELECT id FROM ponderaciones WHERE client_id = ? AND bloque = ? AND fila = ? LIMIT 1").bind(clientId, bloque, fila).first();
+      if (!r) return { error: "Fila " + bloque + " · " + fila + " no existe en este cliente" };
+      destinos.push({ bloque, fila, peso: p });
+    }
+  }
+  for (const o of ofManuales) {
+    if (!o || typeof o !== "object" || !("peso_manual" in o)) return { error: "ofertas: [{id, peso_manual (0-1 o null)}]" };
+    const p = numPeso(o.peso_manual);
+    if (Number.isNaN(p)) return { error: "peso_manual (oferta " + (o.id ?? o.nombre) + "): número 0-1 o null" };
+    let idOf = null;
+    if (Number.isInteger(Number(o.id))) {
+      const r = await db.prepare("SELECT id FROM ofertas WHERE id = ? AND client_id = ?").bind(Number(o.id), clientId).first();
+      if (!r) return { error: "Oferta " + o.id + " no existe en este cliente" };
+      idOf = r.id;
+    } else {
+      const nombre = String(o.nombre ?? o.fila ?? "").trim().slice(0, 200);
+      if (!nombre) return { error: "ofertas: {id, peso_manual} o {nombre, peso_manual}" };
+      const r = await db.prepare("SELECT id FROM ofertas WHERE client_id = ? AND lower(nombre) = lower(?) LIMIT 1").bind(clientId, nombre).first();
+      if (!r) return { error: "Oferta «" + nombre + "» no existe en este cliente" };
+      idOf = r.id;
+    }
+    destinosOf.push({ id: idOf, peso: p });
+  }
+  let mezcla = null;
+  if (tieneMezcla) {
+    mezcla = numPeso(b.mezcla_cliente);
+    if (Number.isNaN(mezcla)) return { error: "mezcla_cliente: número 0-1 o null (null = volver a la propuesta)" };
+  }
+  // aplicar (ya validado: un id/nombre malo no deja el PATCH a medias)
+  for (const d of destinos) {
+    // el peso es de FILA (no de casilla): se aplica a sus celdas hook/tema/cta
+    await db.prepare("UPDATE ponderaciones SET peso_manual = ?, updated_at = datetime('now') WHERE client_id = ? AND bloque = ? AND fila = ?")
+      .bind(d.peso, clientId, d.bloque, d.fila).run();
+  }
+  for (const d of destinosOf) {
+    await db.prepare("UPDATE ofertas SET peso_manual = ?, updated_at = datetime('now') WHERE id = ?").bind(d.peso, d.id).run();
+  }
+  const cUpd = await db.prepare("SELECT ponderaciones_estado FROM clients WHERE id = ?").bind(clientId).first();
+  const setsC = [], valsC = [];
+  if (((cUpd && cUpd.ponderaciones_estado) || "") === "confirmada") setsC.push("ponderaciones_estado = 'cambios_pendientes'");
+  if (tieneMezcla) {
+    if (mezcla === null) setsC.push("mezcla_manual = 0"); // vuelve a la propuesta de la etapa
+    else { setsC.push("mezcla_cliente = ?", "mezcla_manual = 1"); valsC.push(mezcla); }
+  } else if (flagAuto) setsC.push("mezcla_manual = 0");
+  if (setsC.length) await db.prepare(`UPDATE clients SET ${setsC.join(", ")} WHERE id = ?`).bind(...valsC, clientId).run();
+  // la fórmula final se recompone siempre (los pesos manuales van en su línea PONDERACIÓN)
+  const cF = await db.prepare("SELECT formula_cliente, formula_nicho, mezcla_cliente FROM clients WHERE id = ?").bind(clientId).first();
+  const ff = await pondRecompon(db, clientId, cF);
+  await db.prepare("UPDATE clients SET formula_final = ? WHERE id = ?").bind(ff, clientId).run();
+  return { ok: true, formula_final: ff };
+}
+// recompone la fórmula final desde lo PERSISTIDO (mitades + mezcla + pesos efectivos) — se usa en
+// el POST de la etapa, el PATCH y el confirmar, para que las tres sirvan siempre el mismo texto.
+async function pondRecompon(db, clientId, c) {
+  const rows = (await db.prepare("SELECT id, fila, variable, peso_propuesto, peso_manual FROM ponderaciones WHERE client_id = ?").bind(clientId).all()).results || [];
+  const ofs = (await db.prepare("SELECT id, nombre, peso_propuesto, peso_manual FROM ofertas WHERE client_id = ?").bind(clientId).all()).results || [];
+  return componFormulaFinal((c && c.formula_cliente) || "", (c && c.formula_nicho) || "", (c && c.mezcla_cliente) ?? 0.6, rows, ofs);
+}
+// payload de la pestaña (GET / PATCH / confirmar y el campo `ponderaciones` de pipeline-queue):
+// estado del gate + mezcla + fórmula + las tablas (nicho y performance agrupadas por fila, con el
+// estado de fila derivado; comunidad por menciones; ofertas por orden).
+async function pondPayload(db, clientId) {
+  const c = await db.prepare("SELECT id, ponderaciones_estado, mezcla_cliente, mezcla_manual, formula_final, formula_ts FROM clients WHERE id = ?").bind(clientId).first();
+  if (!c) return null;
+  const rows = (await db.prepare("SELECT id, bloque, fila, variable, tipo, grupo_tema, angulo, estado, peso_propuesto, peso_manual, verbatim, fuente, menciones, refs, updated_at FROM ponderaciones WHERE client_id = ? ORDER BY id").bind(clientId).all()).results || [];
+  const ofs = (await db.prepare("SELECT id, orden, nombre, descripcion, fuente, peso_propuesto, peso_manual, updated_at FROM ofertas WHERE client_id = ? ORDER BY orden, id").bind(clientId).all()).results || [];
+  const grupos = new Map();
+  for (const r of rows) {
+    if (r.bloque !== "nicho" && r.bloque !== "performance") continue;
+    const k = r.bloque + "\u0000" + r.fila;
+    if (!grupos.has(k)) grupos.set(k, { bloque: r.bloque, fila: r.fila, celdas: {} });
+    grupos.get(k).celdas[r.variable] = r;
+  }
+  const lista = [...grupos.values()].map((g) => {
+    const cel = (v) => {
+      const r = g.celdas[v];
+      if (!r) return null;
+      return { id: r.id, estado: r.estado || "", tipo: r.tipo || "", verbatim: r.verbatim || "", grupo_tema: r.grupo_tema || "", angulo: r.angulo || "", refs: r.refs || "" };
+    };
+    const hook = cel("hook"), tema = cel("tema"), cta = cel("cta");
+    // la fila del peso (el peso vive en sus celdas — las 3 lo llevan igual): fila cruda, no la celda
+    const base = g.celdas.hook || g.celdas.tema || g.celdas.cta || {};
+    return {
+      id: base.id || null, bloque: g.bloque, fila: g.fila,
+      estado: estadoFilaPond([hook, tema, cta]),
+      peso_propuesto: base.peso_propuesto ?? null, peso_manual: base.peso_manual ?? null,
+      hook: hook || { id: null, estado: "", tipo: "", verbatim: "" },
+      tema: tema || { id: null, estado: "", grupo_tema: "", angulo: "", verbatim: "" },
+      cta: cta || { id: null, estado: "", tipo: "", verbatim: "" },
+    };
+  });
+  return {
+    estado: c.ponderaciones_estado || "",
+    mezcla_cliente: (c.mezcla_cliente === null || c.mezcla_cliente === undefined) ? 0.6 : Number(c.mezcla_cliente),
+    mezcla_manual: c.mezcla_manual ? 1 : 0,
+    formula_final: c.formula_final || "",
+    formula_ts: c.formula_ts || "",
+    nicho: lista.filter((x) => x.bloque === "nicho"),
+    performance: lista.filter((x) => x.bloque === "performance"),
+    comunidad: rows.filter((r) => r.bloque === "comunidad").map((r) => ({
+      id: r.id, fila: r.fila, fuente: r.fuente || "", menciones: r.menciones || 0, verbatim: r.verbatim || "",
+      estado: r.estado || "", peso_propuesto: r.peso_propuesto ?? null, peso_manual: r.peso_manual ?? null,
+      refs: r.refs || "", updated_at: r.updated_at,
+    })).sort((a, b) => (b.menciones - a.menciones) || (a.id - b.id)),
+    ofertas: ofs,
+  };
 }
 
 // T2.1/T2.2 — columnas de clients que el agente puede proponer en la ficha (whitelist cerrada).
@@ -1671,13 +1969,19 @@ async function handle(req, env, ctx) {
   }
 
   // ---------- P1: pipeline de análisis (máquina de estados en clients.pipeline_status) ----------
-  // '' → 'recoleccion' → 'informe' → 'perfil' → 'playbook' → 'estrategia' → 'redaccion' → 'plan_propuesto'.
+  // '' → 'recoleccion' → 'informe' → 'perfil' → 'playbook' → 'estrategia' → 'ponderaciones' →
+  // 'redaccion' → 'plan_propuesto' ('ponderaciones' = gate de la fórmula de la quincena, 2026-10-09).
   // Rama YouTube largo (F1/F2): 'yt_recoleccion' → 'yt_redaccion' → 'plan_propuesto' (mismo runner,
   // arrancada desde /api/admin/client/:id/analizar {rama:"yt"}).
   // El runner (n8n) ejecuta UNA etapa por ciclo: lee /api/hooks/pipeline-queue y postea el resultado
   // por /api/hooks/pipeline-result. El worker solo guarda estados y sirve material.
   // GET /api/hooks/pipeline-queue — clientes con etapa activa, con TODO el contexto que cualquier
   // etapa pueda necesitar (ficha, referentes, material, recolección, onboarding, resultados previos).
+  // Pestaña Ponderaciones (2026-10-09): los jobs de 'ponderaciones' y 'redaccion' (y toda
+  // reescritura en cola) llevan el campo `ponderaciones` = {estado, mezcla_cliente, formula_final,
+  // nicho, performance, comunidad, ofertas} — el runner lo monta como bloque <PONDERACIONES>
+  // (el worker sirve DATOS; los bloques los compone el runner) y `forense_cliente` (JSON crudo
+  // de sus tops, que antes no viajaba en el job).
   // Feedback-escritor (2026-10-03): también entran en cola los clientes con REESCRITURAS PENDIENTES
   // (aprendizajes.aplicada=0 con piece_id, tipo 'guion') aunque su pipeline esté cerrado o en
   // plan_propuesto — el job lleva el bloque `reescritura` (la más antigua: id, feedback y pieza
@@ -1725,11 +2029,12 @@ async function handle(req, env, ctx) {
               c.referentes_propuestos, c.material_bruto, c.material_ready, c.style_proposal,
               c.nicho_informe, c.perfil_cliente, c.playbook, c.yt_playbook,
               c.estrategia_medios, c.estrategia_funnel, c.estrategia_estado, c.kw_default,
-              c.ficha_estado, c.referentes_estado, c.forense_cliente_estado, c.audiencia_demanda,
+              c.ficha_estado, c.referentes_estado, c.forense_cliente_estado, c.forense_cliente, c.audiencia_demanda,
+              c.ponderaciones_estado, c.formula_ts,
               o.call_transcript, o.ana_form, o.investigacion, o.notas, o.web
        FROM clients c LEFT JOIN onboarding o ON o.client_id = c.id
        WHERE c.status = 'active' AND (c.pipeline_status IN
-             ('ficha','referentes','recoleccion','audiencia','informe','forense_cliente','perfil','playbook','estrategia','redaccion','yt_recoleccion','yt_redaccion')
+             ('ficha','referentes','recoleccion','audiencia','informe','forense_cliente','perfil','playbook','estrategia','ponderaciones','redaccion','yt_recoleccion','yt_redaccion')
              OR EXISTS (SELECT 1 FROM aprendizajes ax
                         WHERE ax.client_id = c.id AND ax.aplicada = 0
                           AND ax.piece_id IS NOT NULL AND ax.tipo = 'guion'))
@@ -1769,6 +2074,15 @@ async function handle(req, env, ctx) {
       const aps = await db.prepare(
         "SELECT tipo, texto, created_at FROM aprendizajes WHERE client_id = ? ORDER BY id DESC LIMIT 30"
       ).bind(c.id).all();
+      // pestaña Ponderaciones (2026-10-09): el dato de la fórmula viaja en los jobs de la etapa
+      // `ponderaciones`, la redacción y las reescrituras en cola (compone_reescritura también la
+      // recibe). El runner lo monta como bloque <PONDERACIONES> — el worker sirve DATOS, no bloques.
+      const psQueue = c.pipeline_status || "";
+      const incluirPond = psQueue === "ponderaciones" || psQueue === "redaccion" || !!reescRow;
+      const pondJob = incluirPond ? await pondPayload(db, c.id) : null;
+      // sin propuesta ni filas no hay nada que montar: null (el runner no añade un bloque vacío
+      // a la redacción de clientes anteriores al gate de ponderaciones)
+      const pondConDatos = !!(pondJob && (pondJob.estado || (pondJob.nicho.length + pondJob.performance.length + pondJob.comunidad.length + pondJob.ofertas.length) > 0));
       jobs.push({
         id: c.id, name: c.name, slug: c.slug,
         pipeline_status: c.pipeline_status, pipeline_note: c.pipeline_note || "",
@@ -1784,6 +2098,9 @@ async function handle(req, env, ctx) {
         referentes_propuestos: c.referentes_propuestos || "",
         ficha_estado: c.ficha_estado || "", referentes_estado: c.referentes_estado || "",
         forense_cliente_estado: c.forense_cliente_estado || "",
+        // 2026-10-09: JSON crudo del desglose vídeo a vídeo de SUS tops (la etapa `ponderaciones`
+        // compone con él el bloque <FORENSE>; antes solo viajaba el estado + los tips aprobados)
+        forense_cliente: c.forense_cliente || "",
         material_bruto: c.material_bruto || "", material_ready: c.material_ready || 0,
         style_proposal: c.style_proposal || "", // P3: para la etapa perfil (voz/estilo del cliente)
         recoleccion: (rec.results || []).map((r) => ({ id: r.id, handle: r.handle, estado: r.estado, material: r.material || "", created_at: r.created_at, plataforma: r.plataforma || "instagram", url: r.url || "", tipo: r.tipo || "referente" })),
@@ -1797,6 +2114,9 @@ async function handle(req, env, ctx) {
         audiencia_demanda: c.audiencia_demanda || "",
         reescritura: reescritura, // feedback-escritor: reescritura pendiente despachable (o vacía)
         aprendizajes: (aps.results || []).map((a) => ({ tipo: a.tipo, texto: a.texto, created_at: a.created_at })),
+        // pestaña Ponderaciones (2026-10-09): propuesta vigente + pesos efectivos + fórmula final
+        // (mismo objeto que sirve GET /api/admin/client/:id/ponderaciones; null si el job no la usa)
+        ponderaciones: pondConDatos ? pondJob : null,
       });
     }
     return j({ jobs });
@@ -1809,7 +2129,13 @@ async function handle(req, env, ctx) {
   //            data.omitida=true (cliente sin canales/contenido propio), avanza a 'perfil';
   //   perfil|playbook → JSON a su columna + siguiente estado;
   //   yt_recoleccion → yt_playbook (rama YT F1) + 'yt_redaccion';
-  //   estrategia → estrategia_medios/funnel + estado='propuesta' + 'redaccion';
+  //   estrategia → estrategia_medios/funnel + estado='propuesta' + 'ponderaciones' (2026-10-09:
+  //            antes pasaba a 'redaccion'; ahora el gate de ponderaciones se interpone — la
+  //            redacción solo corre cuando Pablo confirma la fórmula de la quincena);
+  //   ponderaciones → filas de la matriz + ofertas + fórmula final (2026-10-09, pestaña
+  //            Ponderaciones): guarda la propuesta SIN tocar peso_manual ni ofertas
+  //            fuente='manual'; 1ª vez → estado='propuesta' y gate (la máquina espera);
+  //            si ya hubo confirmación → auto-confirma y avanza a 'redaccion';
   //   pieces → mismas piezas que POST /api/admin/pieces (upsertPieces, status inicial planned) + 'plan_propuesto'
   //            (excepción feedback-escritor: POST marcado reescritura:true NO avanza la máquina);
   //            (también las yt_long de yt_redaccion: el runner postea stage='pieces');
@@ -1819,9 +2145,9 @@ async function handle(req, env, ctx) {
     const b = await req.json().catch(() => ({}));
     const clientId = Number(b.client_id);
     const stage = String(b.stage || "").trim();
-    const VALID = ["informe", "audiencia", "forense_cliente", "perfil", "playbook", "estrategia", "pieces", "yt_recoleccion", "ficha", "referentes", "error"];
+    const VALID = ["informe", "audiencia", "forense_cliente", "perfil", "playbook", "estrategia", "ponderaciones", "pieces", "yt_recoleccion", "ficha", "referentes", "error"];
     if (!clientId || !VALID.includes(stage)) {
-      return err("client_id y stage (informe|audiencia|forense_cliente|perfil|playbook|estrategia|pieces|yt_recoleccion|ficha|referentes|error) obligatorios");
+      return err("client_id y stage (informe|audiencia|forense_cliente|perfil|playbook|estrategia|ponderaciones|pieces|yt_recoleccion|ficha|referentes|error) obligatorios");
     }
     const c = await db.prepare("SELECT id, status, pipeline_status FROM clients WHERE id = ?").bind(clientId).first();
     if (!c) return err("Cliente no encontrado", 404);
@@ -1839,12 +2165,85 @@ async function handle(req, env, ctx) {
     if (stage === "estrategia") {
       const ne = normEstrategia(data);
       if (ne.error) return err(ne.error, 400);
-      const sets = ["estrategia_estado = 'propuesta'", "pipeline_status = 'redaccion'", "pipeline_note = ?"];
+      // 2026-10-09 (pestaña Ponderaciones): la estrategia propuesta deja la máquina en
+      // 'ponderaciones', NO en 'redaccion' — el gate de la fórmula de la quincena se interpone.
+      // Pablo confirma la estrategia (PATCH /estrategia {confirmar:true}); el runner ejecuta la
+      // etapa `ponderaciones` en el siguiente ciclo (su guard exige estrategia_estado='confirmada').
+      const sets = ["estrategia_estado = 'propuesta'", "pipeline_status = 'ponderaciones'", "pipeline_note = ?"];
       const vals = ["estrategia OK " + ts];
       if (ne.ok.mediosJson !== null) { sets.unshift("estrategia_medios = ?"); vals.unshift(ne.ok.mediosJson); }
       if (ne.ok.funnel !== null) { sets.unshift("estrategia_funnel = ?"); vals.unshift(ne.ok.funnel); }
       await db.prepare(`UPDATE clients SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, clientId).run();
-      return j({ ok: true, stage, pipeline_status: "redaccion" });
+      return j({ ok: true, stage, pipeline_status: "ponderaciones" });
+    }
+    if (stage === "ponderaciones") {
+      // pestaña Ponderaciones (2026-10-09): la etapa `ponderaciones` propone la matriz de nicho,
+      // los tops del cliente, la demanda y las ofertas, y el worker guarda la propuesta.
+      // Reglas del gate (decisión de Pablo): sin confirmación previa (formula_ts vacío) queda
+      // 'propuesta' y la máquina SE QUEDA en 'ponderaciones' (gate); si ya hubo confirmación,
+      // auto-confirma (recalcula formula_final) y avanza a 'redaccion'. La etapa JAMÁS toca
+      // peso_manual ni las ofertas fuente='manual' (el manual manda).
+      const np = normPonderaciones(data);
+      if (np.error) return err(np.error, 400);
+      const c2 = await db.prepare("SELECT id, formula_ts, formula_cliente, formula_nicho, mezcla_cliente, mezcla_manual FROM clients WHERE id = ?").bind(clientId).first();
+      // mezcla vigente: si Pablo la fijó a mano (mezcla_manual=1) la propuesta NO la pisa
+      const mezcla = c2.mezcla_manual ? Number(c2.mezcla_cliente) : np.ok.mezcla;
+      // 1) filas de la matriz: upsert por (bloque, fila, variable) preservando peso_manual
+      //    (el DO UPDATE no lo toca) + borrado de huérfanas (filas que ya no vienen)
+      const cur = (await db.prepare("SELECT id, bloque, fila, variable, peso_manual FROM ponderaciones WHERE client_id = ?").bind(clientId).all()).results || [];
+      const prev = new Map();
+      for (const r of cur) prev.set(r.bloque + "\u0000" + r.fila + "\u0000" + r.variable, r);
+      const stmts = [];
+      const vistos = new Set();
+      for (const f of np.ok.filas) {
+        const k = f.bloque + "\u0000" + f.fila + "\u0000" + f.variable;
+        vistos.add(k);
+        const pv = prev.get(k);
+        stmts.push(db.prepare(
+          `INSERT INTO ponderaciones (client_id, bloque, fila, variable, tipo, grupo_tema, angulo, estado, peso_propuesto, peso_manual, verbatim, fuente, menciones, refs, updated_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?, datetime('now'))
+           ON CONFLICT(client_id, bloque, fila, variable) DO UPDATE SET
+             tipo = excluded.tipo, grupo_tema = excluded.grupo_tema, angulo = excluded.angulo,
+             estado = excluded.estado, peso_propuesto = excluded.peso_propuesto,
+             verbatim = excluded.verbatim, fuente = excluded.fuente, menciones = excluded.menciones,
+             refs = excluded.refs, updated_at = datetime('now')`
+        ).bind(clientId, f.bloque, f.fila, f.variable, f.tipo, f.grupo_tema, f.angulo, f.estado, f.peso_propuesto, (pv ? pv.peso_manual : null), f.verbatim, f.fuente, f.menciones, f.refs));
+      }
+      for (const r of cur) {
+        if (!vistos.has(r.bloque + "\u0000" + r.fila + "\u0000" + r.variable)) stmts.push(db.prepare("DELETE FROM ponderaciones WHERE id = ?").bind(r.id));
+      }
+      // 2) ofertas: la propuesta reemplaza las NO manuales (el peso_manual de Pablo se conserva
+      //    por nombre); las fuente='manual' quedan intactas con su `orden` reservado — la
+      //    propuesta entra en los órdenes libres siguientes (UNIQUE(client_id, orden)).
+      const ofs = (await db.prepare("SELECT id, orden, nombre, fuente, peso_manual FROM ofertas WHERE client_id = ? ORDER BY orden, id").bind(clientId).all()).results || [];
+      const ocupados = new Set((ofs || []).filter((o) => o.fuente === "manual").map((o) => o.orden));
+      const prevPeso = new Map();
+      for (const o of ofs) {
+        if (o.fuente === "manual") continue;
+        stmts.push(db.prepare("DELETE FROM ofertas WHERE id = ?").bind(o.id));
+        prevPeso.set(String(o.nombre).toLowerCase(), o.peso_manual);
+      }
+      let libre = 1;
+      for (const o of np.ok.ofertas) {
+        while (ocupados.has(libre)) libre++;
+        ocupados.add(libre);
+        stmts.push(db.prepare("INSERT INTO ofertas (client_id, orden, nombre, descripcion, fuente, peso_propuesto, peso_manual) VALUES (?,?,?,?,?,?,?)")
+          .bind(clientId, libre, o.nombre, o.descripcion, o.fuente, o.peso_propuesto, prevPeso.get(o.nombre.toLowerCase()) ?? null));
+      }
+      if (stmts.length) await db.batch(stmts);
+      // 3) mitades de la fórmula + mezcla (la propuesta no pisa la mezcla manual)
+      await db.prepare("UPDATE clients SET formula_cliente = ?, formula_nicho = ?, mezcla_cliente = ? WHERE id = ?")
+        .bind(np.ok.fc, np.ok.fn, mezcla, clientId).run();
+      // 4) fórmula final (recompuesta desde lo persistido) + estado del gate
+      const c3 = await db.prepare("SELECT formula_cliente, formula_nicho, mezcla_cliente FROM clients WHERE id = ?").bind(clientId).first();
+      const ff = await pondRecompon(db, clientId, c3);
+      const yaConfirmado = !!(c2.formula_ts && String(c2.formula_ts).trim());
+      const estado = yaConfirmado ? "confirmada" : "propuesta";
+      const nextPs = yaConfirmado ? "redaccion" : "ponderaciones";
+      const note = "ponderaciones OK " + ts + (yaConfirmado ? " — auto-confirmada (fórmula actualizada)" : " — propuesta pendiente de confirmar (gate)");
+      await db.prepare("UPDATE clients SET formula_final = ?, formula_ts = ?, ponderaciones_estado = ?, pipeline_status = ?, pipeline_note = ? WHERE id = ?")
+        .bind(ff, yaConfirmado ? ts : (c2.formula_ts || ""), estado, nextPs, note, clientId).run();
+      return j({ ok: true, stage, pipeline_status: nextPs, pond_estado: estado, auto_confirmada: yaConfirmado, filas: np.ok.filas.length, ofertas: np.ok.ofertas.length });
     }
     if (stage === "ficha") {
       // circuito de arranque (2026-10-02): la propuesta del agente «Completar ficha» queda en
@@ -2543,6 +2942,9 @@ async function handle(req, env, ctx) {
       await db.prepare("DELETE FROM cal_accounts WHERE client_id = ?").bind(id).run();
       await db.prepare("DELETE FROM avisos WHERE client_id = ?").bind(id).run();
       await db.prepare("DELETE FROM requests WHERE client_id = ?").bind(id).run();
+      // pestaña Ponderaciones (2026-10-09): las filas del gate no deben quedar huérfanas
+      await db.prepare("DELETE FROM ponderaciones WHERE client_id = ?").bind(id).run();
+      await db.prepare("DELETE FROM ofertas WHERE client_id = ?").bind(id).run();
       await db.prepare("DELETE FROM onboarding WHERE client_id = ?").bind(id).run();
       // si venía de una solicitud, la solicitud vuelve a «confirmado» para poder reconvertir
       await db.prepare("UPDATE leads SET status = 'confirmado', client_id = NULL WHERE client_id = ?").bind(id).run();
@@ -2918,6 +3320,43 @@ async function handle(req, env, ctx) {
       return j({ ok: true, estado: after?.estrategia_estado || "", kw_default: after?.kw_default || "" });
     }
 
+    // Pestaña Ponderaciones (2026-10-09) — GET/PATCH del gate y POST confirmar.
+    // GET: la propuesta vigente de la pestaña (matriz de nicho, performance, comunidad, ofertas,
+    // mezcla y fórmula final). PATCH: pesos manuales por fila/oferta y mezcla (el manual manda);
+    // una edición sobre una propuesta CONFIRMADA la deja 'cambios_pendientes' (botón «Aprobar
+    // cambios»). POST confirmar: recompone la fórmula vigente, marca 'confirmada' y desbloquea la
+    // redacción si la máquina estaba en 'ponderaciones'.
+    const mPond = pathname.match(/^\/api\/admin\/client\/(\d+)\/ponderaciones$/);
+    if (mPond && (method === "GET" || method === "PATCH")) {
+      const id = Number(mPond[1]);
+      const payload = await pondPayload(db, id);
+      if (!payload) return err("Cliente no encontrado", 404);
+      if (method === "GET") return j(payload);
+      const b = await req.json().catch(() => ({}));
+      const ra = await pondAplicaManuales(db, id, b);
+      if (ra.error) return err(ra.error, 400);
+      return j({ ok: true, ...(await pondPayload(db, id)) });
+    }
+    const mPondOk = pathname.match(/^\/api\/admin\/client\/(\d+)\/ponderaciones\/confirmar$/);
+    if (mPondOk && method === "POST") {
+      const id = Number(mPondOk[1]);
+      if (!(await db.prepare("SELECT id FROM clients WHERE id = ?").bind(id).first())) return err("Cliente no encontrado", 404);
+      // el botón del UI manda en el MISMO POST los manuales editados: si vienen, se aplican antes
+      // de firmar («recalcula formula_final vigente, manuales incluidos»)
+      const b = await req.json().catch(() => ({}));
+      if (b && (Array.isArray(b.manuales) || Array.isArray(b.ofertas) || "mezcla_cliente" in b || "mezcla_manual" in b)) {
+        const ra = await pondAplicaManuales(db, id, b);
+        if (ra.error) return err(ra.error, 400);
+      }
+      const c = await db.prepare("SELECT id, pipeline_status, formula_cliente, formula_nicho, mezcla_cliente FROM clients WHERE id = ?").bind(id).first();
+      const tsP = new Date().toISOString().slice(0, 19).replace("T", " ");
+      const ff = await pondRecompon(db, id, c);
+      const nextPs = (c.pipeline_status || "") === "ponderaciones" ? "redaccion" : (c.pipeline_status || "");
+      await db.prepare("UPDATE clients SET ponderaciones_estado = 'confirmada', formula_final = ?, formula_ts = ?, pipeline_status = ?, pipeline_note = ? WHERE id = ?")
+        .bind(ff, tsP, nextPs, "ponderaciones confirmadas " + tsP + (nextPs === "redaccion" ? " — redacción desbloqueada" : ""), id).run();
+      return j({ ok: true, pipeline_status: nextPs, ...(await pondPayload(db, id)) });
+    }
+
     // P1 — POST /api/admin/client/:id/material {material}: material en bruto (capturas, avisos,
     // datos del nicho) que el agente de análisis consume vía pipeline-queue. material_ready=1.
     const mMat = pathname.match(/^\/api\/admin\/client\/(\d+)\/material$/);
@@ -2976,7 +3415,8 @@ async function handle(req, env, ctx) {
       const c = await db.prepare(
         `SELECT id, name, slug, status, pipeline_status, pipeline_note, nicho_informe, perfil_cliente, playbook,
                 estrategia_estado, estrategia_medios, estrategia_funnel, material_ready, material_bruto, kw_default,
-                referentes_estado, ficha_estado, forense_cliente_estado, experiencia_tips, audiencia_demanda, audiencia_updated_at
+                referentes_estado, ficha_estado, forense_cliente_estado, experiencia_tips, audiencia_demanda, audiencia_updated_at,
+                ponderaciones_estado, formula_ts
          FROM clients WHERE id = ?`
       ).bind(id).first();
       if (!c) return err("Cliente no encontrado", 404);
@@ -2995,7 +3435,7 @@ async function handle(req, env, ctx) {
       const recolTotal = (recol && recol.total) || 0, recolHechas = Number(recol && recol.hechas) || 0;
       const cliTotal = Number(recol && recol.cliente_total) || 0, cliHechas = Number(recol && recol.cliente_hechas) || 0;
       const ps = c.pipeline_status || "";
-      const ORDER_PS = ["ficha", "referentes", "recoleccion", "audiencia", "informe", "forense_cliente", "perfil", "playbook", "estrategia", "redaccion", "plan_propuesto", "plan_enviado", "forense"];
+      const ORDER_PS = ["ficha", "referentes", "recoleccion", "audiencia", "informe", "forense_cliente", "perfil", "playbook", "estrategia", "ponderaciones", "redaccion", "plan_propuesto", "plan_enviado", "forense"];
       const idxPs = ORDER_PS.indexOf(ps); // -1 si '' (ciclo cerrado o sin arrancar)
       // piezas de la quincena en curso (hoy); si no hay, las de la quincena propuesta (mesa)
       const qHoy = quincenaKeyOf(madridToday());
@@ -3023,6 +3463,9 @@ async function handle(req, env, ctx) {
         { id: "perfil", label: "Perfil del cliente", estado: c.perfil_cliente ? "hecha" : ps === "perfil" ? "en_curso" : "pendiente", note: "" },
         { id: "playbook", label: "Playbook", estado: c.playbook ? "hecha" : ps === "playbook" ? "en_curso" : "pendiente", note: "" },
         { id: "estrategia", label: "Estrategia", estado: c.estrategia_estado === "confirmada" ? "hecha" : (c.estrategia_estado === "propuesta" || ps === "estrategia") ? "en_curso" : "pendiente", note: c.estrategia_estado === "propuesta" ? "propuesta sin confirmar (gate de Pablo)" : "" },
+        // gate nuevo (2026-10-09): entre estrategia y redacción — la fórmula de la quincena.
+        // El estado de la etapa sale de clients.ponderaciones_estado (propuesta → confirmada).
+        { id: "ponderaciones", label: "Ponderaciones", estado: c.ponderaciones_estado === "confirmada" ? "hecha" : ((ps === "ponderaciones" && c.estrategia_estado === "confirmada") || c.ponderaciones_estado === "propuesta" || c.ponderaciones_estado === "cambios_pendientes") ? "en_curso" : "pendiente", note: c.ponderaciones_estado === "propuesta" ? "propuesta del agente pendiente de tu confirmación (gate de redacción)" : c.ponderaciones_estado === "cambios_pendientes" ? "pesos editados sin aprobar («Aprobar cambios»)" : c.ponderaciones_estado === "confirmada" ? ("fórmula confirmada" + (c.formula_ts ? " el " + String(c.formula_ts).slice(0, 16) : "")) : ps === "ponderaciones" ? (c.estrategia_estado === "confirmada" ? "agente calculando la propuesta…" : "espera la estrategia confirmada (gate)") : "" },
         { id: "redaccion", label: "Redacción", estado: ps === "redaccion" ? (c.estrategia_estado === "confirmada" ? "en_curso" : "bloqueada") : idxPs > ORDER_PS.indexOf("redaccion") ? "hecha" : "pendiente", note: ps === "redaccion" && c.estrategia_estado !== "confirmada" ? "gate de estrategia sin confirmar" : "" },
         { id: "plan_propuesto", label: "Propuesta de quincena", estado: ps === "plan_propuesto" ? "en_curso" : ["plan_enviado", "forense"].includes(ps) ? "hecha" : "pendiente", note: ps === "plan_propuesto" ? (mesa.sin_aprobar ? mesa.sin_aprobar + " piezas por revisar en la mesa" : "lista para enviar") : "" },
         { id: "plan_enviado", label: "Quincena enviada", estado: ["plan_enviado", "forense"].includes(ps) ? "hecha" : "pendiente", note: mesa.quincena ? "quincena " + mesa.quincena.label : "" },
@@ -3053,6 +3496,13 @@ async function handle(req, env, ctx) {
         ? { tipo: "mesa", label: "Abrir mesa de guiones", note: mesa.sin_aprobar + " piezas por revisar" }
         : { tipo: "enviar", label: "Enviar quincena al cliente", note: mesa.quincena ? mesa.quincena.label : "" };
       else if (c.estrategia_estado === "propuesta") accion = { tipo: "autorizar", label: "Autorizar redacción", note: "confirma la estrategia propuesta" };
+      else if (ps === "ponderaciones" || c.ponderaciones_estado === "propuesta" || c.ponderaciones_estado === "cambios_pendientes") {
+        // gate nuevo (2026-10-09): «Revisar ponderaciones» (propuesta) / «Aprobar cambios»
+        // (pesos editados tras confirmar); confirmada o sin propuesta todavía → sin botón.
+        if (c.ponderaciones_estado === "cambios_pendientes") accion = { tipo: "ponderaciones", label: "Aprobar cambios", note: "has editado pesos — la fórmula vigente se aprueba aquí" };
+        else if (c.ponderaciones_estado === "propuesta") accion = { tipo: "ponderaciones", label: "Revisar ponderaciones", note: "propuesta del agente pendiente de tu confirmación" };
+        else accion = null;
+      }
       else if (ps === "forense") accion = { tipo: "forense", label: "Abrir forense", note: forense.pendientes + " análisis pendientes" };
       else if (!ps) {
         // circuito de arranque (2026-10-02): ficha → referentes → Analizar
@@ -3069,6 +3519,7 @@ async function handle(req, env, ctx) {
         referentes: { estado: c.referentes_estado || "" },
         material: { ready: c.material_ready || 0, size: (c.material_bruto || "").length, kw_default: c.kw_default || "" },
         estrategia: { estado: c.estrategia_estado || "", medios: jsonArr(c.estrategia_medios).length, funnel: (c.estrategia_funnel || "").length },
+        ponderaciones: { estado: c.ponderaciones_estado || "", formula_ts: c.formula_ts || "" },
         quincena_journey: { key: qJourney, label: quincenaLabelOf(qJourney), total: nP },
       });
     }

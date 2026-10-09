@@ -116,6 +116,19 @@ const ADMIN_CSS = `
   .cal .pieza .st{display:block;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:8.5px;letter-spacing:.1em;margin-top:3px;text-transform:uppercase;}
   .leyenda{display:flex;gap:18px;flex-wrap:wrap;margin-top:16px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--gris);}
   .leyenda .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;}
+  /* ---- ponderaciones (SPEC-PONDERACIONES-ADMIN · F3): matriz de nicho, pesos y fórmula final ---- */
+  /* Colores de la clasificación del contrato §1.1: azul oscuro=fuerte · azul claro=medio-fuerte
+     · verde=medio · naranja=flojo (mismos tonos en la leyenda, las casillas y los chips de fila). */
+  .pondwrap{overflow-x:auto;border:1px solid var(--linea);border-radius:10px;}
+  .pondtable{min-width:880px;}
+  .pondtable th{padding:10px 10px 8px 0;}
+  .pondtable td{padding:8px 10px 8px 0;}
+  .pondcel{display:inline-flex;align-items:center;gap:7px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12px;}
+  .pondcel b{font-weight:600;}
+  .ponddot{display:inline-block;width:10px;height:10px;border-radius:3px;flex:none;}
+  .pondleyenda{display:flex;gap:16px;flex-wrap:wrap;margin:2px 0 10px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--gris);}
+  .pondpeso{width:86px;padding:7px 8px;font-size:13px;}
+  .pondmz{width:110px;padding:8px 10px;font-size:14px;}
   /* ---- móvil: una columna, secciones con scroll-x para tablas anchas, inputs 16px (sin zoom iOS) ---- */
   @media (max-width:720px){
     .fichagrid{grid-template-columns:1fr;}
@@ -205,8 +218,8 @@ export function adminPage() {
     const FORMATOS = { reel: 'REEL', story: 'STORY', short: 'SHORT', tiktok: 'TIKTOK', linkedin: 'LINKEDIN', carrusel: 'CARRUSEL', yt_long: 'YT LARGO' };
     // P2 pipeline de análisis: etiqueta legible por estado (máquina de estados en clients.pipeline_status)
     // Rama YouTube largo (F1/F2): yt_recoleccion → yt_redaccion → plan_propuesto (mismo runner).
-    const PIPELINE = { '': 'sin iniciar', ficha: 'completando ficha (agente)', referentes: 'buscando referentes (agente)', recoleccion: 'recolectando material', informe: 'informando nicho', forense_cliente: 'desglosando sus vídeos (forense de cliente)', perfil: 'analizando perfil', playbook: 'playbook', estrategia: 'estrategia', redaccion: 'redactando', yt_recoleccion: 'investigando YouTube (playbook YT)', yt_redaccion: 'redactando YouTube largo', plan_propuesto: 'plan propuesto — revisar en Plan mensual' };
-    const PIPE_ACTIVO = ['ficha', 'referentes', 'recoleccion', 'informe', 'forense_cliente', 'perfil', 'playbook', 'estrategia', 'redaccion', 'yt_recoleccion', 'yt_redaccion'];
+    const PIPELINE = { '': 'sin iniciar', ficha: 'completando ficha (agente)', referentes: 'buscando referentes (agente)', recoleccion: 'recolectando material', informe: 'informando nicho', forense_cliente: 'desglosando sus vídeos (forense de cliente)', perfil: 'analizando perfil', playbook: 'playbook', estrategia: 'estrategia', ponderaciones: 'ponderando (propuesta por confirmar)', redaccion: 'redactando', yt_recoleccion: 'investigando YouTube (playbook YT)', yt_redaccion: 'redactando YouTube largo', plan_propuesto: 'plan propuesto — revisar en Plan mensual' };
+    const PIPE_ACTIVO = ['ficha', 'referentes', 'recoleccion', 'informe', 'forense_cliente', 'perfil', 'playbook', 'estrategia', 'ponderaciones', 'redaccion', 'yt_recoleccion', 'yt_redaccion'];
     const MEDIOS_BASE = ['Instagram', 'TikTok', 'YouTube', 'LinkedIn'];
     const FICHA = ${JSON.stringify(FICHA)};
     // P2 Stripe: planes del catálogo (orden de presentación) y etiqueta legible
@@ -614,6 +627,7 @@ export function adminPage() {
         '<section><h2>Audiencia (qué pide su comunidad)</h2><div id="audbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
         '<section><h2>Centro de mandos</h2><div id="mandosbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
         '<section><h2>Estrategia de cliente</h2><div id="estrbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
+        '<section><h2>Ponderaciones de la quincena</h2><div id="pondbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
         '<section><h2>Estilo predefinido (pre-onboarding)</h2>' +
           '<div id="stylebox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
         '<section><h2>Rendimiento</h2><div class="totales">' +
@@ -737,6 +751,7 @@ export function adminPage() {
       renderPropuestaFicha();
       renderMandos();
       renderEstrategia();
+      renderPonderaciones(); // SPEC-PONDERACIONES-ADMIN: la quincena en una pantalla (gate antes de redactar)
       renderPago(); // P2 Stripe: sección Pago (async, no bloquea el resto de la ficha)
       cargarSocial();
       document.querySelectorAll('[data-st]').forEach((sel) => sel.onchange = async () => {
@@ -1221,7 +1236,7 @@ export function adminPage() {
       bloqueada: { col: 'var(--gris)', icono: 'candado', lbl: 'BLOQUEADA' },
       error: { col: 'var(--rojo)', icono: 'alerta', lbl: 'ERROR' },
     };
-    const ACCION_ICO = { analizar: 'rayo', reintentar: 'refresco', autorizar: 'check', enviar: 'flecha', mesa: 'ojo', referentes: 'usuario', forense: 'ojo', 'completar-ficha': 'rayo', 'buscar-referentes': 'usuario', ficha: 'ojo' };
+    const ACCION_ICO = { analizar: 'rayo', reintentar: 'refresco', autorizar: 'check', enviar: 'flecha', mesa: 'ojo', referentes: 'usuario', forense: 'ojo', 'completar-ficha': 'rayo', 'buscar-referentes': 'usuario', ficha: 'ojo', ponderaciones: 'grafico' };
     const irA = (sel) => { const el = $(sel); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
     async function renderMandos() {
       const box = $('#mandosbox');
@@ -1325,6 +1340,7 @@ export function adminPage() {
           return;
         }
         if (tipo === 'ficha') { irA('#fpropbox'); fb('#mnd_fb', 'Revisa la propuesta de ficha de arriba: Aplicar o Descartar.', true); return; }
+        if (tipo === 'ponderaciones') { irA('#pondbox'); fb('#mnd_fb', 'Revisa la propuesta y confirma en «Ponderaciones de la quincena» — la redacción no corre hasta confirmar.', true); return; }
         if (tipo === 'mesa') { location.hash = 'mesa/' + S.cid; return; }
         if (tipo === 'enviar') {
           const q2 = (S.mandos && S.mandos.mesa && S.mandos.mesa.quincena) || null;
@@ -1428,6 +1444,275 @@ export function adminPage() {
         else { if (S.estr.medios.length >= 12) return fb('#estr_fb', 'Máximo 12 medios', false); S.estr.medios.push(m); }
         repintaChipsEstr();
       });
+    }
+    // ================= PONDERACIONES (SPEC-PONDERACIONES-ADMIN · F3) =================
+    // La quincena en una pantalla: matriz de nicho (referentes × hook / tema / CTA con la
+    // clasificación por colores del contrato §1.1), ofertas de la estrategia, performance del
+    // cliente y comunidad; mezcla cliente↔nicho y fórmula final; peso propuesto (lo calcula el
+    // runner: mapa fijo fuerte=3 · medio-fuerte=2 · medio=1 · flojo=0,5, normalizado) + peso
+    // manual (manda siempre). Pablo confirma → gate: la redacción queda desbloqueada.
+    //
+    // Endpoints del contrato (worker, F1):
+    //   GET    /api/admin/client/:id/ponderaciones            → propuesta + manuales + estado
+    //   PATCH  /api/admin/client/:id/ponderaciones            → guarda manuales y mezcla
+    //   POST   /api/admin/client/:id/ponderaciones/confirmar  → confirma el gate
+    // Cuerpo de PATCH/POST (mismo, full-sync): { manuales:[{bloque, fila, variable,
+    //   peso_manual:number|null}], mezcla_cliente:number|null, mezcla_manual:0|1 }.
+    // El peso es de FILA (no de casilla): variable='hook,tema,cta' en nicho/performance (el
+    // worker agrupa por (bloque, fila) y lo aplica a la fila entera), 'oferta' en estrategia
+    // (resuelta por nombre en la tabla ofertas) y 'demanda' en comunidad — la UNIQUE de la
+    // tabla ponderaciones es (client_id, bloque, fila, variable).
+    //
+    // Interfaz de datos worker↔UI — la fija el productor (worker.js pondPayload, 2026-10-09):
+    //   { estado:''|'propuesta'|'confirmada'|'cambios_pendientes',
+    //     mezcla_cliente: número (default 0,6), mezcla_manual: 0|1 (1 = fijada a mano),
+    //     formula_final: texto compuesto por el worker, formula_ts: ts de la última confirmación,
+    //     nicho:       [{ id, bloque:'nicho', fila, estado (derivado en el worker), peso_propuesto,
+    //                     peso_manual, hook:{id,estado,tipo,verbatim}, tema:{id,estado,grupo_tema,
+    //                     angulo,verbatim}, cta:{id,estado,tipo,verbatim} }],
+    //     performance: [misma forma, bloque:'performance'],
+    //     comunidad:   [{ id, fila, fuente:'comentario'|'dm', menciones, verbatim, estado,
+    //                     peso_propuesto, peso_manual, refs }],
+    //     ofertas:     [{ id, orden, nombre, descripcion, fuente, peso_propuesto, peso_manual }] }
+    // Se tolera el envoltorio {ok, ponderaciones:{…}} y los alias del contrato (matriz_nicho,
+    // celdas planas hook_tipo/hook_estado, formula:{final}). Si una fila no trae el estado de
+    // fila ya derivado por el worker, la UI lo deriva de las 3 casillas con la regla del
+    // contrato §1.1 (≥2 fuertes = fuerte · 1 fuerte + medio* = medio-fuerte · ≥2 medios = medio ·
+    // resto flojo) — una sola regla, declarada; si el worker lo manda calculado, manda el suyo.
+    // Las familias temáticas (grupos_tema del contrato) se derivan en lectura de las casillas
+    // tema.grupo_tema / angulo persistidas — sin recuentos nuevos.
+    // Colores de casilla del contrato [UI] (chips con texto, accesible): fondo por estado y
+    // texto blanco salvo medio-fuerte (azul claro → texto oscuro #0f172a, regla del contrato).
+    // La leyenda, los puntos de casilla y los chips de estado usan estos mismos colores.
+    const POND_EST = {
+      fuerte: { col: '#1d4ed8', fg: '#ffffff', lbl: 'FUERTE' },
+      medio_fuerte: { col: '#60a5fa', fg: '#0f172a', lbl: 'MEDIO-FUERTE' },
+      medio: { col: '#22c55e', fg: '#ffffff', lbl: 'MEDIO' },
+      flojo: { col: '#f97316', fg: '#ffffff', lbl: 'FLOJO' },
+    };
+    const pondNum = (n) => ((n === 0 || n) && !isNaN(Number(n))) ? Number(n).toFixed(2).replace('.', ',') : '—';
+    const pondCelda = (r, k) => {
+      const n = r && r[k] && typeof r[k] === 'object' ? r[k] : null;
+      const tipo = n ? (n.tipo || '') : ((r && r[k + '_tipo']) || '');
+      const est = n ? (n.estado || '') : ((r && r[k + '_estado']) || '');
+      const extra = n ? (n.verbatim || '') : ((r && (r[k + '_verbatim'] || (k === 'tema' ? (r.tema || '') : ''))) || '');
+      const grupo = n ? (n.grupo_tema || '') : ((r && r.grupo_tema) || '');
+      const angulo = n ? (n.angulo || '') : ((r && r.angulo) || '');
+      return { tipo: String(tipo || ''), est: String(est || ''), extra: String(extra || ''), grupo: String(grupo || ''), angulo: String(angulo || '') };
+    };
+    const pondEstadoFila = (r) => {
+      if (r && (r.estado_fila || r.estado)) return String(r.estado_fila || r.estado);
+      const c = ['hook', 'tema', 'cta'].map((k) => pondCelda(r, k).est).filter(Boolean);
+      if (!c.length) return '';
+      const nF = c.filter((e) => e === 'fuerte').length;
+      const nM = c.filter((e) => e === 'medio_fuerte' || e === 'medio').length;
+      if (nF >= 2) return 'fuerte';
+      if (nF === 1 && nM >= 1) return 'medio_fuerte';
+      if (nM >= 2) return 'medio';
+      return 'flojo';
+    };
+    const pondChipEst = (est) => {
+      const d = POND_EST[est];
+      return d
+        ? '<span class="tipochip" style="background:' + d.col + ';border-color:' + d.col + ';color:' + d.fg + ';">' + d.lbl + '</span>'
+        : '<span class="tipochip" style="border-color:var(--linea);color:var(--gris-suave);">SIN CLASIFICAR</span>';
+    };
+    const pondCeldaHtml = (r, k) => {
+      const c = pondCelda(r, k);
+      if (!c.tipo && !c.extra && !c.grupo) return '<span style="color:var(--gris-suave);">—</span>';
+      const d = POND_EST[c.est];
+      return '<span class="pondcel"><span class="ponddot" style="background:' + (d ? d.col : 'var(--gris-suave)') + ';"></span>' +
+        (c.tipo ? '<b>' + esc(c.tipo) + '</b>' : '') +
+        (c.extra ? '<span class="hint" style="display:inline;">' + esc(c.extra) + '</span>' : '') +
+        (c.grupo ? '<span class="hint" style="display:inline;">' + esc(c.grupo) + (c.angulo ? ' · ' + esc(c.angulo) : '') + '</span>' : '') + '</span>';
+    };
+    // El peso es de FILA: al guardar se escribe en las casillas que la fila tenga (nicho y
+    // performance: hook/tema/cta — el worker las agrupa por (bloque, fila) al servir; comunidad:
+    // 'demanda', la variable del escritor del hook; ofertas: 'oferta', resuelta por nombre).
+    const pondPeso = (bloque, fila, variables, prop, manual) => {
+      const filaK = String(fila || '').split('|').join('·');
+      const tiene = (manual === 0 || manual) ? String(manual) : '';
+      const place = (prop === 0 || prop) ? esc(String(prop).replace('.', ',')) : '—';
+      return '<td class="rend">' + pondNum(prop) + '</td>' +
+        '<td><input class="pondpeso" type="number" min="0" max="1" step="0.05" data-pd="' + esc(bloque + '|' + filaK + '|' + variables.join(',')) + '" value="' + esc(tiene) + '" placeholder="' + place + '"></td>';
+    };
+    // refs de una fila de matriz: viven en la casilla que los traiga (el hook los pone por celda)
+    const pondRefs = (r) => {
+      const c = r && r.hook && r.hook.refs ? r.hook.refs : (r && r.tema && r.tema.refs ? r.tema.refs : (r && r.cta && r.cta.refs ? r.cta.refs : ''));
+      return String((r && r.refs) || c || '');
+    };
+    // fila de la matriz de nicho y de performance (misma forma del productor: fila × 3 casillas)
+    const pondFilaRef = (r, bloque) => {
+      const fila = String(r.fila || r.ref || r.handle || r.titulo || '');
+      const refs = pondRefs(r);
+      return '<tr>' +
+        '<td><b>' + esc(fila || '—') + '</b>' +
+          (r.titulo && r.titulo !== fila ? '<br><span class="hint">' + esc(r.titulo) + '</span>' : '') +
+          (r.pieza ? '<br><span class="hint">' + esc(r.pieza) + '</span>' : '') +
+          (r.metricas ? '<br><span class="hint">' + esc(r.metricas) + '</span>' : '') +
+          (refs ? '<br><span class="hint">' + esc(refs) + '</span>' : '') + '</td>' +
+        '<td>' + pondCeldaHtml(r, 'hook') + '</td>' +
+        '<td>' + pondCeldaHtml(r, 'tema') + '</td>' +
+        '<td>' + pondCeldaHtml(r, 'cta') + '</td>' +
+        '<td>' + pondChipEst(pondEstadoFila(r)) + '</td>' +
+        pondPeso(bloque, fila, ['hook', 'tema', 'cta'], r.peso_propuesto, r.peso_manual) + '</tr>';
+    };
+    const pondFilaComu = (r) => {
+      const fila = String(r.fila || r.tema || '');
+      const esDm = String(r.fuente || '') === 'dm';
+      const men = (r.menciones === 0 || r.menciones) ? String(r.menciones) : '—';
+      return '<tr><td><b>' + esc(fila || '—') + '</b>' +
+          (r.verbatim && r.verbatim !== fila ? '<br><span class="hint">' + esc(String(r.verbatim).slice(0, 120)) + '</span>' : '') +
+          (r.refs ? '<br><span class="hint">' + esc(String(r.refs)) + '</span>' : '') + '</td>' +
+        '<td class="rend">' + (esDm ? '—' : men) + '</td>' +
+        '<td class="rend">' + (esDm ? men : '<span class="tipochip" style="border-color:var(--linea);color:var(--gris-suave);">' + ico('candado', 11) + ' FASE 2</span>') + '</td>' +
+        '<td>' + pondChipEst(String(r.estado || pondEstadoFila(r))) + '</td>' +
+        pondPeso('comunidad', fila, ['demanda'], r.peso_propuesto, r.peso_manual) + '</tr>';
+    };
+    async function renderPonderaciones() {
+      const box = $('#pondbox');
+      if (!box) return;
+      let P = null;
+      try { P = await api('/api/admin/client/' + S.cid + '/ponderaciones'); }
+      catch (e) { box.innerHTML = '<div class="fb bad">No se pudo cargar la propuesta de ponderaciones: ' + esc(e.message) + '</div>'; return; }
+      if (!document.body.contains(box)) return; // la ficha se cerró mientras cargaba
+      const R = (P && P.ponderaciones && typeof P.ponderaciones === 'object') ? P.ponderaciones : (P || {});
+      const arr = (k, alias) => Array.isArray(R[k]) ? R[k] : (alias && Array.isArray(R[alias]) ? R[alias] : []);
+      const matriz = arr('nicho', 'matriz_nicho'), ofertas = arr('ofertas'), perf = arr('performance'), comu = arr('comunidad'), grupos = arr('grupos_tema'), huecos = arr('huecos');
+      const est = String(R.estado || '');
+      const conf = est === 'confirmada';
+      const porFirmar = conf || est === 'cambios_pendientes';
+      const chip = conf
+        ? '<span class="tipochip" style="border-color:#2E6B4F;color:#2E6B4F;">CONFIRMADA</span>'
+        : (est === 'cambios_pendientes'
+          ? '<span class="tipochip" style="border-color:#B07D2B;color:#B07D2B;">CAMBIOS POR FIRMAR</span>'
+          : (est === 'propuesta'
+            ? '<span class="tipochip" style="border-color:#B07D2B;color:#B07D2B;">PROPUESTA — POR CONFIRMAR</span>'
+            : '<span class="tipochip" style="border-color:var(--gris);color:var(--gris);">SIN PROPUESTA</span>'));
+      const huecosHtml = huecos.length
+        ? '<label style="margin-top:16px;">Huecos declarados (lo que no consta — no se rellena)</label>' +
+          huecos.map((h) => '<div class="refitem" style="font-size:14px;">' + esc(typeof h === 'string' ? h : JSON.stringify(h)) + '</div>').join('')
+        : '';
+      let html = '<div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;">' + chip +
+        (R.quincena ? '<span class="rend">quincena ' + esc(String(R.quincena)) + '</span>' : '') +
+        '<span class="hint" style="margin:0;">' + (conf
+          ? 'Confirmada — la redacción corre con esta fórmula. Si tocas pesos, «Aprobar cambios» la vuelve a firmar.'
+          : 'Revisa la propuesta, corrige a mano los pesos que quieras y confirma: hasta entonces el runner no redacta (gate).') + '</span></div>';
+      // sin filas que ponderar no hay nada que confirmar: guía + huecos, sin mezcla ni botones
+      if (!matriz.length && !ofertas.length && !perf.length && !comu.length) {
+        box.innerHTML = html + '<p style="margin-top:14px;color:var(--gris);">Sin propuesta todavía: la etapa <b>ponderaciones</b> corre en el runner entre la estrategia confirmada y la redacción (necesita el informe de nicho, la forense del cliente, la audiencia y la estrategia). Cuando llegue, aparecerá aquí para revisar los pesos y confirmar el gate.</p>' + huecosHtml;
+        return;
+      }
+      const leyenda = '<div class="pondleyenda">' + ['fuerte', 'medio_fuerte', 'medio', 'flojo'].map((k) =>
+        '<span><span class="ponddot" style="background:' + POND_EST[k].col + ';"></span>' + POND_EST[k].lbl + '</span>').join('') + '</div>';
+      const thRef = '<thead><tr><th>Referente / pieza</th><th>Hook</th><th>Tema</th><th>CTA</th><th>Estado</th><th>Propuesta</th><th>Manual</th></tr></thead>';
+      html += matriz.length
+        ? '<label style="margin-top:16px;">Matriz de nicho — referentes × hook / tema / CTA</label>' + leyenda +
+          '<div class="pondwrap"><table class="pondtable">' + thRef + '<tbody>' + matriz.map((r) => pondFilaRef(r, 'nicho')).join('') + '</tbody></table></div>'
+        : '';
+      // familias temáticas: grupos_tema del contrato; si el worker no las sirve, se derivan de
+      // las casillas tema (grupo_tema / angulo) que sí persiste — lectura, sin recuentos nuevos
+      const gruposL = grupos.length ? grupos : (() => {
+        const map = new Map();
+        matriz.forEach((r) => {
+          const t = pondCelda(r, 'tema');
+          if (!t.grupo) return;
+          if (!map.has(t.grupo)) map.set(t.grupo, { grupo: t.grupo, angulo: t.angulo, refs: [] });
+          map.get(t.grupo).refs.push(String(r.fila || ''));
+        });
+        return [...map.values()];
+      })();
+      html += gruposL.length
+        ? '<label style="margin-top:16px;">Familias temáticas (el agrupado que decide los colores)</label>' +
+          gruposL.map((g) => '<div class="refitem"><b>' + esc(g.grupo || g.familia || '') + '</b>' +
+            (g.angulo ? ' <span class="hint" style="display:inline;">ángulo: ' + esc(g.angulo) + '</span>' : '') +
+            (g.refs ? '<div class="hint">' + esc(Array.isArray(g.refs) ? g.refs.join(' · ') : String(g.refs)) + '</div>' : '') + '</div>').join('')
+        : '';
+      html += ofertas.length
+        ? '<label style="margin-top:16px;">Estrategia — ofertas vivas de la quincena</label>' +
+          '<div class="pondwrap"><table class="pondtable"><thead><tr><th>Oferta</th><th>Origen</th><th>Propuesta</th><th>Manual</th></tr></thead><tbody>' +
+          ofertas.map((r) => {
+            const fila = String(r.nombre || r.oferta || r.fila || r.titulo || '');
+            const detalle = r.descripcion || r.detalle || '';
+            return '<tr><td><b>' + esc(fila || '—') + '</b>' + (detalle ? '<br><span class="hint">' + esc(detalle) + '</span>' : '') + '</td>' +
+              '<td class="rend">' + esc(r.tipo || r.fuente || '—') + '</td>' +
+              pondPeso('estrategia', fila, ['oferta'], r.peso_propuesto, r.peso_manual) + '</tr>';
+          }).join('') + '</tbody></table></div>'
+        : '';
+      html += perf.length
+        ? '<label style="margin-top:16px;">Performance del cliente — sus vídeos que ya validan hook / tema / CTA</label>' + leyenda +
+          '<div class="pondwrap"><table class="pondtable">' + thRef + '<tbody>' + perf.map((r) => pondFilaRef(r, 'performance')).join('') + '</tbody></table></div>'
+        : '';
+      html += comu.length
+        ? '<label style="margin-top:16px;">Comunidad — lo que pide, de más a menos repetido</label>' +
+          '<div class="pondwrap"><table class="pondtable"><thead><tr><th>Tema demandado</th><th>Comentarios</th><th>DMs</th><th>Estado</th><th>Propuesta</th><th>Manual</th></tr></thead><tbody>' +
+          comu.map((r) => pondFilaComu(r)).join('') + '</tbody></table></div>' +
+          '<p class="hint">Los DMs llegan en fase 2 (permisos Meta: Business Verification) — la columna queda visible y deshabilitada.</p>'
+        : '';
+      // mezcla: columnas del worker (clients.mezcla_cliente valor 0-1 + mezcla_manual flag 0|1);
+      // se tolera también {mezcla:{propuesta,manual}} por si la ruta la normaliza así
+      const MZ = (R.mezcla && typeof R.mezcla === 'object') ? R.mezcla : null;
+      const mzVal = (R.mezcla_cliente === 0 || R.mezcla_cliente) ? Number(R.mezcla_cliente)
+        : (MZ && (MZ.propuesta === 0 || MZ.propuesta) ? Number(MZ.propuesta) : null);
+      const mzEsManual = (Number(R.mezcla_manual) === 1 || R.mezcla_manual === true || !!(MZ && (MZ.manual === 0 || MZ.manual)));
+      const mzMan = mzEsManual ? mzVal : null;
+      const mzProp = mzEsManual ? null : mzVal;
+      html += '<label style="margin-top:18px;">Mezcla de la quincena — peso de cliente ↔ nicho</label>' +
+        '<div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;">' +
+        '<input class="pondmz" id="pond_mezcla" type="number" min="0" max="1" step="0.05" value="' + (mzMan === null ? '' : esc(String(mzMan))) + '" placeholder="' + (mzProp === null ? '0,60' : esc(String(mzProp).replace('.', ','))) + '">' +
+        '<span class="hint" style="margin:0;">0 = todo nicho, 1 = todo cliente' +
+        (mzProp !== null ? ' · propuesta: <b>' + pondNum(mzProp) + '</b> cliente / ' + pondNum(1 - mzProp) + ' nicho' : '') +
+        (mzMan !== null ? ' · manual: <b>' + pondNum(mzMan) + '</b> cliente / ' + pondNum(1 - mzMan) + ' nicho (la propuesta de la etapa no la pisa)' : '') + '</span></div>';
+      const F = (R.formula && typeof R.formula === 'object') ? R.formula : null;
+      const fTxt = String(R.formula_final || (F ? (F.final || [F.cliente ? 'CLIENTE: ' + F.cliente : '', F.nicho ? 'NICHO: ' + F.nicho : ''].filter(Boolean).join(' + ')) : (typeof R.formula === 'string' ? R.formula : '')) || '');
+      html += fTxt
+        ? '<label style="margin-top:18px;">Fórmula final de la quincena (la que recibe el redactor)</label>' +
+          '<div style="font-size:14.5px;line-height:1.6;white-space:pre-wrap;border:1px solid var(--linea);border-radius:10px;padding:14px;background:var(--crema);">' + esc(fTxt) + '</div>' +
+          (R.formula_ts ? '<p class="hint">firmada: ' + esc(String(R.formula_ts)) + '</p>' : '') +
+          (F && (F.peso_propuesto === 0 || F.peso_propuesto || F.peso_manual === 0 || F.peso_manual) ? '<p class="hint">ponderación de la fórmula — propuesta: ' + pondNum(F.peso_propuesto) + ' · manual: ' + pondNum(F.peso_manual) + '</p>' : '')
+        : '';
+      html += huecosHtml;
+      html += '<p style="margin-top:18px;"><button class="btn sec" id="pond_guardar">Guardar manuales</button>' +
+        '<button class="btn" id="pond_confirmar" style="margin-left:10px;">' + (porFirmar ? 'Aprobar cambios' : 'Confirmar ponderaciones') + '</button>' +
+        '<span class="hint" style="margin-left:12px;">' + (conf
+          ? 'La fórmula ya está firmada; guarda o vuelve a firmarla si cambias algo.'
+          : 'Confirmar = gate de Pablo: la fórmula pasa al runner y la redacción queda desbloqueada.') + '</span></p>' +
+        '<div class="fb" id="pond_fb"></div>';
+      box.innerHTML = html;
+      const recoge = () => {
+        const manuales = [];
+        box.querySelectorAll('[data-pd]').forEach((inp) => {
+          const p = String(inp.dataset.pd || '').split('|');
+          if (p.length !== 3) return;
+          const v = String(inp.value || '').trim();
+          const peso = v === '' ? null : Number(v.replace(',', '.'));
+          p[2].split(',').forEach((va) => { if (va) manuales.push({ bloque: p[0], fila: p[1], variable: va, peso_manual: peso }); });
+        });
+        const mz = box.querySelector('#pond_mezcla');
+        const mv = mz ? String(mz.value || '').trim() : '';
+        const mzNum = mv === '' ? null : Number(mv.replace(',', '.'));
+        return { manuales: manuales, mezcla_cliente: mzNum, mezcla_manual: mzNum === null ? 0 : 1 };
+      };
+      const g = box.querySelector('#pond_guardar');
+      if (g) g.onclick = async () => {
+        g.disabled = true;
+        try {
+          await api('/api/admin/client/' + S.cid + '/ponderaciones', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(recoge()) });
+          fb('#pond_fb', 'Manuales guardados — el manual manda sobre la propuesta', true);
+          renderPonderaciones();
+        } catch (e) { fb('#pond_fb', e.message, false); g.disabled = false; }
+      };
+      const cf = box.querySelector('#pond_confirmar');
+      if (cf) cf.onclick = async () => {
+        if (!confirm('¿Confirmar las ponderaciones de la quincena? La redacción queda desbloqueada con esta fórmula.')) return;
+        cf.disabled = true;
+        try {
+          await api('/api/admin/client/' + S.cid + '/ponderaciones/confirmar', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(recoge()) });
+          fb('#pond_fb', 'Ponderaciones confirmadas — redacción desbloqueada (el runner redacta en ≤5 min)', true);
+          renderPonderaciones();
+          renderMandos();
+        } catch (e) { fb('#pond_fb', e.message, false); cf.disabled = false; }
+      };
     }
     async function cargarSocial() {
       if (!$('#socialbox')) return;
@@ -1842,6 +2127,18 @@ export function adminPage() {
       if (sel) {
         const rc = REV_CHIP[sel.review_status] || REV_CHIP.pendiente;
         const raz = sel.razones || {};
+        // F5 — campos estructurados por pieza que escribe la redacción conectada a la fórmula de
+        // ponderaciones (interfaz worker↔UI: hook_tipo / cta_tipo / tema / accion_estrategia,
+        // persistidos en pieces y servidos por pieceShape). Si no vienen, no se pinta nada.
+        const temaP = String(sel.tema || '').slice(0, 70);
+        const chipsPieza = (sel.hook_tipo || temaP || sel.cta_tipo || sel.accion_estrategia)
+          ? '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px;">' +
+            (sel.hook_tipo ? '<span class="tipochip" style="border-color:#1E4B7A;color:#1E4B7A;">HOOK ' + esc(sel.hook_tipo) + '</span>' : '') +
+            (temaP ? '<span class="tipochip" style="border-color:var(--linea);color:var(--gris);">TEMA ' + esc(temaP) + '</span>' : '') +
+            (sel.cta_tipo ? '<span class="tipochip" style="border-color:#B07D2B;color:#B07D2B;">CTA ' + esc(sel.cta_tipo) + '</span>' : '') +
+            (sel.accion_estrategia ? '<span class="rend">acción de estrategia: <b>' + esc(sel.accion_estrategia) + '</b></span>' : '') +
+            '</div>'
+          : '';
         const razonesHtml = Object.keys(raz).length
           ? '<div class="fichagrid" style="grid-template-columns:1fr 1fr;gap:10px;margin-top:14px;">' +
             ['hook', 'tema', 'tono', 'cta'].map((k) => '<div><label>' + k + ' — hipótesis de la IA</label><div style="font-size:14px;padding:6px 0;">' + esc(raz[k] || '—') + '</div></div>').join('') + '</div>'
@@ -1858,6 +2155,7 @@ export function adminPage() {
           '</div>' +
           '<div style="font-size:22px;margin-top:14px;font-weight:500;">' + esc(sel.title) + '</div>' +
           (sel.caption ? '<p class="hint" style="margin-top:4px;">caption: ' + esc(sel.caption) + '</p>' : '') +
+          chipsPieza +
           '<div style="margin-top:14px;"><label>Para quién / por qué</label><div style="font-size:15px;white-space:pre-wrap;">' + esc(sel.why || '—') + '</div></div>' +
           '<div style="margin-top:14px;"><label>Bullets</label><div style="font-size:14.5px;line-height:1.6;">' + (sel.bullets && sel.bullets.length ? sel.bullets.map((b, i) => (i + 1) + '. ' + esc(b)).join('<br>') : '—') + '</div></div>' +
           '<div style="margin-top:14px;"><label>Guión palabra por palabra</label><div style="font-size:15px;line-height:1.6;white-space:pre-wrap;border:1px solid var(--linea);border-radius:10px;padding:14px;background:var(--crema);max-height:420px;overflow:auto;">' + esc(sel.script || '—') + '</div></div>' +

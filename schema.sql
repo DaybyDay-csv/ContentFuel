@@ -14,10 +14,15 @@
 -- forense_cliente_estado/experiencia_tips y pipeline_recoleccion.tipo (referente | cliente).
 -- Actualizado 2026-10-08 (Qué pide tu audiencia): tabla audiencia_senales (comentarios IG
 -- ingeridos; DMs fase 2) + clients.audiencia_demanda/audiencia_updated_at.
+-- Actualizado 2026-10-09 (pestaña Ponderaciones): tablas ponderaciones y ofertas (matriz de
+-- nicho + variables de cliente + ofertas ponderables), clients.ponderaciones_estado/mezcla_*/
+-- formula_* (gate «Confirmar ponderaciones» entre estrategia y redacción) y las 4 columnas
+-- estructuradas del redactor v2 en pieces (hook_tipo/cta_tipo/tema/accion_estrategia).
 -- Orden de columnas, tipos, defaults y constraints son los reales de producción:
 -- las columnas añadidas por ALTER TABLE conservan su posición al final (p.ej.
 -- clients: nicho..notas y luego tier..style_ref_key tras created_at).
--- Índices: solo los 7 que existen en la D1 remota.
+-- Índices: los 7 de la D1 remota (2026-09-29) más los que fue añadiendo cada actualización
+-- (p. ej. los UNIQUE de ponderaciones/ofertas, 2026-10-09).
 -- No se declaran: _cf_KV (interna de D1) ni sqlite_sequence (se crea sola con
 -- AUTOINCREMENT).
 
@@ -116,7 +121,16 @@ CREATE TABLE IF NOT EXISTS clients (
   experiencia_tips TEXT DEFAULT '',               -- JSON de los tips aprobados (hooks/cuerpos/temas/ctas/autoridad/explainers) — alimenta al redactor y al perfil
   -- añadidas por ALTER TABLE (2026-10-08, Qué pide tu audiencia):
   audiencia_demanda TEXT DEFAULT '',              -- JSON de la demanda destilada por la etapa `audiencia` (demanda[], objeciones[], temas_emergentes[], ponderacion, huecos[])
-  audiencia_updated_at TEXT DEFAULT ''            -- última pasada de la etapa `audiencia`
+  audiencia_updated_at TEXT DEFAULT '',           -- última pasada de la etapa `audiencia`
+  -- añadidas por ALTER TABLE (2026-10-09, pestaña Ponderaciones): gate «Confirmar ponderaciones»
+  -- entre estrategia y redacción (la etapa `ponderaciones` propone; Pablo edita/confirma)
+  ponderaciones_estado TEXT DEFAULT '',           -- '' | propuesta | confirmada | cambios_pendientes
+  mezcla_cliente REAL DEFAULT 0.6,                -- mezcla cliente↔nicho de la quincena (0-1; default 0,6)
+  formula_final TEXT DEFAULT '',                  -- fórmula de la quincena compuesta por el worker (mitades + mezcla + ponderación vigente) ≤4000
+  formula_ts TEXT DEFAULT '',                     -- timestamp de la última confirmación ('' = nunca confirmada)
+  formula_cliente TEXT DEFAULT '',                -- mitad CLIENTE de la fórmula (texto del LLM): el worker recompone formula_final con la mezcla vigente (única implementación)
+  formula_nicho TEXT DEFAULT '',                  -- mitad NICHO de la fórmula (texto del LLM)
+  mezcla_manual INTEGER NOT NULL DEFAULT 0        -- 1 = mezcla fijada a mano (la propuesta de la etapa no la pisa; el manual manda)
 );
 
 CREATE TABLE IF NOT EXISTS feedback (
@@ -252,6 +266,12 @@ CREATE TABLE IF NOT EXISTS pieces (
   thumbnail TEXT DEFAULT '',                      -- brief de thumbnail (idea visual + texto ≤4 palabras) para el diseño de Miguel
   shorts TEXT DEFAULT '[]',                       -- JSON array [{n,titulo,hook,rango,cta}] — plan de recycling de shorts
   thumb_key TEXT DEFAULT '',                      -- R2 key del diseño de thumbnail subido (ytUpload → thumbnails.set; ≤2 MB)
+  -- añadidas por ALTER TABLE (2026-10-09, pestaña Ponderaciones): campos estructurados que el
+  -- redactor v2 produce por pieza (chips de la mesa de guiones y de la pestaña PLAN del cliente)
+  hook_tipo TEXT DEFAULT '',                      -- tipo de hook de la pieza («H-05 · Verdad inesperada»)
+  cta_tipo TEXT DEFAULT '',                       -- tipo de CTA de la pieza («C-02 · Guardado»)
+  tema TEXT DEFAULT '',                           -- tema corto de la pieza (≤200 chars)
+  accion_estrategia TEXT DEFAULT '',              -- qué oferta/etapa de funnel empuja la pieza ('' si ninguna)
   UNIQUE(client_id, day)
 );
 CREATE INDEX IF NOT EXISTS idx_pieces_client_day ON pieces(client_id, day);
@@ -364,3 +384,48 @@ CREATE TABLE IF NOT EXISTS winners (
   last_sync TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE(client_id, video_ref)
 );
+
+-- Pestaña Ponderaciones (2026-10-09, SPEC-PONDERACIONES-ADMIN §F1): una fila por celda de las
+-- tablas de la pestaña. bloque='nicho' → matriz referentes × (hook|tema|cta) con el estado que
+-- fija el clasificador determinista del runner; bloque='performance' → tops del propio cliente;
+-- bloque='comunidad' → demanda (fuente comentario|dm). peso_propuesto lo escribe la etapa
+-- `ponderaciones`; peso_manual lo escribe Pablo (NULL = sin override — el manual manda).
+-- `estado` de la FILA (referente/vídeo) no tiene columna: se deriva en lectura (worker) de los
+-- estados de sus celdas — una sola implementación (regla ≥2 fuertes / 1 fuerte + medio* / ≥2 medio*).
+CREATE TABLE IF NOT EXISTS ponderaciones (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  client_id INTEGER NOT NULL REFERENCES clients(id),
+  bloque TEXT NOT NULL,                 -- nicho | performance | comunidad
+  fila TEXT NOT NULL,                   -- handle del referente | CF_NNNN del vídeo | texto corto de la demanda
+  variable TEXT NOT NULL,               -- hook | tema | cta | demanda
+  tipo TEXT DEFAULT '',                 -- etiqueta taxonómica del forense («H-05 · Verdad inesperada», «C-02 · Guardado»; '' en temas y demanda)
+  grupo_tema TEXT DEFAULT '',           -- familia temática (solo variable='tema')
+  angulo TEXT DEFAULT '',               -- subgrupo dentro del grupo_tema (solo variable='tema')
+  estado TEXT DEFAULT '',               -- fuerte | medio_fuerte | medio | flojo (clasificador del runner; '' = sin clasificar)
+  peso_propuesto REAL,                  -- peso de la fila propuesto por la etapa (NULL = sin propuesta)
+  peso_manual REAL,                     -- override de Pablo (NULL = sin override; el manual manda)
+  verbatim TEXT DEFAULT '',             -- hook/CTA/demanda en texto corto (≤120 chars)
+  fuente TEXT DEFAULT '',               -- comunidad: comentario | dm (DMs = fase 2, sin ingesta todavía)
+  menciones INTEGER DEFAULT 0,          -- comunidad: nº real de señales que tocan la demanda
+  refs TEXT DEFAULT '',                 -- fuentes citadas («[O1] [C2] [S3]»)
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(client_id, bloque, fila, variable)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_pond_unica ON ponderaciones(client_id, bloque, fila, variable);
+
+-- Ofertas de la estrategia (2026-10-09): las estructura el agente desde el onboarding/transcripts
+-- (fuente=transcript|ana_form|notas); Pablo corrige pesos a mano (peso_manual). Las filas con
+-- fuente='manual' son de Pablo: la etapa `ponderaciones` JAMÁS las toca ni las borra.
+CREATE TABLE IF NOT EXISTS ofertas (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  client_id INTEGER NOT NULL REFERENCES clients(id),
+  orden INTEGER NOT NULL DEFAULT 1,     -- orden de la oferta en la estrategia (UNIQUE por cliente)
+  nombre TEXT NOT NULL,                 -- «Plan 12 semanas», «Lead magnet…»
+  descripcion TEXT DEFAULT '',
+  fuente TEXT DEFAULT '',               -- transcript | ana_form | notas | manual
+  peso_propuesto REAL,                  -- peso de quincena propuesto por la etapa
+  peso_manual REAL,                     -- override de Pablo (NULL = sin override; el manual manda)
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(client_id, orden)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_ofertas_unica ON ofertas(client_id, orden);

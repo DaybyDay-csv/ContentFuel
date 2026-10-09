@@ -57,6 +57,11 @@ const ADMIN_CSS = `
   .badge.err{border-color:var(--rojo);color:var(--rojo);}
   .tabpane{display:none;}
   .tabpane.active{display:block;}
+  details{margin-top:5px;}
+  details summary{cursor:pointer;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--gris);padding:3px 0;}
+  details summary:hover{color:var(--tinta);}
+  tr.fsub td{padding:0 0 10px;border-bottom:1px solid var(--linea);}
+  tr.fsub .razgrid{margin-top:4px;}
   .totales{display:flex;gap:30px;flex-wrap:wrap;}
   .totales .t .n{font-size:28px;font-weight:500;}
   .totales .t .k{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--gris);margin-top:2px;}
@@ -139,7 +144,7 @@ const ADMIN_CSS = `
   .pondtable{min-width:880px;}
   .pondtable th{padding:10px 10px 8px 0;}
   .pondtable td{padding:8px 10px 8px 0;}
-  .pondcel{display:inline-flex;align-items:center;gap:7px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12px;}
+  .pondcel{display:block;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12px;line-height:1.45;border-radius:8px;padding:7px 9px;max-width:360px;}
   .pondcel b{font-weight:600;}
   .ponddot{display:inline-block;width:10px;height:10px;border-radius:3px;flex:none;}
   .pondleyenda{display:flex;gap:16px;flex-wrap:wrap;margin:2px 0 10px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--gris);}
@@ -617,11 +622,11 @@ export function adminPage() {
         !!(c.forense_cliente || '').trim(),
         !!(c.audiencia_demanda || '').trim(),
       ].filter(Boolean).length;
-      const bdContenido =
+      const bdPond =
         (c.ponderaciones_estado === 'propuesta' || c.ponderaciones_estado === 'cambios_pendientes')
-          ? ' <span class="badge warn">gate ponderaciones</span>'
-          : (c.estrategia_estado === 'propuesta' ? ' <span class="badge warn">estrategia por confirmar</span>'
-          : (c.ponderaciones_estado === 'confirmada' ? ' <span class="badge ok">fórmula confirmada</span>' : ''));
+          ? ' <span class="badge warn">gate pendiente</span>'
+          : (c.ponderaciones_estado === 'confirmada' ? ' <span class="badge ok">confirmada</span>' : '');
+      const bdContenido = c.estrategia_estado === 'propuesta' ? ' <span class="badge warn">estrategia por confirmar</span>' : '';
       const bdIdentidad = c.ficha_estado === 'propuesta' ? ' <span class="badge warn">propuesta</span>' : (c.ficha_estado === 'confirmada' ? ' <span class="badge ok">ok</span>' : '');
       const nPend = (S.D.requests || []).filter((r) => r.status !== 'hecho').length;
       const nAv = (S.D.avisos || []).length;
@@ -635,6 +640,7 @@ export function adminPage() {
         '<nav class="tabsficha">' +
         '<button class="tabf" data-tab="resumen">Resumen</button>' +
         '<button class="tabf" data-tab="analisis">Análisis' + (bdAnalisis ? ' <span class="badge' + (bdAnalisis === 4 ? ' ok' : '') + '">' + bdAnalisis + '/4</span>' : '') + '</button>' +
+        '<button class="tabf" data-tab="ponderaciones">Ponderaciones' + bdPond + '</button>' +
         '<button class="tabf" data-tab="contenido">Contenido' + bdContenido + '</button>' +
         '<button class="tabf" data-tab="identidad">Identidad' + bdIdentidad + '</button>' +
         '<button class="tabf" data-tab="comercial">Comercial' + bdComercial + '</button>' +
@@ -651,9 +657,11 @@ export function adminPage() {
         '<section><h2>Desglose de sus vídeos (experiencia propia)</h2><div id="fclbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
         '<section><h2>Audiencia (qué pide su comunidad)</h2><div id="audbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
         '</div>' +
+        '<div class="tabpane" id="tab-ponderaciones">' +
+        '<section><h2>Ponderaciones de la quincena · matriz, pesos y fórmula</h2><div id="pondbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
+        '</div>' +
         '<div class="tabpane" id="tab-contenido">' +
         '<section><h2>Estrategia de cliente</h2><div id="estrbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
-        '<section><h2>Ponderaciones de la quincena</h2><div id="pondbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
         '<section><h2>Rendimiento</h2><div class="totales">' +
           '<div class="t"><div class="n">' + fmtK(S.D.totales.vistas) + '</div><div class="k">vistas</div></div>' +
           '<div class="t"><div class="n">' + fmtK(S.D.totales.alcance) + '</div><div class="k">alcance</div></div>' +
@@ -960,16 +968,29 @@ export function adminPage() {
       }
       const editable = estado === 'propuesta' || S.ref.edit;
       if (!editable) {
+        const filaRef = (x) => '<tr><td><b>' + esc(x.handle || '') + '</b></td>' +
+          '<td class="rend">' + esc(x.plataforma || '—') + '</td>' +
+          '<td><a class="reflink" target="_blank" rel="noopener" href="' + esc(refUrl(x.handle)) + '">' + esc(refUrl(x.handle)) + '</a></td>' +
+          '<td><span class="hint" style="display:inline;">' + esc(x.razon || '—') + '</span></td></tr>' +
+          (x.nombre ? '<tr class="fsub"><td colspan="4" style="padding-top:0;border-top:none;border-bottom:1px solid var(--linea);"><span class="hint">' + esc(x.nombre) + '</span></td></tr>' : '');
+        const filaMapa = (x) => '<tr><td><b>' + esc(x.handle || '') + '</b></td>' +
+          '<td>' + esc(x.nombre || '') + '</td>' +
+          '<td><a class="reflink" target="_blank" rel="noopener" href="' + esc(refUrl(x.handle)) + '">perfil</a></td></tr>';
         box.innerHTML =
           '<p style="font-size:15px;color:#2E6B4F;">' + ico('check') + ' Referentes aprobados — fijados para el análisis de guiones y la skill del nicho.</p>' +
-          '<label style="margin-top:12px;">Fiables (van a análisis profundo)</label>' +
-          d.fiables.map((f) => '<div class="refitem"><span class="tipochip">FIABLE</span>' +
-            '<a class="reflink" target="_blank" rel="noopener" href="' + esc(refUrl(f.handle)) + '">' + esc(f.handle) + '</a>' + (f.plataforma ? ' <span class="hint" style="display:inline;">' + esc(f.plataforma) + '</span>' : '') + ' — ' + esc(f.nombre) +
-            (f.razon ? '<div class="hint">' + esc(f.razon) + '</div>' : '') + '</div>').join('') +
-          (d.mapa.length ? '<label style="margin-top:14px;">Mapa del nicho</label>' +
-            d.mapa.map((m) => '<div class="refitem"><a class="reflink" target="_blank" rel="noopener" href="' + esc(refUrl(m.handle)) + '">' + esc(m.handle) + '</a> — ' + esc(m.nombre) + '</div>').join('') : '') +
-          ((d.webs || []).length ? '<label style="margin-top:14px;">Webs del nicho (investigación)</label>' +
-            d.webs.map((w) => '<div class="refitem"><a class="reflink" target="_blank" rel="noopener" href="' + esc(w.url) + '">' + esc(w.url) + '</a> — ' + esc(w.nombre) + '</div>').join('') : '') +
+          '<label style="margin-top:12px;">Fiables (análisis profundo)</label>' +
+          '<div class="scrollx"><table><thead><tr><th style="width:18%;">Handle</th><th style="width:12%;">Plataforma</th><th style="width:30%;">Perfil</th><th style="width:40%;">Por qué es fiable</th></tr></thead><tbody>' +
+          d.fiables.map(filaRef).join('') + '</tbody></table></div>' +
+          (d.mapa.length
+            ? '<label style="margin-top:16px;">Mapa del nicho</label>' +
+              '<div class="scrollx"><table><thead><tr><th style="width:22%;">Handle</th><th style="width:52%;">Nombre</th><th></th></tr></thead><tbody>' +
+              d.mapa.map(filaMapa).join('') + '</tbody></table></div>'
+            : '') +
+          ((d.webs || []).length
+            ? '<label style="margin-top:16px;">Webs del nicho (investigación)</label>' +
+              '<div class="scrollx"><table><thead><tr><th style="width:62%;">Web</th><th>Nombre</th></tr></thead><tbody>' +
+              d.webs.map((w) => '<tr><td><a class="reflink" target="_blank" rel="noopener" href="' + esc(w.url) + '">' + esc(w.url) + '</a></td><td>' + esc(w.nombre || '') + '</td></tr>').join('') + '</tbody></table></div>'
+            : '') +
           '<p style="margin-top:14px;"><button class="btn sec mini" id="ref_editar">Editar</button></p>' +
           '<div class="fb" id="ref_fb"></div>';
         $('#ref_editar').onclick = () => { S.ref.edit = true; renderReferentes(); };
@@ -1083,6 +1104,8 @@ export function adminPage() {
       return null;
     }
     const campo = (lbl, val) => val ? '<div class="razgrid"><span class="rlbl">' + lbl + '</span><span style="font-size:14px;">' + esc(val) + '</span><span></span></div>' : '';
+    const rec = (s, n) => { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+    const chipTx = (t) => t ? '<span class="tipochip">' + esc(String(t)) + '</span>' : '<span class="hint">—</span>';
     // campos de una pieza desglosada — formato v3 (11 apartados); tolera el formato anterior
     function piezaCampos(v) {
       const h = v.hook || {}, es = v.estructura_guion || v.estructura || {}, ct = v.cta || {}, ed = v.edicion || {};
@@ -1120,11 +1143,26 @@ export function adminPage() {
       if (dem) {
         const demanda = Array.isArray(dem.demanda) ? dem.demanda : [];
         const objeciones = Array.isArray(dem.objeciones) ? dem.objeciones : [];
-        if (demanda.length) html += '<label style="margin-top:12px;">Demanda destilada</label>' + demanda.map((x) =>
-          '<div class="refitem"><b>' + esc(x.tema || '') + '</b> <span class="hint" style="display:inline;">(' + (x.menciones || 0) + (x.menciones === 1 ? ' mención' : ' menciones') + (x.uso_sugerido ? ' · → ' + esc(x.uso_sugerido) : '') + ')</span>' +
-          (x.por_que ? '<div class="hint">' + esc(x.por_que) + '</div>' : '') + '</div>').join('');
-        if (objeciones.length) html += '<label style="margin-top:12px;">Objeciones / frenos</label>' + objeciones.map((o) =>
-          '<div class="refitem">' + esc(o.objecion || '') + '<div class="hint">' + esc(o.respuesta_sugerida || '') + '</div></div>').join('');
+        const emergentes = Array.isArray(dem.temas_emergentes) ? dem.temas_emergentes : [];
+        const nMen = (x) => esc(String((x === 0 || x) ? x : '—'));
+        if (demanda.length) {
+          html += '<label style="margin-top:12px;">Demanda destilada — de más a menos repetida</label>' +
+            '<div class="scrollx"><table><thead><tr><th style="width:38%;">Tema</th><th style="width:12%;">Tipo</th><th style="width:10%;">Menciones</th><th style="width:20%;">Citas</th><th style="width:20%;">Uso sugerido</th></tr></thead><tbody>' +
+            demanda.map((x) => '<tr><td><b>' + esc(x.tema || '') + '</b>' + (x.por_que ? '<div class="hint">' + esc(x.por_que) + '</div>' : '') + '</td>' +
+              '<td class="rend">' + esc(x.tipo || '—') + '</td><td class="rend">' + nMen(x.menciones) + '</td>' +
+              '<td class="rend">' + esc(Array.isArray(x.citas) ? x.citas.join(' · ') : (x.citas || '—')) + '</td>' +
+              '<td class="rend">' + esc(x.uso_sugerido || '—') + '</td></tr>').join('') + '</tbody></table></div>';
+        }
+        if (objeciones.length) {
+          html += '<label style="margin-top:14px;">Objeciones / frenos de compra</label>' +
+            '<div class="scrollx"><table><thead><tr><th style="width:40%;">Objeción</th><th style="width:12%;">Menciones</th><th style="width:48%;">Respuesta sugerida (en contenido)</th></tr></thead><tbody>' +
+            objeciones.map((o) => '<tr><td>' + esc(o.objecion || '') + '</td><td class="rend">' + nMen(o.menciones) + '</td><td>' + esc(o.respuesta_sugerida || '—') + '</td></tr>').join('') + '</tbody></table></div>';
+        }
+        if (emergentes.length) {
+          html += '<label style="margin-top:14px;">Temas emergentes</label>' +
+            '<div class="scrollx"><table><thead><tr><th style="width:34%;">Tema</th><th style="width:12%;">Menciones</th><th style="width:54%;">Señal</th></tr></thead><tbody>' +
+            emergentes.map((t) => '<tr><td><b>' + esc(t.tema || '') + '</b></td><td class="rend">' + nMen(t.menciones) + '</td><td class="hint">' + esc(t.senal || '') + '</td></tr>').join('') + '</tbody></table></div>';
+        }
         if (dem.ponderacion) html += campo('Ponderación para el plan', dem.ponderacion);
       }
       html += '<p style="margin-top:12px;"><button class="btn sec mini" id="aud_read">' + ico('refresco') + ' Leer comentarios ahora</button><span class="hint" style="margin-left:10px;">Lectura puntual (mismo proceso que el cron de 12 h).</span></p><div class="fb" id="aud_fb"></div>';
@@ -1166,21 +1204,43 @@ export function adminPage() {
       const dest = d.destilado || {};
       const perf = Array.isArray(d.perfiles) ? d.perfiles : [];
       const huecos = Array.isArray(d.huecos) ? d.huecos : [];
-      const piezasHtml = piezas.map((v) => '<div class="fcard">' +
-        '<p style="font-size:15px;"><b>' + esc(v.ref || '') + '</b> ' + esc(v.titulo || '') + ' <span class="hint" style="display:inline;">' + esc(v.metricas || '') + '</span></p>' +
-        (v.url ? '<p class="hint"><a class="reflink" target="_blank" rel="noopener" href="' + esc(v.url) + '">' + esc(v.url) + '</a></p>' : '') +
-        piezaCampos(v).map(([l, x]) => campo(l, x)).join('') + '</div>').join('');
+      // TABLA: una fila por pieza del top (anatomía en columnas) + desglose completo plegable
+      const filaPieza = (v) => {
+        const h = v.hook || {}, es = v.estructura_guion || v.estructura || {}, ct = v.cta || {};
+        return '<tr>' +
+          '<td><b>' + esc(v.ref || '') + '</b>' +
+            (v.url ? '<br><a class="reflink" target="_blank" rel="noopener" href="' + esc(v.url) + '">abrir pieza</a>' : '') + '</td>' +
+          '<td>' + chipTx(rec(h.tipo, 60)) + (h.verbatim ? '<div class="hint">' + esc(rec(h.verbatim, 130)) + '</div>' : '') + '</td>' +
+          '<td class="rend">' + esc(rec(es.tipo, 60) || '—') + '</td>' +
+          '<td>' + chipTx(rec(ct.tipo, 60)) + (ct.verbatim ? '<div class="hint">' + esc(rec(ct.verbatim, 110)) + '</div>' : '') + '</td>' +
+          '<td><span style="font-size:13.5px;">' + esc(rec(v.why_should_see || v.why || '—', 150)) + '</span></td>' +
+          '<td class="rend">' + esc(v.metricas || '—') + '</td>' +
+          '</tr>' +
+          '<tr class="fsub"><td colspan="6"><details><summary>Desglose completo · 11 apartados (transparencia del criterio)</summary>' +
+            piezaCampos(v).map(([l, x]) => campo(l, x)).join('') + '</details></td></tr>';
+      };
       box.innerHTML =
-        '<p style="font-size:15px;">' + (mat.captura ? '<span class="hint" style="display:inline;">' + esc(mat.captura) + '</span>' : '') + '</p>' +
-        (mat.avisos ? '<p class="hint">Avisos: ' + esc(mat.avisos) + '</p>' : '') +
+        '<p class="hint" style="margin-top:0;">' + (mat.captura ? esc(mat.captura) : '') + (mat.avisos ? ' · Avisos: ' + esc(mat.avisos) : '') + '</p>' +
         '<label style="margin-top:12px;">Diagnóstico del nicho</label>' +
         campo('Deseo', diag.deseo_dominante) + campo('Awareness', diag.awareness) + campo('Sofisticación', diag.sofisticacion) + campo('Evidencia', diag.evidencia) +
-        (piezas.length ? '<label style="margin-top:16px;">Desglose por pieza del top (' + piezas.length + ') — el criterio aplicado, apartado a apartado</label>' + piezasHtml : '<p class="hint" style="margin-top:10px;">Sin piezas desglosadas en este informe (el material no traía guiones/visuales suficientes — mira los huecos).</p>') +
-        (est.length ? '<label style="margin-top:16px;">Estructuras que se repiten</label>' + est.map((e) => '<div class="refitem"><b>' + esc(e.nombre || '') + '</b> — ' + esc(e.esqueleto || '') + (e.ejemplo_verbatim ? '<div class="hint">' + esc(e.ejemplo_verbatim) + '</div>' : '') + '<div class="hint">' + esc(e.fuentes || '') + '</div></div>').join('') : '') +
+        (piezas.length
+          ? '<label style="margin-top:16px;">Piezas del top (' + piezas.length + ') — anatomía</label>' +
+            '<div class="scrollx"><table><thead><tr><th style="width:13%;">Pieza</th><th style="width:21%;">Tipo de hook</th><th style="width:11%;">Estructura</th><th style="width:15%;">CTA</th><th style="width:26%;">Tema / para quién (why)</th><th style="width:14%;">Métricas</th></tr></thead><tbody>' +
+            piezas.map(filaPieza).join('') + '</tbody></table></div>'
+          : '<p class="hint" style="margin-top:10px;">Sin piezas desglosadas en este informe (el material no traía guiones/visuales suficientes — mira los huecos).</p>') +
+        (est.length
+          ? '<label style="margin-top:16px;">Estructuras que se repiten</label>' +
+            '<div class="scrollx"><table><thead><tr><th style="width:16%;">Nombre</th><th style="width:44%;">Esqueleto</th><th style="width:26%;">Ejemplo</th><th style="width:14%;">Fuentes</th></tr></thead><tbody>' +
+            est.map((e) => '<tr><td><b>' + esc(e.nombre || '') + '</b></td><td>' + esc(e.esqueleto || '') + '</td><td class="rend">' + esc(rec(e.ejemplo_verbatim, 140) || '—') + '</td><td class="rend">' + esc(e.fuentes || '') + '</td></tr>').join('') + '</tbody></table></div>'
+          : '') +
         '<label style="margin-top:16px;">Destilado (reglas para redactar)</label>' +
         campo('Reglas', dest.reglas) + campo('Ángulos', dest.angulos) + campo('Hooks', dest.hooks) + campo('Temas', dest.temas) + campo('Tabúes', dest.tabues) +
-        (perf.length ? '<label style="margin-top:16px;">Perfiles de referentes</label>' + perf.map((pf) => '<div class="refitem"><b>' + esc(pf.handle || '') + '</b><div class="hint">voz: ' + esc(pf.voz || '') + ' · formato: ' + esc(pf.formato || '') + ' · ángulos: ' + esc(pf.angulos || '') + ' · frecuencia: ' + esc(pf.frecuencia || '') + '</div></div>').join('') : '') +
-        (huecos.length ? '<label style="margin-top:16px;">Huecos</label>' + huecos.map((x) => '<div class="refitem">' + esc(x) + '</div>').join('') : '');
+        (perf.length
+          ? '<label style="margin-top:16px;">Perfiles de referentes</label>' +
+            '<div class="scrollx"><table><thead><tr><th style="width:14%;">Handle</th><th style="width:24%;">Voz</th><th style="width:22%;">Formato</th><th style="width:24%;">Ángulos</th><th style="width:16%;">Frecuencia</th></tr></thead><tbody>' +
+            perf.map((pf) => '<tr><td><b>' + esc(pf.handle || '') + '</b></td><td>' + esc(rec(pf.voz, 160) || '—') + '</td><td>' + esc(rec(pf.formato, 150) || '—') + '</td><td>' + esc(rec(pf.angulos, 160) || '—') + '</td><td class="rend">' + esc(rec(pf.frecuencia, 120) || '—') + '</td></tr>').join('') + '</tbody></table></div>'
+          : '') +
+        (huecos.length ? '<label style="margin-top:16px;">Huecos</label>' + huecos.map((x) => '<div class="refitem" style="font-size:14px;">' + esc(x) + '</div>').join('') : '');
     }
     function renderForenseCliente() {
       const box = $('#fclbox');
@@ -1214,10 +1274,21 @@ export function adminPage() {
         : estado === 'aprobada' ? chip('APROBADA — alimenta al redactor', '#2E6B4F')
         : estado === 'descartada' ? chip('DESCARTADA', 'var(--gris)')
         : chip('SIN RESOLVER', 'var(--gris)');
-      const vidHtml = vids.map((v) => '<div class="fcard">' +
-        '<p style="font-size:15px;"><b>' + esc(v.ref || '') + '</b> ' + esc(v.titulo || '') + ' <span class="hint" style="display:inline;">' + esc(v.metricas || '') + '</span></p>' +
-        (v.url ? '<p class="hint"><a class="reflink" target="_blank" rel="noopener" href="' + esc(v.url) + '">' + esc(v.url) + '</a></p>' : '') +
-        piezaCampos(v).map(([l, x]) => campo(l, x)).join('') + '</div>').join('');
+      const COL_V = { fuerte: '#2E6B4F', medio: '#B07D2B', debil: '#B7410E', 'débil': '#B7410E', flojo: '#f97316' };
+      const chipVerdicto = (x) => { if (!x) return ''; const col = COL_V[String(x).toLowerCase()] || 'var(--gris)'; return '<span class="tipochip" style="border-color:' + col + ';color:' + col + ';">' + esc(String(x).toUpperCase()) + '</span>'; };
+      const filaVid = (v) => {
+        const h = v.hook || {}, es = v.estructura_guion || v.estructura || {}, ct = v.cta || {};
+        return '<tr>' +
+          '<td><b>' + esc(v.ref || '') + '</b>' + (v.titulo ? '<div class="hint">' + esc(rec(v.titulo, 90)) + '</div>' : '') +
+            (v.url ? '<a class="reflink" target="_blank" rel="noopener" href="' + esc(v.url) + '">abrir</a>' : '') + '</td>' +
+          '<td>' + chipTx(rec(h.tipo, 60)) + ' ' + chipVerdicto(h.veredicto) + (h.verbatim ? '<div class="hint">' + esc(rec(h.verbatim, 120)) + '</div>' : '') + '</td>' +
+          '<td class="rend">' + esc(rec(es.tipo, 60) || '—') + '</td>' +
+          '<td>' + chipTx(rec(ct.tipo, 60)) + (ct.verbatim ? '<div class="hint">' + esc(rec(ct.verbatim, 100)) + '</div>' : '') + '</td>' +
+          '<td class="rend">' + esc(v.metricas || '—') + '</td>' +
+          '</tr>' +
+          '<tr class="fsub"><td colspan="5"><details><summary>Desglose completo (anatomía vídeo a vídeo)</summary>' +
+            piezaCampos(v).map(([l, x]) => campo(l, x)).join('') + '</details></td></tr>';
+      };
       const tipsHtml = editando
         ? TIPS_ORDEN.map(([k, lbl]) => '<div style="margin-top:10px;"><label>' + lbl + '</label><textarea id="fcl_t_' + k + '" rows="4" placeholder="Una instrucción por línea (con su — fuente: [C#])">' + esc(tipsVal(k).join('\\n')) + '</textarea></div>').join('')
         : TIPS_ORDEN.map(([k, lbl]) => tipsVal(k).length
@@ -1235,11 +1306,16 @@ export function adminPage() {
         '<p style="font-size:15px;">' + estLinea + ' <span class="hint" style="display:inline;">' + (mat.captura ? esc(mat.captura) : '') + '</span></p>' +
         (mat.avisos ? '<p class="hint">Avisos: ' + esc(mat.avisos) + '</p>' : '') +
         (met.universo ? '<p class="hint" style="margin-top:6px;">Universo: ' + esc(met.universo) + (met.top ? ' · Top: ' + esc(met.top) : '') + (met.criterio ? ' · Criterio: ' + esc(met.criterio) : '') + '</p>' : '') +
-        (vids.length ? '<label style="margin-top:14px;">Vídeos analizados (' + vids.length + ')</label>' + vidHtml : '<p style="color:var(--gris);margin-top:10px;">Sin vídeos con transcripción en esta propuesta (mira los huecos).</p>') +
-        (huecos.length ? '<label style="margin-top:16px;">Huecos</label>' + huecos.map((x) => '<div class="refitem">' + esc(x) + '</div>').join('') : '') +
+        (vids.length
+          ? '<label style="margin-top:14px;">Vídeos analizados (' + vids.length + ') — anatomía</label>' +
+            '<div class="scrollx"><table><thead><tr><th style="width:15%;">Pieza</th><th style="width:27%;">Tipo de hook</th><th style="width:13%;">Estructura</th><th style="width:18%;">CTA</th><th style="width:15%;">Métricas</th></tr></thead><tbody>' +
+            vids.map(filaVid).join('') + '</tbody></table></div>'
+          : '<p style="color:var(--gris);margin-top:10px;">Sin vídeos con transcripción en esta propuesta (mira los huecos).</p>') +
+        (huecos.length ? '<label style="margin-top:16px;">Huecos</label>' + huecos.map((x) => '<div class="refitem" style="font-size:14px;">' + esc(x) + '</div>').join('') : '') +
         '<label style="margin-top:16px;">Tips de experiencia propia (lo que YA le funciona)</label>' +
         (tipsHtml || '<p style="color:var(--gris);font-size:14px;">Sin tips en esta propuesta.</p>') +
         acciones + '<div class="fb" id="fcl_fb"></div>';
+
       const sv = $('#fcl_save');
       if (sv) sv.onclick = async () => {
         const tipsOut = {};
@@ -1593,10 +1669,12 @@ export function adminPage() {
       const c = pondCelda(r, k);
       if (!c.tipo && !c.extra && !c.grupo) return '<span style="color:var(--gris-suave);">—</span>';
       const d = POND_EST[c.est];
-      return '<span class="pondcel"><span class="ponddot" style="background:' + (d ? d.col : 'var(--gris-suave)') + ';"></span>' +
+      const col = d ? d.col : '#EFEADF';
+      const fg = d ? d.fg : 'var(--gris)';
+      return '<span class="pondcel" style="background:' + col + ';color:' + fg + ';">' +
         (c.tipo ? '<b>' + esc(c.tipo) + '</b>' : '') +
-        (c.extra ? '<span class="hint" style="display:inline;">' + esc(c.extra) + '</span>' : '') +
-        (c.grupo ? '<span class="hint" style="display:inline;">' + esc(c.grupo) + (c.angulo ? ' · ' + esc(c.angulo) : '') + '</span>' : '') + '</span>';
+        (c.extra ? '<span style="display:block;font-size:11.5px;opacity:.92;">' + esc(c.extra) + '</span>' : '') +
+        (c.grupo ? '<span style="display:block;font-size:11.5px;opacity:.92;">' + esc(c.grupo) + (c.angulo ? ' · ' + esc(c.angulo) : '') + '</span>' : '') + '</span>';
     };
     // El peso es de FILA: al guardar se escribe en las casillas que la fila tenga (nicho y
     // performance: hook/tema/cta — el worker las agrupa por (bloque, fila) al servir; comunidad:

@@ -7,72 +7,72 @@ const ADMIN_CSS = `
   .wrap{max-width:1460px;margin:0 auto;padding:36px 24px 90px;}
   header.top{max-width:1460px;margin:0 auto;padding:22px 24px 0;display:flex;align-items:center;gap:12px;}
   header.top .brand{display:flex;align-items:center;gap:10px;color:var(--tinta);}
-  header.top .brand span{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;}
-  header.top a{margin-left:auto;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12px;color:var(--gris);text-decoration:none;border-bottom:1px solid var(--linea);}
+  header.top .brand span{font-family:Inter,Arial,sans-serif;font-size:12px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;}
+  header.top a{margin-left:auto;font-family:Inter,Arial,sans-serif;font-size:12px;color:var(--gris);text-decoration:none;border-bottom:1px solid var(--linea);}
   h1{font-size:30px;font-weight:400;margin:18px 0 6px;}
-  .sub{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--gris);}
+  .sub{font-family:Inter,Arial,sans-serif;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--gris);}
   section{border:1.5px solid var(--tinta);border-radius:12px;background:#fff;padding:24px 26px;margin-top:24px;}
-  section h2{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;margin-bottom:16px;}
+  section h2{font-family:Inter,Arial,sans-serif;font-size:12px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;margin-bottom:16px;}
   table{width:100%;border-collapse:collapse;font-size:14.5px;}
-  th{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:9.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--gris);text-align:left;padding:0 10px 8px 0;border-bottom:1px solid var(--linea);white-space:nowrap;}
+  th{font-family:Inter,Arial,sans-serif;font-size:9.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--gris);text-align:left;padding:0 10px 8px 0;border-bottom:1px solid var(--linea);white-space:nowrap;}
   td{padding:9px 10px 9px 0;border-bottom:1px solid var(--linea);vertical-align:top;}
   tr:last-child td{border-bottom:none;}
-  label{display:block;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:9.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--gris);margin:0 0 5px;}
+  label{display:block;font-family:Inter,Arial,sans-serif;font-size:9.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--gris);margin:0 0 5px;}
   input,select,textarea{width:100%;padding:10px 12px;border:1px solid var(--linea);border-radius:8px;background:var(--crema);font-size:14.5px;}
-  textarea{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12.5px;line-height:1.55;min-height:190px;resize:vertical;}
-  textarea.f{min-height:40px;font-family:'Source Serif 4',Georgia,serif;font-weight:400;font-size:14.5px;line-height:1.5;}
+  textarea{font-family:Inter,Arial,sans-serif;font-size:12.5px;line-height:1.55;min-height:190px;resize:vertical;}
+  textarea.f{min-height:40px;font-family:Inter,Arial,sans-serif;font-weight:400;font-size:14.5px;line-height:1.5;}
   .row{display:grid;gap:12px;}
   .row.c4{grid-template-columns:1fr 1fr 1fr 1.4fr;}
   .row.c3{grid-template-columns:1fr 1fr 1fr;}
   .fichagrid{display:grid;grid-template-columns:1fr 1fr;gap:14px;}
-  .btn{padding:11px 18px;border:none;border-radius:8px;background:var(--tinta);color:var(--crema);font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;}
+  .btn{padding:11px 18px;border:none;border-radius:8px;background:var(--tinta);color:var(--crema);font-family:Inter,Arial,sans-serif;font-size:11.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;}
   .btn:disabled{opacity:.4;cursor:default;}
   .btn.sec{background:transparent;color:var(--tinta);border:1px solid var(--tinta);}
   .btn.mini{padding:6px 10px;font-size:9.5px;border-radius:6px;}
   .linkbtn{background:none;border:none;padding:0;font-family:inherit;font-size:inherit;color:var(--tinta);text-decoration:underline;text-underline-offset:3px;cursor:pointer;text-align:left;}
-  .fb{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12px;margin-top:10px;min-height:16px;}
-  .fb.ok{color:#2E6B4F;} .fb.bad{color:var(--rojo);}
-  .hint{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10.5px;color:var(--gris-suave);margin-top:8px;letter-spacing:.04em;}
+  .fb{font-family:Inter,Arial,sans-serif;font-size:12px;margin-top:10px;min-height:16px;}
+  .fb.ok{color:#12855A;} .fb.bad{color:var(--rojo);}
+  .hint{font-family:Inter,Arial,sans-serif;font-size:10.5px;color:var(--gris-suave);margin-top:8px;letter-spacing:.04em;}
   .mb{margin-bottom:14px;}
-  .tipochip{display:inline-block;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:9px;font-weight:700;letter-spacing:.12em;border:1.5px solid;border-radius:4px;padding:3px 7px;}
-  .votoagg{display:inline-block;background:#fff;border:1px solid var(--linea);border-radius:999px;padding:5px 12px;margin:0 6px 6px 0;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11.5px;}
-  .volver{display:inline-flex;align-items:center;gap:8px;background:none;border:none;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--gris);cursor:pointer;padding:0;}
+  .tipochip{display:inline-block;font-family:Inter,Arial,sans-serif;font-size:9px;font-weight:700;letter-spacing:.12em;border:1.5px solid;border-radius:4px;padding:3px 7px;}
+  .votoagg{display:inline-block;background:#fff;border:1px solid var(--linea);border-radius:999px;padding:5px 12px;margin:0 6px 6px 0;font-family:Inter,Arial,sans-serif;font-size:11.5px;}
+  .volver{display:inline-flex;align-items:center;gap:8px;background:none;border:none;font-family:Inter,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--gris);cursor:pointer;padding:0;}
   .volver:hover{color:var(--tinta);}
   .cabeceracliente{display:flex;align-items:baseline;gap:16px;flex-wrap:wrap;margin-top:14px;}
   .cabeceracliente .n{font-size:34px;font-weight:500;}
-  .cabeceracliente .m{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;color:var(--gris);letter-spacing:.08em;}
+  .cabeceracliente .m{font-family:Inter,Arial,sans-serif;font-size:11px;color:var(--gris);letter-spacing:.08em;}
   /* Ficha por áreas (2026-10-09): cabecera con estado real + tabs accionables */
   .fichahead{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-top:14px;}
   .fichahead .n{font-size:30px;font-weight:500;}
-  .fichahead .m{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;color:var(--gris);letter-spacing:.08em;}
+  .fichahead .m{font-family:Inter,Arial,sans-serif;font-size:11px;color:var(--gris);letter-spacing:.08em;}
   .fichahead .fh-right{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
   .tabsficha{display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--linea);margin:16px 0 20px;}
-  .tabf{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;background:none;border:none;border-bottom:2px solid transparent;color:var(--gris);padding:10px 14px 12px;cursor:pointer;margin-bottom:-1px;}
+  .tabf{font-family:Inter,Arial,sans-serif;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;background:none;border:none;border-bottom:2px solid transparent;color:var(--gris);padding:10px 14px 12px;cursor:pointer;margin-bottom:-1px;}
   .tabf:hover{color:var(--tinta);}
   .tabf.active{color:var(--tinta);border-bottom-color:var(--tinta);}
   .tabf .badge{margin-left:7px;}
-  .badge{display:inline-block;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:9px;font-weight:700;letter-spacing:.08em;border:1.5px solid var(--gris);border-radius:9px;padding:2px 8px;color:var(--gris);vertical-align:1px;}
-  .badge.ok{border-color:#2E6B4F;color:#2E6B4F;}
-  .badge.warn{border-color:#B07D2B;color:#B07D2B;}
+  .badge{display:inline-block;font-family:Inter,Arial,sans-serif;font-size:9px;font-weight:700;letter-spacing:.08em;border:1.5px solid var(--gris);border-radius:9px;padding:2px 8px;color:var(--gris);vertical-align:1px;}
+  .badge.ok{border-color:#12855A;color:#12855A;}
+  .badge.warn{border-color:#B8860B;color:#B8860B;}
   .badge.err{border-color:var(--rojo);color:var(--rojo);}
   .tabpane{display:none;}
   .tabpane.active{display:block;}
   details{margin-top:5px;}
-  details summary{cursor:pointer;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--gris);padding:3px 0;}
+  details summary{cursor:pointer;font-family:Inter,Arial,sans-serif;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--gris);padding:3px 0;}
   details summary:hover{color:var(--tinta);}
   tr.fsub td{padding:0 0 10px;border-bottom:1px solid var(--linea);}
   tr.fsub .razgrid{margin-top:4px;}
   .totales{display:flex;gap:30px;flex-wrap:wrap;}
   .totales .t .n{font-size:28px;font-weight:500;}
-  .totales .t .k{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--gris);margin-top:2px;}
+  .totales .t .k{font-family:Inter,Arial,sans-serif;font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--gris);margin-top:2px;}
   .top3{margin-top:16px;border-top:1px solid var(--linea);padding-top:12px;font-size:14px;}
-  .top3 .i{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10px;color:var(--gris);letter-spacing:.1em;margin-right:8px;}
-  .rend{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;color:var(--gris);white-space:nowrap;}
-  select.mini{width:auto;padding:6px 8px;font-size:12px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;}
+  .top3 .i{font-family:Inter,Arial,sans-serif;font-size:10px;color:var(--gris);letter-spacing:.1em;margin-right:8px;}
+  .rend{font-family:Inter,Arial,sans-serif;font-size:11px;color:var(--gris);white-space:nowrap;}
+  select.mini{width:auto;padding:6px 8px;font-size:12px;font-family:Inter,Arial,sans-serif;}
   .accionesplan{display:flex;gap:10px;align-items:center;margin-bottom:12px;}
-  .accionesplan .spacer{margin-left:auto;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10px;letter-spacing:.1em;color:var(--gris-suave);text-transform:uppercase;}
+  .accionesplan .spacer{margin-left:auto;font-family:Inter,Arial,sans-serif;font-size:10px;letter-spacing:.1em;color:var(--gris-suave);text-transform:uppercase;}
   /* ---- referentes del nicho (T3.1/T3.2: propuesta del agente → validación humana) ---- */
-  .refbadge{display:inline-block;background:#F5EFDF;border:1px solid var(--tinta);border-radius:4px;padding:2px 6px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:9px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;margin-left:8px;white-space:nowrap;}
+  .refbadge{display:inline-block;background:#E4E0D8;border:1px solid var(--tinta);border-radius:4px;padding:2px 6px;font-family:Inter,Arial,sans-serif;font-size:9px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;margin-left:8px;white-space:nowrap;}
   .refcard{display:grid;grid-template-columns:auto minmax(140px,1fr) minmax(140px,1fr) auto;gap:8px;align-items:center;margin-bottom:8px;}
   .refcard input{padding:8px 10px;}
   .refrazon{grid-column:1 / -1;}
@@ -88,54 +88,54 @@ const ADMIN_CSS = `
   .tabla-c tr:last-child td{border-bottom:none;}
   .tabla-c input,.tabla-c textarea,.tabla-c select{width:100%;border:1px solid transparent;background:transparent;padding:7px 6px;border-radius:6px;font-size:13.5px;}
   .tabla-c input:focus,.tabla-c textarea:focus,.tabla-c select:focus{background:#fff;border-color:var(--tinta);outline:none;}
-  .tabla-c textarea{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12px;line-height:1.5;}
-  .tabla-c .c-tit input{font-family:'Source Serif 4',Georgia,serif;font-weight:400;font-size:14px;}
-  .tabla-c .c-why textarea{font-family:'Source Serif 4',Georgia,serif;font-weight:400;font-size:13.5px;line-height:1.45;}
-  .tabla-c select{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;}
-  .tabla-c tr.dirty{background:#F5EFDF;}
-  .tabla-c tr.nueva{background:#EDF2EC;}
+  .tabla-c textarea{font-family:Inter,Arial,sans-serif;font-size:12px;line-height:1.5;}
+  .tabla-c .c-tit input{font-family:Inter,Arial,sans-serif;font-weight:400;font-size:14px;}
+  .tabla-c .c-why textarea{font-family:Inter,Arial,sans-serif;font-weight:400;font-size:13.5px;line-height:1.45;}
+  .tabla-c select{font-family:Inter,Arial,sans-serif;font-size:11px;}
+  .tabla-c tr.dirty{background:#E4E0D8;}
+  .tabla-c tr.nueva{background:#E1E9DB;}
   .tabla-c td.vacia{padding:16px;color:var(--gris);text-align:center;font-style:italic;}
   /* ---- forense: fichas por pieza publicada ---- */
   .fcard{border:1px solid var(--linea);border-radius:10px;padding:16px;margin-bottom:14px;background:#fff;}
-  .fcard.aprobada{border-color:#2E6B4F;background:#FBFCF9;}
+  .fcard.aprobada{border-color:#12855A;background:#FFFFFF;}
   .razgrid{display:grid;grid-template-columns:138px minmax(0,1fr) auto;gap:12px;align-items:start;padding:6px 0;border-bottom:1px solid var(--linea);}
   .razgrid:last-of-type{border-bottom:none;}
-  .razgrid .rlbl{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:9.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--gris);}
-  .vsel{width:auto;padding:5px 8px;font-size:12px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;border:1px solid var(--linea);border-radius:6px;background:var(--crema);}
-  .metaline{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12.5px;color:var(--gris);}
+  .razgrid .rlbl{font-family:Inter,Arial,sans-serif;font-size:9.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--gris);}
+  .vsel{width:auto;padding:5px 8px;font-size:12px;font-family:Inter,Arial,sans-serif;border:1px solid var(--linea);border-radius:6px;background:var(--crema);}
+  .metaline{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-family:Inter,Arial,sans-serif;font-size:12.5px;color:var(--gris);}
   .metaline .sep{color:var(--linea);margin:0 4px;}
   /* ---- centro de mandos: journey de etapas ---- */
   .journey{display:grid;grid-template-columns:repeat(auto-fit,minmax(148px,1fr));gap:8px;margin-top:14px;}
   .etapa{border:1px solid var(--linea);border-radius:10px;padding:9px 11px;background:#fff;}
-  .etapa.hecha{border-color:#2E6B4F;}
-  .etapa.en_curso{border-color:#B07D2B;}
+  .etapa.hecha{border-color:#12855A;}
+  .etapa.en_curso{border-color:#B8860B;}
   .etapa.bloqueada{border-style:dashed;border-color:var(--gris);}
-  .etapa.error{border-color:var(--rojo);background:#FBF1EF;}
+  .etapa.error{border-color:var(--rojo);background:#F4E9DD;}
   .etapa .et-top{display:flex;align-items:center;gap:7px;}
   .etapa .et-dot{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;color:#fff;flex:none;}
   .etapa .et-dot:empty{width:7px;height:7px;}
-  .etapa .et-lbl{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--tinta);}
+  .etapa .et-lbl{font-family:Inter,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--tinta);}
   .etapa.pendiente .et-lbl{color:var(--gris);}
-  .etapa .et-note{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10.5px;color:var(--gris);margin-top:5px;line-height:1.35;}
+  .etapa .et-note{font-family:Inter,Arial,sans-serif;font-size:10.5px;color:var(--gris);margin-top:5px;line-height:1.35;}
   .mesaline{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;}
-  .mesaline .resumen{display:inline-flex;align-items:center;gap:7px;background:#fff;border:1px solid var(--linea);border-radius:999px;padding:6px 13px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11.5px;color:var(--tinta);}
+  .mesaline .resumen{display:inline-flex;align-items:center;gap:7px;background:#fff;border:1px solid var(--linea);border-radius:999px;padding:6px 13px;font-family:Inter,Arial,sans-serif;font-size:11.5px;color:var(--tinta);}
   .mesaline .resumen b{font-weight:700;}
   /* ---- mesa de guiones: calendario quincenal (espejo del del cliente) ---- */
   .mesnav{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;}
-  .mesnav .m{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:13px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;}
-  .mesnav button{background:none;border:1px solid var(--linea);border-radius:8px;padding:10px 16px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:13px;cursor:pointer;}
+  .mesnav .m{font-family:Inter,Arial,sans-serif;font-size:13px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;}
+  .mesnav button{background:none;border:1px solid var(--linea);border-radius:8px;padding:10px 16px;font-family:Inter,Arial,sans-serif;font-size:13px;cursor:pointer;}
   .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:7px;}
-  .cal .dow{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:9.5px;letter-spacing:.12em;color:var(--gris);text-transform:uppercase;text-align:center;padding-bottom:2px;}
-  .cal .dia{min-height:96px;border:1px solid var(--linea);border-radius:8px;padding:8px;background:#fff;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;color:var(--gris);}
+  .cal .dow{font-family:Inter,Arial,sans-serif;font-size:9.5px;letter-spacing:.12em;color:var(--gris);text-transform:uppercase;text-align:center;padding-bottom:2px;}
+  .cal .dia{min-height:96px;border:1px solid var(--linea);border-radius:8px;padding:8px;background:#fff;font-family:Inter,Arial,sans-serif;font-size:11px;color:var(--gris);}
   .cal .dia.q2{background:transparent;border-style:dashed;opacity:.75;}
   .cal .dia.out{background:transparent;border-style:dashed;color:var(--gris-suave);}
   .cal .dia.hoy{border:1.5px solid var(--rojo);}
   .cal .pieza{margin-top:6px;font-size:12px;line-height:1.35;color:var(--tinta);border-top:2px solid var(--linea);padding-top:5px;cursor:pointer;}
   .cal .pieza:hover{background:var(--crema);}
-  .cal .pieza.sel{background:#F5EFDF;outline:1.5px solid var(--tinta);outline-offset:1px;}
+  .cal .pieza.sel{background:#E4E0D8;outline:1.5px solid var(--tinta);outline-offset:1px;}
   .cal .pieza .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:1px;}
-  .cal .pieza .st{display:block;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:8.5px;letter-spacing:.1em;margin-top:3px;text-transform:uppercase;}
-  .leyenda{display:flex;gap:18px;flex-wrap:wrap;margin-top:16px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--gris);}
+  .cal .pieza .st{display:block;font-family:Inter,Arial,sans-serif;font-size:8.5px;letter-spacing:.1em;margin-top:3px;text-transform:uppercase;}
+  .leyenda{display:flex;gap:18px;flex-wrap:wrap;margin-top:16px;font-family:Inter,Arial,sans-serif;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--gris);}
   .leyenda .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;}
   /* ---- ponderaciones (SPEC-PONDERACIONES-ADMIN · F3): matriz de nicho, pesos y fórmula final ---- */
   /* Colores de la clasificación del contrato §1.1: azul oscuro=fuerte · azul claro=medio-fuerte
@@ -144,10 +144,10 @@ const ADMIN_CSS = `
   .pondtable{min-width:880px;}
   .pondtable th{padding:10px 10px 8px 0;}
   .pondtable td{padding:8px 10px 8px 0;}
-  .pondcel{display:block;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12px;line-height:1.45;border-radius:8px;padding:7px 9px;max-width:360px;}
+  .pondcel{display:block;font-family:Inter,Arial,sans-serif;font-size:12px;line-height:1.45;border-radius:8px;padding:7px 9px;max-width:360px;}
   .pondcel b{font-weight:600;}
   .ponddot{display:inline-block;width:10px;height:10px;border-radius:3px;flex:none;}
-  .pondleyenda{display:flex;gap:16px;flex-wrap:wrap;margin:2px 0 10px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--gris);}
+  .pondleyenda{display:flex;gap:16px;flex-wrap:wrap;margin:2px 0 10px;font-family:Inter,Arial,sans-serif;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--gris);}
   .pondpeso{width:86px;padding:7px 8px;font-size:13px;}
   .pondmz{width:110px;padding:8px 10px;font-size:14px;}
   /* ---- móvil: una columna, secciones con scroll-x para tablas anchas, inputs 16px (sin zoom iOS) ---- */
@@ -206,7 +206,7 @@ export function adminLoginPage() {
     <h1 style="font-weight:400;font-size:30px;">Panel interno</h1>
     <form id="f" style="display:flex;gap:10px;width:min(320px,100%);">
       <input name="code" placeholder="Código de acceso" required autocomplete="off" style="flex:1;min-width:0;padding:12px;border:1px solid var(--linea);border-radius:8px;font-size:16px;">
-      <button style="padding:12px 16px;border:none;border-radius:8px;background:var(--tinta);color:var(--crema);font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.14em;">ENTRAR</button>
+      <button style="padding:12px 16px;border:none;border-radius:8px;background:var(--tinta);color:var(--crema);font-family:Inter,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.14em;">ENTRAR</button>
     </form>
     <p id="e" style="color:var(--rojo);font-size:14px;min-height:18px;"></p>
   </main>
@@ -324,7 +324,7 @@ export function adminPage() {
         return '<span class="votoagg">' + esc(f) + ' — <b>' + v.n + '</b></span>';
       }).join(' ');
       $('#tbuzon').innerHTML =
-        (votosAgg ? '<p style="font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:12px;color:var(--gris);margin-bottom:12px;">VOTOS AL ROADMAP: ' + votosAgg + '</p>' : '') +
+        (votosAgg ? '<p style="font-family:Inter,Arial,sans-serif;font-size:12px;color:var(--gris);margin-bottom:12px;">VOTOS AL ROADMAP: ' + votosAgg + '</p>' : '') +
         (rep.length
           ? '<table><tr><th></th><th>Cliente</th><th>Dónde</th><th>Qué</th><th>Fecha</th><th></th></tr>' + rep.map((r) => {
               const [lbl, col] = TIPO_LBL[r.tipo] || ['?', 'var(--gris)'];
@@ -334,7 +334,7 @@ export function adminPage() {
               nota = nota.split(String.fromCharCode(10))[0];
               return '<tr><td><span class="tipochip" style="border-color:' + col + ';color:' + col + ';">' + lbl + '</span></td>' +
                 '<td><b>' + esc(r.client_name) + '</b></td><td class="rend">' + esc(donde || '—') + '</td>' +
-                '<td>' + esc(nota.slice(0, 90)) + (r.status === 'hecho' ? ' <span style="color:#2E6B4F;">' + ico('check') + '</span>' : '') + '</td>' +
+                '<td>' + esc(nota.slice(0, 90)) + (r.status === 'hecho' ? ' <span style="color:#12855A;">' + ico('check') + '</span>' : '') + '</td>' +
                 '<td class="rend">' + esc(String(r.created_at).slice(5, 10)) + '</td>' +
                 '<td>' + (r.status === 'nuevo' ? '<button class="btn sec mini" data-visto="' + r.id + '">Visto ' + ico('check') + '</button>' : '') + '</td></tr>';
             }).join('') + '</table>'
@@ -346,9 +346,9 @@ export function adminPage() {
       const abiertas = todas.filter((l) => l.status !== 'cliente'); // las convertidas viven en «1 · Clientes y fichas»
       const nConv = todas.length - abiertas.length;
       const leads = S.verConvertidas ? todas : abiertas;
-      const chipLead = { recibida: 'var(--gris)', atendida: 'var(--tinta)', call_venta: '#B07D2B', confirmado: '#2E6B4F', cliente: '#2E6B4F' };
+      const chipLead = { recibida: 'var(--gris)', atendida: 'var(--tinta)', call_venta: '#B8860B', confirmado: '#12855A', cliente: '#12855A' };
       $('#tleads').innerHTML =
-        (nConv ? '<p style="font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:12px;color:var(--gris);margin-bottom:12px;"><button class="linkbtn" id="verconv">' + (S.verConvertidas ? 'Ocultar convertidas' : 'Ver también convertidas (' + nConv + ')') + '</button> — los confirmados se gestionan en «1 · Clientes y fichas».</p>' : '') +
+        (nConv ? '<p style="font-family:Inter,Arial,sans-serif;font-size:12px;color:var(--gris);margin-bottom:12px;"><button class="linkbtn" id="verconv">' + (S.verConvertidas ? 'Ocultar convertidas' : 'Ver también convertidas (' + nConv + ')') + '</button> — los confirmados se gestionan en «1 · Clientes y fichas».</p>' : '') +
         (leads.length
         ? '<table><tr><th>Fecha</th><th>Nombre</th><th>Estado</th><th>Contacto</th><th>Marca / nicho</th><th>Mensaje</th><th></th></tr>' + leads.map((l) =>
             '<tr><td class="rend">' + esc(String(l.created_at).slice(5, 10)) + '</td>' +
@@ -421,7 +421,7 @@ export function adminPage() {
     }
     function renderLead() {
       const l = S.lead;
-      const chipCol = { recibida: 'var(--gris)', atendida: 'var(--tinta)', call_venta: '#B07D2B', confirmado: '#2E6B4F', cliente: '#2E6B4F' };
+      const chipCol = { recibida: 'var(--gris)', atendida: 'var(--tinta)', call_venta: '#B8860B', confirmado: '#12855A', cliente: '#12855A' };
       const estados = [['recibida', 'Recibida'], ['atendida', 'Atendida'], ['call_venta', 'Call de venta'], ['confirmado', 'Confirmado']];
       const dato = (k, v) => '<div><label>' + k + '</label><div style="padding:10px 0;font-size:15px;">' + esc(v || '—') + '</div></div>';
       $('#view').innerHTML =
@@ -574,7 +574,7 @@ export function adminPage() {
       const id = esc(String(p.id));
       let shorts = [];
       try { shorts = JSON.parse(p.shorts || '[]'); } catch (_) {}
-      return '<tr data-row="' + id + '" class="ytsub"><td colspan="9" style="background:#FBF8F1;">' +
+      return '<tr data-row="' + id + '" class="ytsub"><td colspan="9" style="background:#F8F4E9;">' +
         '<div class="fichagrid" style="grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;">' +
         '<div><label>Título B · A/B (se publica el de arriba)</label><input data-id="' + id + '" data-f="titulo_b" value="' + esc(p.titulo_b || '') + '"></div>' +
         '<div><label>Tags (una por línea · van al snippet)</label><textarea data-id="' + id + '" data-f="tags" rows="2">' + esc((p.tags || []).join('\\n')) + '</textarea></div>' +
@@ -647,7 +647,7 @@ export function adminPage() {
         '</nav>' +
         '<div class="tabpane" id="tab-resumen">' +
         (c.ficha_estado === 'propuesta' && c.ficha_propuesta
-          ? '<section style="border-color:#B07D2B;"><h2>Propuesta del agente (revisar)</h2><div id="fpropbox"><p style="color:var(--gris);">Cargando…</p></div></section>'
+          ? '<section style="border-color:#B8860B;"><h2>Propuesta del agente (revisar)</h2><div id="fpropbox"><p style="color:var(--gris);">Cargando…</p></div></section>'
           : '') +
         '<section><h2>Centro de mandos · pipeline y acción del momento</h2><div id="mandosbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
         '</div>' +
@@ -667,7 +667,7 @@ export function adminPage() {
           '<div class="t"><div class="n">' + fmtK(S.D.totales.alcance) + '</div><div class="k">alcance</div></div>' +
           '<div class="t"><div class="n">' + fmtK(S.D.totales.likes) + '</div><div class="k">likes</div></div>' +
           '<div class="t"><div class="n">' + fmtK(S.D.totales.compartidos) + '</div><div class="k">compartidos</div></div></div>' +
-          '<div class="top3"><b style="font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:10px;letter-spacing:.14em;color:var(--gris);">TOP 3</b><br>' +
+          '<div class="top3"><b style="font-family:Inter,Arial,sans-serif;font-size:10px;letter-spacing:.14em;color:var(--gris);">TOP 3</b><br>' +
           (S.D.top.length ? S.D.top.map((p, i) => '<span class="i">' + (i + 1) + 'º</span>' + esc(p.day) + ' — ' + esc(p.title) + ' <span style="color:var(--gris);">(' + fmtK(p.views) + ' vistas)</span>').join('<br>') : '<span style="color:var(--gris);">Sin publicaciones con datos aún.</span>') + '</div></section>' +
         '<section><h2>Plan mensual · redacción en tabla</h2>' + contenido + '</section>' +
         '</div>' +
@@ -977,7 +977,7 @@ export function adminPage() {
           '<td>' + esc(x.nombre || '') + '</td>' +
           '<td><a class="reflink" target="_blank" rel="noopener" href="' + esc(refUrl(x.handle)) + '">perfil</a></td></tr>';
         box.innerHTML =
-          '<p style="font-size:15px;color:#2E6B4F;">' + ico('check') + ' Referentes aprobados — fijados para el análisis de guiones y la skill del nicho.</p>' +
+          '<p style="font-size:15px;color:#12855A;">' + ico('check') + ' Referentes aprobados — fijados para el análisis de guiones y la skill del nicho.</p>' +
           '<label style="margin-top:12px;">Fiables (análisis profundo)</label>' +
           '<div class="scrollx"><table><thead><tr><th style="width:18%;">Handle</th><th style="width:12%;">Plataforma</th><th style="width:30%;">Perfil</th><th style="width:40%;">Por qué es fiable</th></tr></thead><tbody>' +
           d.fiables.map(filaRef).join('') + '</tbody></table></div>' +
@@ -1270,11 +1270,11 @@ export function adminPage() {
       const tipsVal = (k) => (Array.isArray(tips[k]) ? tips[k] : []);
       const editando = estado === 'propuesta' || (S.fcl && S.fcl.edit);
       const chip = (t, col) => '<span class="tipochip" style="border-color:' + col + ';color:' + col + ';">' + t + '</span>';
-      const estLinea = estado === 'propuesta' ? chip('PROPUESTA — pendiente de tu aprobación', '#B07D2B')
-        : estado === 'aprobada' ? chip('APROBADA — alimenta al redactor', '#2E6B4F')
+      const estLinea = estado === 'propuesta' ? chip('PROPUESTA — pendiente de tu aprobación', '#B8860B')
+        : estado === 'aprobada' ? chip('APROBADA — alimenta al redactor', '#12855A')
         : estado === 'descartada' ? chip('DESCARTADA', 'var(--gris)')
         : chip('SIN RESOLVER', 'var(--gris)');
-      const COL_V = { fuerte: '#2E6B4F', medio: '#B07D2B', debil: '#B7410E', 'débil': '#B7410E', flojo: '#f97316' };
+      const COL_V = { fuerte: '#12855A', medio: '#B8860B', debil: '#726329', 'débil': '#726329', flojo: '#f97316' };
       const chipVerdicto = (x) => { if (!x) return ''; const col = COL_V[String(x).toLowerCase()] || 'var(--gris)'; return '<span class="tipochip" style="border-color:' + col + ';color:' + col + ';">' + esc(String(x).toUpperCase()) + '</span>'; };
       const filaVid = (v) => {
         const h = v.hook || {}, es = v.estructura_guion || v.estructura || {}, ct = v.cta || {};
@@ -1358,8 +1358,8 @@ export function adminPage() {
     // Máquina de estados: '' → recoleccion → informe → perfil → playbook → estrategia →
     // redaccion → plan_propuesto → plan_enviado → forense (vuelve a '' al cerrar el ciclo).
     const ETAPA_EST = {
-      hecha: { col: '#2E6B4F', icono: 'check', lbl: 'HECHA' },
-      en_curso: { col: '#B07D2B', icono: 'refresco', lbl: 'EN CURSO' },
+      hecha: { col: '#12855A', icono: 'check', lbl: 'HECHA' },
+      en_curso: { col: '#B8860B', icono: 'refresco', lbl: 'EN CURSO' },
       pendiente: { col: 'var(--gris-suave)', icono: '', lbl: 'PENDIENTE' },
       bloqueada: { col: 'var(--gris)', icono: 'candado', lbl: 'BLOQUEADA' },
       error: { col: 'var(--rojo)', icono: 'alerta', lbl: 'ERROR' },
@@ -1393,7 +1393,7 @@ export function adminPage() {
       const c = S.D.client;
       const estado = M.client.pipeline_status || '';
       const esError = (M.client.pipeline_note || '').indexOf('ERROR:') === 0;
-      const colChip = esError ? 'var(--rojo)' : (['plan_enviado', 'forense'].indexOf(estado) !== -1 ? '#2E6B4F' : (estado ? '#B07D2B' : 'var(--gris)'));
+      const colChip = esError ? 'var(--rojo)' : (['plan_enviado', 'forense'].indexOf(estado) !== -1 ? '#12855A' : (estado ? '#B8860B' : 'var(--gris)'));
       const etapas = (M.etapas || []).map((e) => {
         const d = ETAPA_EST[e.estado] || ETAPA_EST.pendiente;
         return '<div class="etapa ' + esc(e.estado) + '"' + (e.note ? ' title="' + esc(e.note) + '"' : '') + '>' +
@@ -1433,7 +1433,7 @@ export function adminPage() {
             ((S.D.recoleccion || []).length
               ? '<label style="margin-top:16px;">Tareas de recolección</label>' +
                 (S.D.recoleccion || []).map((r) => {
-                  const col = r.estado === 'hecha' ? '#2E6B4F' : '#B07D2B';
+                  const col = r.estado === 'hecha' ? '#12855A' : '#B8860B';
                   return '<div class="refitem"><span class="tipochip" style="border-color:' + col + ';color:' + col + ';">' + (r.estado === 'hecha' ? 'HECHA' : 'PENDIENTE') + '</span>' +
                     (r.tipo === 'cliente' ? ' <span class="tipochip" style="border-color:var(--tinta);">CLIENTE</span>' : '') + esc(r.handle) +
                     (r.plataforma ? ' <span class="hint" style="display:inline;">' + esc(r.plataforma) + '</span>' : '') +
@@ -1541,9 +1541,9 @@ export function adminPage() {
       if (!S.estr) S.estr = { medios: medios.slice() };
       const est = c.estrategia_estado || '';
       const estChip = est === 'confirmada'
-        ? '<span class="tipochip" id="estr_estchip" style="border-color:#2E6B4F;color:#2E6B4F;">CONFIRMADA</span>'
+        ? '<span class="tipochip" id="estr_estchip" style="border-color:#12855A;color:#12855A;">CONFIRMADA</span>'
         : est === 'propuesta'
-          ? '<span class="tipochip" id="estr_estchip" style="border-color:#B07D2B;color:#B07D2B;">PROPUESTA DEL AGENTE</span>'
+          ? '<span class="tipochip" id="estr_estchip" style="border-color:#B8860B;color:#B8860B;">PROPUESTA DEL AGENTE</span>'
           : '<span class="tipochip" id="estr_estchip" style="border-color:var(--gris);color:var(--gris);">SIN ESTRATEGIA</span>';
       box.innerHTML =
         '<div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;">' + estChip +
@@ -1573,7 +1573,7 @@ export function adminPage() {
             body: JSON.stringify({ medios: S.estr.medios, funnel: $('#estr_funnel').value, confirmar: true }) });
           S.D.client.estrategia_estado = 'confirmada';
           const chip = $('#estr_estchip');
-          if (chip) { chip.textContent = 'CONFIRMADA'; chip.style.borderColor = '#2E6B4F'; chip.style.color = '#2E6B4F'; }
+          if (chip) { chip.textContent = 'CONFIRMADA'; chip.style.borderColor = '#12855A'; chip.style.color = '#12855A'; }
           fb('#estr_fb', 'Estrategia guardada y confirmada', true);
         } catch (e) { fb('#estr_fb', e.message, false); }
       };
@@ -1583,7 +1583,7 @@ export function adminPage() {
       if (!box) return;
       box.innerHTML = MEDIOS_BASE.concat(S.estr.medios.filter((m) => MEDIOS_BASE.indexOf(m) === -1)).map((m) => {
         const on = S.estr.medios.indexOf(m) !== -1;
-        return '<button type="button" data-estrchip="' + esc(m) + '" style="border:1.5px solid ' + (on ? 'var(--tinta)' : 'var(--linea)') + ';background:' + (on ? '#F5EFDF' : '#fff') + ';color:' + (on ? 'var(--tinta)' : 'var(--gris)') + ';border-radius:999px;padding:6px 14px;margin:0 8px 8px 0;font-family:&quot;Helvetica Neue&quot;,Helvetica,Arial,sans-serif;font-size:12px;cursor:pointer;">' + (on ? ico('check') + ' ' : '+ ') + esc(m) + '</button>';
+        return '<button type="button" data-estrchip="' + esc(m) + '" style="border:1.5px solid ' + (on ? 'var(--tinta)' : 'var(--linea)') + ';background:' + (on ? '#E4E0D8' : '#fff') + ';color:' + (on ? 'var(--tinta)' : 'var(--gris)') + ';border-radius:999px;padding:6px 14px;margin:0 8px 8px 0;font-family:Inter,Arial,sans-serif;font-size:12px;cursor:pointer;">' + (on ? ico('check') + ' ' : '+ ') + esc(m) + '</button>';
       }).join('');
       box.querySelectorAll('[data-estrchip]').forEach((b) => b.onclick = () => {
         const m = b.dataset.estrchip;
@@ -1669,7 +1669,7 @@ export function adminPage() {
       const c = pondCelda(r, k);
       if (!c.tipo && !c.extra && !c.grupo) return '<span style="color:var(--gris-suave);">—</span>';
       const d = POND_EST[c.est];
-      const col = d ? d.col : '#EFEADF';
+      const col = d ? d.col : '#E4E0D8';
       const fg = d ? d.fg : 'var(--gris)';
       return '<span class="pondcel" style="background:' + col + ';color:' + fg + ';">' +
         (c.tipo ? '<b>' + esc(c.tipo) + '</b>' : '') +
@@ -1733,11 +1733,11 @@ export function adminPage() {
       const conf = est === 'confirmada';
       const porFirmar = conf || est === 'cambios_pendientes';
       const chip = conf
-        ? '<span class="tipochip" style="border-color:#2E6B4F;color:#2E6B4F;">CONFIRMADA</span>'
+        ? '<span class="tipochip" style="border-color:#12855A;color:#12855A;">CONFIRMADA</span>'
         : (est === 'cambios_pendientes'
-          ? '<span class="tipochip" style="border-color:#B07D2B;color:#B07D2B;">CAMBIOS POR FIRMAR</span>'
+          ? '<span class="tipochip" style="border-color:#B8860B;color:#B8860B;">CAMBIOS POR FIRMAR</span>'
           : (est === 'propuesta'
-            ? '<span class="tipochip" style="border-color:#B07D2B;color:#B07D2B;">PROPUESTA — POR CONFIRMAR</span>'
+            ? '<span class="tipochip" style="border-color:#B8860B;color:#B8860B;">PROPUESTA — POR CONFIRMAR</span>'
             : '<span class="tipochip" style="border-color:var(--gris);color:var(--gris);">SIN PROPUESTA</span>'));
       const huecosHtml = huecos.length
         ? '<label style="margin-top:16px;">Huecos declarados (lo que no consta — no se rellena)</label>' +
@@ -1915,7 +1915,7 @@ export function adminPage() {
       }
       box.innerHTML =
         (st === 'confirmed'
-          ? '<p style="color:#2E6B4F;font-size:14px;margin-bottom:10px;">' + ico('check') + ' Estilo confirmado — se aplica a todos los guiones.</p>'
+          ? '<p style="color:#12855A;font-size:14px;margin-bottom:10px;">' + ico('check') + ' Estilo confirmado — se aplica a todos los guiones.</p>'
           : '<p style="color:var(--rojo);font-size:14px;margin-bottom:10px;">' + ico('alerta') + ' Propuesta pendiente de confirmar en la llamada.</p>') +
         '<video controls preload="metadata" src="/api/admin/style-ref/' + S.cid + '" style="width:100%;max-width:480px;border-radius:10px;background:var(--tinta);aspect-ratio:16/9;"></video>' +
         '<label style="display:block;margin-top:16px;">Propuesta de estilo para este cliente</label>' +
@@ -2128,7 +2128,7 @@ export function adminPage() {
         };
         return;
       }
-      const CHIP = { pagado: ['#2E6B4F', 'PAGADO'], pendiente: ['#B07D2B', 'PENDIENTE'], '': ['var(--gris)', 'SIN ESTADO'] };
+      const CHIP = { pagado: ['#12855A', 'PAGADO'], pendiente: ['#B8860B', 'PENDIENTE'], '': ['var(--gris)', 'SIN ESTADO'] };
       const [col, lbl] = CHIP[fila.pago_status] || CHIP[''];
       const planSel = fila.pago_plan || '';
       box.innerHTML =
@@ -2211,11 +2211,11 @@ export function adminPage() {
     // del gestor como contexto del redactor) o edición manual en la tabla de la ficha.
     const MESES_ADM = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
     const REV_CHIP = {
-      pendiente: ['#B07D2B', 'PENDIENTE'],
-      aprobado: ['#2E6B4F', 'APROBADA'],
+      pendiente: ['#B8860B', 'PENDIENTE'],
+      aprobado: ['#12855A', 'APROBADA'],
       rechazado: ['var(--rojo)', 'RECHAZADA'],
     };
-    const DOT_STAGE = { educar: '#8B8894', entretener: '#B3362B', conectar: '#14131A', convertir: '#B07D2B' };
+    const DOT_STAGE = { educar: '#8A867D', entretener: '#C0392B', conectar: '#413326', convertir: '#B8860B' };
     const hoyMadrid = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Madrid' });
     async function abrirMesa(cid) {
       S.view = 'mesa'; S.cid = null; S.D = null; S.lid = null; S.lead = null;
@@ -2294,9 +2294,9 @@ export function adminPage() {
         const temaP = String(sel.tema || '').slice(0, 70);
         const chipsPieza = (sel.hook_tipo || temaP || sel.cta_tipo || sel.accion_estrategia)
           ? '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px;">' +
-            (sel.hook_tipo ? '<span class="tipochip" style="border-color:#1E4B7A;color:#1E4B7A;">HOOK ' + esc(sel.hook_tipo) + '</span>' : '') +
+            (sel.hook_tipo ? '<span class="tipochip" style="border-color:#2A6BA8;color:#2A6BA8;">HOOK ' + esc(sel.hook_tipo) + '</span>' : '') +
             (temaP ? '<span class="tipochip" style="border-color:var(--linea);color:var(--gris);">TEMA ' + esc(temaP) + '</span>' : '') +
-            (sel.cta_tipo ? '<span class="tipochip" style="border-color:#B07D2B;color:#B07D2B;">CTA ' + esc(sel.cta_tipo) + '</span>' : '') +
+            (sel.cta_tipo ? '<span class="tipochip" style="border-color:#B8860B;color:#B8860B;">CTA ' + esc(sel.cta_tipo) + '</span>' : '') +
             (sel.accion_estrategia ? '<span class="rend">acción de estrategia: <b>' + esc(sel.accion_estrategia) + '</b></span>' : '') +
             '</div>'
           : '';
@@ -2339,7 +2339,7 @@ export function adminPage() {
         '<div class="mesnav"><button id="pmesa">←</button><div class="m">' + MESES_ADM[mm - 1] + ' ' + y + '</div><button id="nmesa">→</button></div>' +
         '<div class="cal">' + cells + '</div>' +
         '<div class="leyenda">' + Object.keys(STAGE).map((k) => '<span><span class="dot" style="background:' + DOT_STAGE[k] + '"></span>' + STAGE[k] + '</span>').join('') +
-          '<span><span class="dot" style="background:#B07D2B"></span>pendiente</span><span><span class="dot" style="background:#2E6B4F"></span>aprobada</span><span><span class="dot" style="background:var(--rojo)"></span>rechazada</span></div>' +
+          '<span><span class="dot" style="background:#B8860B"></span>pendiente</span><span><span class="dot" style="background:#12855A"></span>aprobada</span><span><span class="dot" style="background:var(--rojo)"></span>rechazada</span></div>' +
         (q ? '' : '<p class="hint" style="margin-top:12px;">Cuando la redacción proponga piezas, aparecerán aquí como PENDIENTES para que las apruebes.</p>') +
         '<div style="margin-top:22px;" id="mesa_detalle">' + detalle + '</div>' +
         '<div class="fb" id="mesa_fb"></div>';
@@ -2446,7 +2446,7 @@ export function adminPage() {
       const m = p.metrics || {};
       const din = p.dinero || {};
       const apr = !!f.aprobada;
-      const colEstado = apr ? '#2E6B4F' : (f.revisada ? '#B07D2B' : 'var(--gris)');
+      const colEstado = apr ? '#12855A' : (f.revisada ? '#B8860B' : 'var(--gris)');
       const fila = (k, l) => '<div class="razgrid"><div class="rlbl">' + l + '</div>' +
         '<div style="font-size:14px;line-height:1.45;">' + esc(rz[k] || '—') + '</div>' +
         '<select class="vsel" data-fver="' + k + '" data-fpiece="' + p.piece_id + '">' +
@@ -2480,7 +2480,7 @@ export function adminPage() {
       const t = F.totales || {};
       const bloques = (F.clientes || []).map((c) => {
         const piezas = (c.piezas || []).map(tarjetaForense).join('');
-        const col = c.abierto ? '#B07D2B' : '#2E6B4F';
+        const col = c.abierto ? '#B8860B' : '#12855A';
         return '<section><h2>' + esc(c.name) + '</h2>' +
           '<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:16px;">' +
             '<span class="tipochip" style="border-color:' + col + ';color:' + col + ';">' + (c.abierto ? 'CICLO ABIERTO' : 'CICLO CERRADO') + '</span>' +

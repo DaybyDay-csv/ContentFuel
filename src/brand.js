@@ -1,34 +1,72 @@
-// brand.js — tokens de marca DaybyDay + helpers de página (compartido cliente/admin)
+// brand.js — tokens de marca content.fuel + helpers de página (compartido cliente/admin)
+// Canon: guía visual v1.2 (06-10) + branding/dossier/recursos/tokens.css.
+// Regla dura del canon: Bodoni Moda SOLO display ≥28px; Inter todo lo que se lee;
+// datos en Inter con cifras tabulares; el oro viejo es acento de acción, nunca texto sobre claro.
 
 export const T = {
-  crema: "#FAF8F3", tinta: "#14131A", elevado: "#1C1B24",
-  gris: "#6E6C75", grisSuave: "#A9A6B0", linea: "#DCD8CE", rojo: "#B3362B",
+  crema: "#F8F4E9", marca: "#413326", carbon: "#17161C",
+  tinta: "#413326",      // texto sobre crema = grafito marrón (la pareja de la marca)
+  elevado: "#17161C",    // superficie oscura = carbón (la base oscura del sistema)
+  hueso: "#E4E0D8", piedra: "#8A867D", oro: "#B8860B", bronce: "#726329",
+  esmeralda: "#12855A", azul: "#2A6BA8", teal: "#1E8A9E", ciruela: "#A569BD",
+  rojo: "#C0392B",
+  gris: "#8A867D", grisSuave: "#8A867D", linea: "#E4E0D8",
 };
 
-export const LOGO_SVG = `<svg width="34" height="34" viewBox="0 0 200 200" fill="none" aria-hidden="true">
-  <circle cx="100" cy="100" r="41.5" stroke="currentColor" stroke-width="14"/>
-  <circle cx="141.5" cy="100" r="13" fill="currentColor"/><circle cx="124.4" cy="133.6" r="13" fill="currentColor"/>
-  <circle cx="92.8" cy="140.9" r="13" fill="currentColor"/><circle cx="64.4" cy="121.4" r="13" fill="currentColor"/>
-  <circle cx="64.1" cy="79.3" r="13" fill="currentColor"/><circle cx="92.8" cy="59.1" r="13" fill="currentColor"/>
-  <circle cx="124.4" cy="66.4" r="13" fill="currentColor"/><circle cx="100" cy="100" r="13" fill="currentColor"/>
-</svg>`;
+// El logotipo: el medidor (aro + aguja + hub) y la F glifo dibujado — maestro positivo sin tile,
+// una tinta currentColor (sobre claro va en marrón, sobre oscuro hereda el crema del padre).
+// bbox del arte según canon: 220 × 112 aprox → viewBox recortada al arte.
+export const LOGO_SVG = `<svg width="38" height="19" viewBox="33.5 79.5 188 96" fill="none" aria-hidden="true"><g transform="translate(6.65 23.75) scale(0.85)"><path d="M 44 152 A 74 74 0 0 1 174.69 104.43" stroke="currentColor" stroke-width="24"/><path d="M 118 152 L 180 152" stroke="currentColor" stroke-width="22"/><circle cx="118" cy="152" r="21" fill="currentColor"/><path fill="currentColor" d="M 0 2.5 Q 0 0 2.5 0 L 45.5 0 Q 48 0 48 2.5 L 48 13.5 Q 48 16 45.5 16 L 18.5 16 Q 16 16 16 18.5 L 16 21.5 Q 16 24 18.5 24 L 31.5 24 Q 34 24 34 26.5 L 34 37.5 Q 34 40 31.5 40 L 18.5 40 Q 16 40 16 42.5 L 16 55.5 Q 16 58 13.5 58 L 2.5 58 Q 0 58 0 55.5 L 0 2.5 Z" transform="translate(204 120)"/></g></svg>`;
+
+// Las fases del indicador — bajo (reposo) · medio (en marcha) · full (al publicar).
+// El canon: la aguja barre el dial y la F es el depósito (contorno → hasta la barra media → entera).
+// La fase full admite tinta oro (acento oficial de la publicación).
+const FASE_ARO = '<path d="M 44 152 A 74 74 0 0 1 174.69 104.43" stroke="C" stroke-width="24"/>';
+const FASE_F_CONTORNO = '<path d="M 0 2.5 Q 0 0 2.5 0 L 45.5 0 Q 48 0 48 2.5 L 48 13.5 Q 48 16 45.5 16 L 18.5 16 Q 16 16 16 18.5 L 16 21.5 Q 16 24 18.5 24 L 31.5 24 Q 34 24 34 26.5 L 34 37.5 Q 34 40 31.5 40 L 18.5 40 Q 16 40 16 42.5 L 16 55.5 Q 16 58 13.5 58 L 2.5 58 Q 0 58 0 55.5 L 0 2.5 Z" fill="none" stroke="C" stroke-width="4" transform="translate(204 121)"/>';
+const FASE_F_MEDIA = '<path d="M 0 24 L 34 24 L 34 40 L 16 40 L 16 58 L 0 58 Z" fill="C" transform="translate(204 121)"/>';
+const FASE_F_LLENA = '<path fill="C" d="M 0 2.5 Q 0 0 2.5 0 L 45.5 0 Q 48 0 48 2.5 L 48 13.5 Q 48 16 45.5 16 L 18.5 16 Q 16 16 16 18.5 L 16 21.5 Q 16 24 18.5 24 L 31.5 24 Q 34 24 34 26.5 L 34 37.5 Q 34 40 31.5 40 L 18.5 40 Q 16 40 16 42.5 L 16 55.5 Q 16 58 13.5 58 L 2.5 58 Q 0 58 0 55.5 L 0 2.5 Z" transform="translate(204 120)"/>';
+const FASE_AGUJA = {
+  bajo: '<path d="M 118 152 L 66 152" stroke="C" stroke-width="22"/>',
+  medio: '<path d="M 118 152 L 118 100" stroke="C" stroke-width="22"/>',
+  full: '<path d="M 118 152 L 180 152" stroke="C" stroke-width="22"/>',
+};
+const FASE_DEPOSITO = {
+  bajo: FASE_F_CONTORNO,
+  medio: FASE_F_CONTORNO + FASE_F_MEDIA,
+  full: FASE_F_LLENA,
+};
+export function faseSVG(fase = "full", color = "#413326", ancho = 30) {
+  const c = FASE_AGUJA[fase] ? color : "#413326";
+  const f = FASE_AGUJA[fase] ? fase : "full";
+  const aguja = FASE_AGUJA[f].replaceAll("C", c);
+  return `<svg width="${ancho}" height="${Math.round(ancho / 1.96)}" viewBox="33.5 79.5 188 96" fill="none" aria-hidden="true"><g transform="translate(6.65 23.75) scale(0.85)">${FASE_ARO.replaceAll("C", c)}${aguja}<circle cx="118" cy="152" r="21" fill="${c}"/>${FASE_DEPOSITO[f].replaceAll("C", c)}</g></svg>`;
+}
+
+// Favicon oficial: el medidor sin F sobre tile marrón (el corte del canon: <48px sin F).
+export const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256"><title>content.fuel</title><rect width="256" height="256" rx="52" fill="#413326"/><g transform="translate(-15 4)"><path d="M 44 152 A 74 74 0 0 1 174.69 104.43" fill="none" stroke="#F8F4E9" stroke-width="24"/><path d="M 118 152 L 180 152" fill="none" stroke="#F8F4E9" stroke-width="22"/><circle cx="118" cy="152" r="21" fill="#F8F4E9"/></g></svg>`;
 
 export const BRAND_CSS = `
   :root{
-    --crema:#FAF8F3; --tinta:#14131A; --elevado:#1C1B24;
-    --gris:#6E6C75; --gris-suave:#A9A6B0; --linea:#DCD8CE; --rojo:#B3362B;
+    --crema:#F8F4E9; --tinta:#413326; --carbon:#17161C; --elevado:#17161C;
+    --marca:#413326; --hueso:#E4E0D8; --piedra:#8A867D; --oro:#B8860B; --bronce:#726329; --esmeralda:#12855A;
+    --gris:#8A867D; --gris-suave:#8A867D; --linea:#E4E0D8; --rojo:#C0392B;
+    --azul:#2A6BA8; --teal:#1E8A9E; --ciruela:#A569BD;
+    --display:'Bodoni Moda', Georgia, serif;
   }
   *{margin:0;padding:0;box-sizing:border-box;}
   html,body{background:var(--crema);color:var(--tinta);}
-  body{font-family:'Source Serif 4', Georgia, serif;}
-  .mono{font-family:'Helvetica Neue', Helvetica, Arial, sans-serif;}
-  h1,h2,h3{font-family:'Source Serif 4', Georgia, serif;}
+  body{font-family:Inter,Arial,sans-serif;}
+  .mono{font-family:Inter,Arial,sans-serif;}
+  h1,h2,h3{margin:0;font-weight:700;}
+  h1{font-family:var(--display);font-weight:700;letter-spacing:-.01em;}
+  h2,h3{font-family:Inter,Arial,sans-serif;}
+  .display{font-family:var(--display);font-weight:700;}
+  .num{font-variant-numeric:tabular-nums;}
   a{color:inherit;}
   button{font-family:inherit;cursor:pointer;}
   input,select,textarea{font-family:inherit;color:inherit;}
-  ::selection{background:var(--tinta);color:var(--crema);}
-  :focus-visible{outline:2px solid var(--tinta);outline-offset:2px;border-radius:4px;}
-  h1,h2,h3{margin:0;font-weight:500;}
+  ::selection{background:var(--marca);color:var(--crema);}
+  :focus-visible{outline:2px solid var(--oro);outline-offset:2px;border-radius:4px;}
 `;
 
 export function head(title, extraCss = "", meta = "") {
@@ -37,11 +75,13 @@ export function head(title, extraCss = "", meta = "") {
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#FAF8F3">
+<meta name="theme-color" content="#F8F4E9">
 <title>${title}</title>
 ${meta}
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,400;0,6..96,500;0,6..96,700;1,6..96,500&family=Inter:wght@400;500;600;700;800&display=swap">
 
 <style>${BRAND_CSS}${extraCss}</style>
 </head>`;
@@ -80,7 +120,15 @@ export function ico(nombre, tam = 16) {
 // mismo helper para el <script> inline de las páginas (el navegador no importa módulos ESM)
 export const ICO_RUNTIME = `const ICONOS = ${JSON.stringify(ICONOS)};
     const ICO_ATTRS = '${ICO_ATTRS}';
-    const ico = (n, s) => { const p = ICONOS[n]; return p ? '<svg width="' + (s || 16) + '" height="' + (s || 16) + '" ' + ICO_ATTRS + '>' + p + '</svg>' : ''; };`;
+    const ico = (n, s) => { const p = ICONOS[n]; return p ? '<svg width="' + (s || 16) + '" height="' + (s || 16) + '" ' + ICO_ATTRS + '>' + p + '</svg>' : ''; };
+    const FASE_AGUJA_RT = { bajo: 'M 118 152 L 66 152', medio: 'M 118 152 L 118 100', full: 'M 118 152 L 180 152' };
+    const faseSVG = (fase, color, ancho) => {
+      const f = FASE_AGUJA_RT[fase] ? fase : 'full'; const c = color || '#413326'; const a = ancho || 30;
+      const fLlena = 'M 0 2.5 Q 0 0 2.5 0 L 45.5 0 Q 48 0 48 2.5 L 48 13.5 Q 48 16 45.5 16 L 18.5 16 Q 16 16 16 18.5 L 16 21.5 Q 16 24 18.5 24 L 31.5 24 Q 34 24 34 26.5 L 34 37.5 Q 34 40 31.5 40 L 18.5 40 Q 16 40 16 42.5 L 16 55.5 Q 16 58 13.5 58 L 2.5 58 Q 0 58 0 55.5 L 0 2.5 Z';
+      const fContorno = '<path d="' + fLlena + '" fill="none" stroke="' + c + '" stroke-width="4" transform="translate(204 121)"/>';
+      const deposito = f === 'bajo' ? fContorno : (f === 'medio' ? fContorno + '<path d="M 0 24 L 34 24 L 34 40 L 16 40 L 16 58 L 0 58 Z" fill="' + c + '" transform="translate(204 121)"/>' : '<path d="' + fLlena + '" fill="' + c + '" transform="translate(204 120)"/>');
+      return '<svg width="' + a + '" height="' + Math.round(a / 1.96) + '" viewBox="33.5 79.5 188 96" fill="none" aria-hidden="true"><g transform="translate(6.65 23.75) scale(0.85)"><path d="M 44 152 A 74 74 0 0 1 174.69 104.43" stroke="' + c + '" stroke-width="24"/><path d="' + FASE_AGUJA_RT[f] + '" stroke="' + c + '" stroke-width="22"/><circle cx="118" cy="152" r="21" fill="' + c + '"/>' + deposito + '</g></svg>';
+    };`;
 
 export const STAGE_LABELS = {
   educar: "EDUCAR", entretener: "ENTRETENER", conectar: "CONECTAR", convertir: "CONVERTIR",

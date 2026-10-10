@@ -46,7 +46,7 @@
 //                    /api/admin/tiktok/draft/:pieceId (trigger manual de prueba; el post real se cablea
 //                    a la cola tipo social-queue cuando pase el audit).
 
-import { head, ico } from "./brand.js";
+import { head, ico, FAVICON_SVG } from "./brand.js";
 import { loginPage, appPage, landingPage, privacyPage, termsPage } from "./pages-client.js";
 import { adminLoginPage, adminPage } from "./pages-admin.js";
 
@@ -1474,6 +1474,7 @@ async function handle(req, env, ctx) {
   if (method === "GET" && pathname === "/") {
     return new Response(landingPage(), { headers: { "content-type": "text/html; charset=utf-8" } });
   }
+  if (method === "GET" && pathname === "/favicon.svg") return new Response(FAVICON_SVG, { headers: { "content-type": "image/svg+xml; charset=utf-8", "cache-control": "public, max-age=86400" } });
   if (method === "GET" && pathname === "/login") return new Response(loginPage(), { headers: { "content-type": "text/html; charset=utf-8" } });
   if (method === "GET" && pathname === "/privacidad") return new Response(privacyPage(), { headers: { "content-type": "text/html; charset=utf-8" } });
   if (method === "GET" && pathname === "/terminos") return new Response(termsPage(), { headers: { "content-type": "text/html; charset=utf-8" } });

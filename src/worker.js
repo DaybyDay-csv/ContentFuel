@@ -1259,22 +1259,30 @@ async function resyncCal(db, env, ctx, clientId) {
   })());
 }
 
+// Hostnames que sirven este producto. El apex es el canónico (10-10-2026: content-fuel.com);
+// los .daybydayconsulting.com son los dominios de nacimiento y siguen sirviendo /api/*.
+const PRODUCT_HOSTS = /^(content-fuel\.com|(?:contenido|contentflow|contentfuel)\.daybydayconsulting\.com)$/;
+
 function baseDe(req, env) {
   // Base para redirect_uri de OAuth: el hostname REAL de la petición si es uno de los
   // dominios del producto (así el flujo viejo sigue casando con su redirect_uri registrado
   // mientras los paneles externos se actualizan), o el canónico PUBLIC_BASE si no.
+  // (www no está aquí: www.content-fuel.com redirige SIEMPRE al apex antes de llegar a OAuth.)
   const h = new URL(req.url).hostname;
-  return /^(contenido|contentflow|contentfuel)\.daybydayconsulting\.com$/.test(h) ? `https://${h}` : env.PUBLIC_BASE;
+  return PRODUCT_HOSTS.test(h) ? `https://${h}` : env.PUBLIC_BASE;
 }
 
 async function handle(req, env, ctx) {
   const { pathname, hostname } = new URL(req.url);
-  // Migración de dominio (07-10-2026): canónico = contentfuel. Los hostnames viejos redirigen
-  // el tráfico humano (301), pero /api/* se sirve DIRECTO en el viejo para no romper:
+  // Migración de dominio (10-10-2026): canónico = content-fuel.com. Los hostnames viejos
+  // redirigen el tráfico humano (301), pero /api/* se sirve DIRECTO en el viejo para no romper:
   //  · callbacks OAuth con redirect_uri registrado en las apps (Meta/Google/Azure/TikTok),
   //  · hooks de n8n y del runner (un 301 pierde el header de auth y la petición muere en 401).
-  const CANON_HOST = 'contentfuel.daybydayconsulting.com';
-  if ((hostname === 'contenido.daybydayconsulting.com' || hostname === 'contentflow.daybydayconsulting.com') && !pathname.startsWith('/api/')) {
+  const CANON_HOST = 'content-fuel.com';
+  if (hostname === 'www.content-fuel.com') {
+    return new Response(null, { status: 301, headers: { location: `https://${CANON_HOST}` + pathname + (u2(req.url).search || '') } });
+  }
+  if ((hostname === 'contenido.daybydayconsulting.com' || hostname === 'contentflow.daybydayconsulting.com' || hostname === 'contentfuel.daybydayconsulting.com') && !pathname.startsWith('/api/')) {
     return new Response(null, { status: 301, headers: { location: `https://${CANON_HOST}` + pathname + (u2(req.url).search || '') } });
   }
   const db = env.DB;

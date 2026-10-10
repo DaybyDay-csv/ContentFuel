@@ -3,10 +3,13 @@ main = "src/worker.js"
 compatibility_date = "2026-09-01"
 workers_dev = true
 
-# Dominio propio (crea el DNS automáticamente en la zona daybydayconsulting.com).
-# 07-10-2026: canónico = contentfuel. Los dos hostnames viejos se mantienen enrutados
-# (el worker sirve /api/* en todos y redirige el tráfico humano al canónico).
+# Dominios propios (custom_domain crea el DNS automáticamente en cada zona).
+# 10-10-2026: canónico = content-fuel.com (zona propia). Los tres hostnames de
+# daybydayconsulting.com se mantienen enrutados (el worker sirve /api/* en todos
+# y redirige el tráfico humano al canónico; www.content-fuel.com 301 al apex).
 routes = [
+  { pattern = "content-fuel.com", custom_domain = true },
+  { pattern = "www.content-fuel.com", custom_domain = true },
   { pattern = "contentfuel.daybydayconsulting.com", custom_domain = true },
   { pattern = "contentflow.daybydayconsulting.com", custom_domain = true },
   { pattern = "contenido.daybydayconsulting.com", custom_domain = true }
@@ -28,6 +31,6 @@ bucket_name = "portal-drops"
 send_email = [{ name = "SEND_EMAIL" }]
 
 [vars]
-PUBLIC_BASE = "https://contentfuel.daybydayconsulting.com"
+PUBLIC_BASE = "https://content-fuel.com"
 PABLO_CONTACT = "https://wa.me/34644387715"
 # SECRET (ADMIN_CODE, N8N_KEY): se fijan con `wrangler secret put`

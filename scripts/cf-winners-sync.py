@@ -30,7 +30,7 @@ las credenciales de Rodri (patrón fase F/G).
 
 Env: HL_BASE_URL (defecto https://services.leadconnectorhq.com), HL_API_KEY,
 HL_LOCATION_ID, HL_API_VERSION (defecto 2021-07-28), CF_BASE_URL (defecto
-https://contentfuel.daybydayconsulting.com), CF_API_KEY.
+https://content-fuel.com), CF_API_KEY.
 """
 
 import argparse
@@ -43,7 +43,7 @@ import urllib.request
 
 LOCK_FILE = "/tmp/cf-winners-sync.lock"
 DEFAULT_HL_BASE = "https://services.leadconnectorhq.com"
-DEFAULT_CF_BASE = "https://contentfuel.daybydayconsulting.com"
+DEFAULT_CF_BASE = "https://content-fuel.com"
 PAGINA = 100  # ops por página (máx. razonable del supuesto HL)
 
 # fixture demo — shape EXACTO que se supone a HL; dry-run agrega y muestra el POST

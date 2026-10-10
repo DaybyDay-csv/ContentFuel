@@ -113,7 +113,7 @@ simuladas) que recorre el arranque (ficha → referentes), las 6 etapas reels en
 ciclo de reescritura, y muestra qué haría SIN llamar a nada (ni portal ni LLM). --apply es
 el modo real.
 
-Env: CF_BASE_URL (defecto https://contentfuel.daybydayconsulting.com), CF_API_KEY,
+Env: CF_BASE_URL (defecto https://content-fuel.com), CF_API_KEY,
 AGENT_API_BASE (URL base OpenAI-compatible del agent-api, p. ej.
 http://gen10.local:8000/v1), AGENT_API_KEY, AGENT_MODEL, PROMPT_DIR (defecto
 /srv/daybyday/know-how/contentflow/prompts), JEV_ENABLED (opcional; "1"/"true").
@@ -135,7 +135,7 @@ import urllib.request
 from collections import Counter
 
 LOCK_FILE = "/tmp/cf-pipeline.lock"
-DEFAULT_CF_BASE = "https://contentfuel.daybydayconsulting.com"
+DEFAULT_CF_BASE = "https://content-fuel.com"
 DEFAULT_PROMPT_DIR = "/srv/daybyday/know-how/contentflow/prompts"
 LLM_TIMEOUT = 240  # etapas de redacción pueden ser largas
 HTTP_TIMEOUT = 30
@@ -145,7 +145,7 @@ LLM_REINTENTOS = 2  # 1 intento + 1 reintento
 # User-Agent por defecto de urllib en /api/hooks/* (403, CF error 1010) aunque la
 # X-API-KEY sea válida. UA propio y estable = el borde lo deja pasar; la auth real
 # sigue siendo la X-API-KEY del worker. (Medido en casa 2026-10-02; ver PIPELINE-MONTADO.md §3.)
-USER_AGENT = "contentflow-pipeline/1.0 (+https://contentfuel.daybydayconsulting.com)"
+USER_AGENT = "contentflow-pipeline/1.0 (+https://content-fuel.com)"
 
 ETAPAS_LLM = ["informe", "forense_cliente", "perfil", "playbook", "estrategia", "ponderaciones", "redaccion"]
 # PLAN-YOUTUBE-LARGO F2: etapas long — requieren estados yt_* en el worker (ver docstring)

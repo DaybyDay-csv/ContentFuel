@@ -32,7 +32,7 @@
       ],
       "parameters": {
         "method": "GET",
-        "url": "https://contentflow.daybydayconsulting.com/api/hooks/social-queue",
+        "url": "https://content-fuel.com/api/hooks/social-queue",
         "options": {},
         "sendHeaders": true,
         "headerParameters": {
@@ -194,7 +194,7 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "https://contentflow.daybydayconsulting.com/api/hooks/social-posted",
+        "url": "https://content-fuel.com/api/hooks/social-posted",
         "options": {},
         "sendBody": true,
         "specifyBody": "json",

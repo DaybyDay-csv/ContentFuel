@@ -32,7 +32,7 @@
       ],
       "parameters": {
         "method": "GET",
-        "url": "https://contentflow.daybydayconsulting.com/api/hooks/audiencia-cola",
+        "url": "https://content-fuel.com/api/hooks/audiencia-cola",
         "options": {},
         "sendHeaders": true,
         "headerParameters": {
@@ -98,7 +98,7 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "https://contentflow.daybydayconsulting.com/api/hooks/audiencia",
+        "url": "https://content-fuel.com/api/hooks/audiencia",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify($json) }}",

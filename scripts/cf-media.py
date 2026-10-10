@@ -43,7 +43,7 @@ import sys
 import urllib.request
 from pathlib import Path
 
-BASE_DEFECTO = "https://contentfuel.daybydayconsulting.com"
+BASE_DEFECTO = "https://content-fuel.com"
 VISION_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 UA_PIPELINE = "contentflow-pipeline/1.0"
 

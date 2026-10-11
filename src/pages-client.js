@@ -2139,11 +2139,9 @@ function legalPage(opts) {
 ${body}
     </div></section>
     <footer class="legalfoot">
-      <span>DaybyDay Consulting · content.fuel</span>
+      <span>content.fuel</span>
       <a href="/privacidad">Privacidad</a>
       <a href="/terminos">Términos</a>
-      <a href="https://www.daybydayconsulting.com/aviso-legal.html" target="_blank" rel="noopener">Aviso legal</a>
-      <a href="https://www.daybydayconsulting.com/cookies.html" target="_blank" rel="noopener">Cookies</a>
       <a href="/">← content.fuel</a>
     </footer>
   </div>
@@ -2151,16 +2149,16 @@ ${body}
 }
 
 export function privacyPage() {
-  const meta = `<meta name="description" content="Qué datos personales trata DaybyDay Consulting (content.fuel) en este portal, con qué base legal, con quién los comparte, cuánto tiempo los guarda y cómo ejercer tus derechos (RGPD y LOPDGDD).">
+  const meta = `<meta name="description" content="Qué datos personales trata content.fuel en este portal, con qué base legal, con quién los comparte, cuánto tiempo los guarda y cómo ejercer tus derechos (RGPD y LOPDGDD).">
   <meta name="robots" content="index, follow">
-  <link rel="canonical" href="https://contentfuel.daybydayconsulting.com/privacidad">`;
+  <link rel="canonical" href="https://content-fuel.com/privacidad">`;
   const body = `
       <h2>Quién trata tus datos</h2>
-      <p>El responsable es Pablo Santirso, que ejerce por cuenta propia bajo las marcas DaybyDay Consulting y content.fuel. content.fuel es un producto de DaybyDay Consulting: este portal, el equipo detrás y la persona responsable de tus datos son los mismos.</p>
+      <p>El responsable es Pablo Santirso, que ejerce por cuenta propia bajo la marca content.fuel. Este portal, el equipo detrás y la persona responsable de tus datos son los mismos.</p>
       <ul>
         <li>NIF: 53990683T</li>
         <li>Domicilio: Calle Santillana del Mar, 9 · 28660 Boadilla del Monte (Madrid)</li>
-        <li>Email de contacto y de derechos: contact@daybydayconsulting.com</li>
+        <li>Email de contacto y de derechos: contact@content-fuel.com</li>
       </ul>
       <p>No estoy obligado a designar un delegado de protección de datos: la actividad es unipersonal y no hago tratamientos a gran escala de categorías especiales. Si eso cambia, se actualiza aquí.</p>
 
@@ -2172,7 +2170,7 @@ export function privacyPage() {
         <li><b>Conexiones de cuentas:</b> si conectas Instagram o tu calendario (Google u Outlook) desde Conexiones, guardo el identificador de la cuenta y el token necesario para publicar y calendarizar. Los tokens se cifran y no se usan para ningún otro fin.</li>
         <li><b>Peticiones y feedback:</b> lo que escribas en el portal (peticiones, avisos, votos de funcionalidades) y lo que me escribas por email o WhatsApp.</li>
         <li><b>Si contratamos:</b> los datos necesarios para prestar el servicio y facturar (datos de contacto, fiscales y de pago).</li>
-        <li><b>Datos técnicos de la visita:</b> Cloudflare, que sirve este portal, registra datos de conexión (dirección IP, fecha y hora, navegador) para filtrar bots y ataques. Detalles en la <a href="https://www.daybydayconsulting.com/cookies.html" target="_blank" rel="noopener">política de cookies</a>.</li>
+        <li><b>Datos técnicos de la visita:</b> Cloudflare, que sirve este portal, registra datos de conexión (dirección IP, fecha y hora, navegador) para filtrar bots y ataques.</li>
       </ul>
 
       <h2>Para qué y con qué base legal</h2>
@@ -2222,7 +2220,7 @@ export function privacyPage() {
 
       <h2>Tus derechos y cómo usarlos</h2>
       <p>Puedes ejercer acceso, rectificación, supresión, oposición, limitación del tratamiento y portabilidad, y retirar el consentimiento que me hayas dado (por ejemplo, desconectando tus cuentas desde Conexiones), sin que eso afecte a los tratamientos anteriores a la retirada.</p>
-      <p>El camino corto: escribe a contact@daybydayconsulting.com con lo que pides y suficiente para identificarte. Contesto en un mes como máximo. Es gratis, salvo solicitudes manifiestamente infundadas o excesivas (y eso lo tiene que justificar la ley, no yo).</p>
+      <p>El camino corto: escribe a contact@content-fuel.com con lo que pides y suficiente para identificarte. Contesto en un mes como máximo. Es gratis, salvo solicitudes manifiestamente infundadas o excesivas (y eso lo tiene que justificar la ley, no yo).</p>
       <p>Si no estás conforme con cómo trato tus datos, puedes reclamar ante la Agencia Española de Protección de Datos (www.aepd.es, C/ Jorge Juan 6, 28001 Madrid).</p>
 
       <h2>Cómo protejo los datos</h2>
@@ -2235,12 +2233,12 @@ export function privacyPage() {
       </ul>
 
       <h2>Si tienes una duda</h2>
-      <p>Escríbeme a contact@daybydayconsulting.com. Prefiero resolverlo por email en un mensaje que por un formulario de reclamación.</p>
+      <p>Escríbeme a contact@content-fuel.com. Prefiero resolverlo por email en un mensaje que por un formulario de reclamación.</p>
 
       <h2>Cambios en esta política</h2>
       <p>Si cambia algo (un proveedor nuevo, una finalidad distinta, la normativa), actualizo esta página y la fecha de arriba. Los cambios no aplican con efecto retroactivo a los datos ya tratados bajo la política anterior salvo obligación legal.</p>`;
   return legalPage({
-    title: "Política de privacidad · content.fuel (DaybyDay Consulting)",
+    title: "Política de privacidad · content.fuel",
     meta,
     h1: "Política de privacidad",
     lead: "Sin letra pequeña: qué datos me das al usar el portal de content.fuel, para qué los uso, quién más los ve y cómo los borras si quieres.",
@@ -2250,13 +2248,13 @@ export function privacyPage() {
 }
 
 export function termsPage() {
-  const meta = `<meta name="description" content="Condiciones de uso del portal de content.fuel y marco general del servicio de contenido para marcas personales de DaybyDay Consulting: alcance, precios y pagos, propiedad intelectual, confidencialidad y jurisdicción.">
+  const meta = `<meta name="description" content="Condiciones de uso del portal de content.fuel y marco general del servicio de contenido para marcas personales de content.fuel: alcance, precios y pagos, propiedad intelectual, confidencialidad y jurisdicción.">
   <meta name="robots" content="index, follow">
-  <link rel="canonical" href="https://contentfuel.daybydayconsulting.com/terminos">`;
+  <link rel="canonical" href="https://content-fuel.com/terminos">`;
   const body = `
       <h2>Qué regulan estos términos</h2>
-      <p>Estos términos y condiciones regulan el uso de este portal y el marco general del servicio de content.fuel, un producto de DaybyDay Consulting. Al usar el portal los aceptas; si contratamos, además firmamos (o aceptamos por email) una propuesta concreta, que prevalece sobre esta página en todo lo que las contradiga.</p>
-      <p>Estos términos complementan el <a href="https://www.daybydayconsulting.com/aviso-legal.html" target="_blank" rel="noopener">aviso legal</a>, la <a href="/privacidad">política de privacidad</a> y la <a href="https://www.daybydayconsulting.com/cookies.html" target="_blank" rel="noopener">política de cookies</a>, que forman parte de ellos.</p>
+      <p>Estos términos y condiciones regulan el uso de este portal y el marco general del servicio de content.fuel. Al usar el portal los aceptas; si contratamos, además firmamos (o aceptamos por email) una propuesta concreta, que prevalece sobre esta página en todo lo que las contradiga.</p>
+      <p>Estos términos complementan la <a href="/privacidad">política de privacidad</a>, que forma parte de ellos.</p>
 
       <h2>El servicio</h2>
       <p>content.fuel es un servicio de contenido para marcas personales: análisis de tu nicho y competencia, guionización de tus piezas, edición de tus vídeos, y calendarización y publicación en tus redes (Instagram, TikTok, YouTube Shorts y LinkedIn). El método es el mismo en todos los casos: tú grabas —entre 10 y 20 minutos al día en las ventanas de grabación— y del resto nos encargamos nosotros, con un motor que arranca el primer mes y se optimiza con datos reales mes a mes.</p>
@@ -2276,8 +2274,8 @@ export function termsPage() {
       <p>La responsabilidad de content.fuel sobre el servicio queda limitada al importe efectivamente facturado en los últimos tres meses del mismo. Nadie responde aquí de daños indirectos o lucro cesante de la otra parte.</p>
 
       <h2>Propiedad intelectual</h2>
-      <p>El material en bruto que el cliente graba y sube es del cliente siempre. Los entregables creados para él (guiones, vídeos editados, captions, calendario) son del cliente una vez pagados, para el uso de su negocio. Los métodos, el motor, las plantillas, el portal y los sistemas internos que content.fuel aplique para producirlos siguen siendo de DaybyDay Consulting, que podrá reutilizarlos en otros proyectos sin datos ni confidencias del cliente.</p>
-      <p>Los textos, el diseño y los elementos gráficos de este portal son titularidad de DaybyDay Consulting. Puedes citar fragmentos con atribución y enlace; para usos mayores, escríbeme primero.</p>
+      <p>El material en bruto que el cliente graba y sube es del cliente siempre. Los entregables creados para él (guiones, vídeos editados, captions, calendario) son del cliente una vez pagados, para el uso de su negocio. Los métodos, el motor, las plantillas, el portal y los sistemas internos que content.fuel aplique para producirlos siguen siendo de content.fuel, que podrá reutilizarlos en otros proyectos sin datos ni confidencias del cliente.</p>
+      <p>Los textos, el diseño y los elementos gráficos de este portal son titularidad de content.fuel. Puedes citar fragmentos con atribución y enlace; para usos mayores, escríbeme primero.</p>
 
       <h2>Confidencialidad</h2>
       <p>Cada parte guardará confidencialidad sobre la información no pública de la otra: material sin publicar, datos de negocio, cifras de resultados y lo que se trate en las reuniones. La obligación se mantiene un año tras el final de la relación y no cubre lo que sea público, exigido por ley o conocido lícitamente de otra fuente.</p>
@@ -2296,7 +2294,7 @@ export function termsPage() {
       <h2>Legislación y jurisdicción</h2>
       <p>Estos términos se rigen por la legislación española. Si eres consumidor, las controversias se someten a los juzgados de tu domicilio; en otro caso, a los de Madrid, sin perjuicio del intento honesto de resolverlo primero hablando.</p>`;
   return legalPage({
-    title: "Términos y condiciones · content.fuel (DaybyDay Consulting)",
+    title: "Términos y condiciones · content.fuel",
     meta,
     h1: "Términos y condiciones",
     lead: "El marco general de usar este portal y de trabajar juntos. Cada cliente tiene su propuesta concreta, y esa propuesta manda.",
@@ -2392,7 +2390,7 @@ export function landingPage() {
     </section>
 
       <footer class="lp">
-      <span>DaybyDay Consulting · content.fuel</span>
+      <span>content.fuel</span>
       <a href="/login">Acceso clientes</a>
       <a href="https://wa.me/34644387715" target="_blank" rel="noopener">WhatsApp</a>
       <a href="/privacidad">Privacidad</a>
@@ -2414,11 +2412,11 @@ export function landingPage() {
         } else {
           const d = await r.json().catch(() => ({}));
           msg.className = 'fmsg bad';
-          msg.textContent = d.error || 'No se pudo enviar. Escríbeme a contact@daybydayconsulting.com';
+          msg.textContent = d.error || 'No se pudo enviar. Escríbeme a contact@content-fuel.com';
         }
       } catch (_) {
         msg.className = 'fmsg bad';
-        msg.textContent = 'No se pudo enviar. Escríbeme a contact@daybydayconsulting.com';
+        msg.textContent = 'No se pudo enviar. Escríbeme a contact@content-fuel.com';
       }
     });
   </script>

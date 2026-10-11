@@ -1,4 +1,4 @@
-// worker.js — Portal de contenido DaybyDay (API + páginas, sin dependencias)
+// worker.js — content.fuel: portal de contenido para marcas personales (API + páginas, sin dependencias)
 // Endpoints cliente: /api/login /api/logout /api/me /api/today /api/plan /api/assets /api/upload /api/analysis
 // Endpoints admin:   /api/admin/login /api/admin/overview /api/admin/clients /api/admin/pieces
 //                    /api/admin/pieces/:id /api/admin/metrics /api/admin/drops
@@ -243,7 +243,7 @@ async function upsertPieces(db, env, ctx, clientId, list, review = "aprobado") {
 
 const htmlAviso = (msg, ok) => `<meta charset='utf-8'><body style='font-family:Helvetica,Arial,sans-serif;background:#FAF8F3;color:#14131A;padding:40px;max-width:560px;margin:0 auto;'><h2>${ok ? ico("check") + " Listo" : "Ups"}</h2><p>${msg}</p><p><a href='/app#funcionalidades'>Volver a content.fuel</a></p></body>`;
 
-// Solicitud de llamada de cualificación (landing) → contact@daybydayconsulting.com
+// Solicitud de llamada de cualificación (landing) → contact@content-fuel.com
 // El binding SEND_EMAIL exige el dominio onboarded en Email Sending; si no lo está,
 // la solicitud queda guardada en D1 y visible en /admin (buzón) de todos modos.
 async function sendLeadEmail(env, l) {
@@ -259,8 +259,8 @@ async function sendLeadEmail(env, l) {
   const text = `Nueva solicitud de llamada de cualificación\nNombre: ${l.nombre}\nEmail: ${l.email}\nTeléfono: ${l.telefono || "—"}\nMarca/nicho: ${l.marca}\nInstagram: ${l.instagram || "—"}\nMensaje: ${l.mensaje || "—"}\nRecibida: ${l.created_at} UTC`;
   try {
     await env.SEND_EMAIL.send({
-      to: "contact@daybydayconsulting.com",
-      from: { email: "no-reply@daybydayconsulting.com", name: "content.fuel" },
+      to: "contact@content-fuel.com",
+      from: { email: "no-reply@content-fuel.com", name: "content.fuel" },
       replyTo: l.email,
       subject: "Solicitud de llamada — " + l.marca + " (" + l.nombre + ")",
       html, text,
@@ -1438,7 +1438,7 @@ async function handle(req, env, ctx) {
       const desc = [p.why, bullets].filter(Boolean).join("\n\n");
       lines.push(
         "BEGIN:VEVENT",
-        "UID:cf-" + c.id + "-" + p.day + "@contentflow",
+        "UID:cf-" + c.id + "-" + p.day + "@content-fuel.com",
         "DTSTAMP:" + dt(today, 12, 0),
         "DTSTART;TZID=Europe/Madrid:" + dt(p.day, 9, 0),
         "DTEND;TZID=Europe/Madrid:" + dt(p.day, 9, 20),
@@ -2343,7 +2343,7 @@ async function handle(req, env, ctx) {
       return j({
         name: me.name, slug: me.slug, email: me.email, strategy: me.strategy, tier: me.tier || "plan",
         style_status: me.style_status || "pending",
-        contact: env.PABLO_CONTACT || "mailto:hola@daybydayconsulting.com",
+        contact: env.PABLO_CONTACT || "mailto:contact@content-fuel.com",
       });
     }
 
@@ -4066,11 +4066,11 @@ async function handle(req, env, ctx) {
         // ("unknown parameter: metadata"): se lista y se compara en JS (nombre + metadata)
         const q = await stripeCall(env, "GET", "/v1/products?limit=100");
         if (!q.ok) return err("Stripe: no se pudieron listar los productos — " + stripeErrMsg(q), 502);
-        const found = (q.data.data || []).find((p) => p.name === "ContentFlow" && p.metadata && p.metadata.app === "contentflow" && !p.deleted);
+        const found = (q.data.data || []).find((p) => p.metadata && p.metadata.app === "contentflow" && !p.deleted);
         if (found) productId = found.id;
       }
       if (!productId) {
-        const c = await stripeCall(env, "POST", "/v1/products", { name: "ContentFlow", "metadata[app]": "contentflow" });
+        const c = await stripeCall(env, "POST", "/v1/products", { name: "content.fuel", "metadata[app]": "contentflow" });
         if (!c.ok) return err("Stripe: no se pudo crear el producto — " + stripeErrMsg(c), 502);
         productId = c.data.id;
       }

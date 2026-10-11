@@ -358,7 +358,7 @@ export function adminPage() {
             '<td>' + esc(l.marca) + (l.instagram ? '<br><span class="rend">' + esc(l.instagram) + '</span>' : '') + '</td>' +
             '<td>' + esc((l.mensaje || '—').slice(0, 80)) + '</td>' +
             '<td>' + (l.status === 'confirmado' ? '<button class="btn mini" data-conv="' + l.id + '">Crear cliente →</button>' : (l.status === 'cliente' ? '<button class="btn sec mini" data-conv="' + l.id + '">Abrir ficha →</button>' : '')) + '</td></tr>').join('') + '</table>'
-        : '<p style="color:var(--gris);">Sin solicitudes de llamada aún. Cada una llega también a contact@daybydayconsulting.com (si el envío por email está activado).</p>');
+        : '<p style="color:var(--gris);">Sin solicitudes de llamada aún. Cada una llega también a contact@content-fuel.com (si el envío por email está activado).</p>');
       document.querySelectorAll('[data-lid]').forEach((b) => b.onclick = () => abrirLead(Number(b.dataset.lid)));
       document.querySelectorAll('[data-conv]').forEach((b) => b.onclick = () => convertirLead(Number(b.dataset.conv)));
       const vc = $('#verconv');

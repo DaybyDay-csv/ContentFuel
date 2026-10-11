@@ -158,7 +158,7 @@ const ADMIN_CSS = `
     .wrap{padding:18px 14px 70px;}
     header.top{padding:16px 14px 0;}
     section{padding:16px 14px;overflow-x:auto;}
-    h1{font-size:24px;margin-top:12px;}
+    h1{font-size:28px;margin-top:12px;}
     .cabeceracliente{gap:10px;}
     .cabeceracliente .n{font-size:26px;}
     input,select,textarea{font-size:16px !important;}

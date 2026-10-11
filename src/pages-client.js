@@ -5,7 +5,7 @@ const APP_CSS = `
   body{min-height:100vh;}
   /* disciplina tipográfica estilo landing: serif SOLO en titulares grandes, sans en todo lo funcional */
   body{font-family:Inter,Arial,sans-serif;}
-  .saludo,.titulo,.podio .tt,.modal h3,#dragov .dz .big{font-family:var(--display);}
+  .saludo,.titulo,.modal h3,#dragov .dz .big{font-family:var(--display);}
   .rail{position:fixed;left:0;top:0;bottom:0;width:232px;background:var(--tinta);color:var(--crema);display:flex;flex-direction:column;padding:26px 18px 22px;z-index:5;}
   .rail .brand{display:flex;align-items:center;gap:10px;color:var(--crema);padding:0 10px;}
   .rail .brand span{font-family:Inter,Arial,sans-serif;font-size:11.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;}
@@ -25,7 +25,7 @@ const APP_CSS = `
   .mhead{display:none;}
   .bottombar{display:none;}
   .wrap{max-width:900px;margin:0 auto;padding:44px 30px 80px;}
-  .saludo{font-size:40px;font-weight:400;line-height:1.1;letter-spacing:-.01em;}
+  .saludo{font-size:40px;font-weight:700;line-height:1.1;letter-spacing:-.01em;}
   .saludo em{font-style:italic;}
   .metafila{font-family:Inter,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--gris);}
   /* Rediseño HOY: HOY ya no emite .fasebanner ni .estrategia. El .fasebanner se conserva porque renderGaleria
@@ -131,7 +131,7 @@ const APP_CSS = `
   .podio .stats .s .k{font-family:Inter,Arial,sans-serif;font-size:9px;letter-spacing:.1em;text-transform:uppercase;color:var(--gris);margin-top:2px;}
   .podio .p.p1 .stats .s .k{color:rgba(248,244,233,.72);}
   .lblmid{font-family:Inter,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--gris);margin:34px 0 14px;}
-  .podio .tt{font-size:17px;font-weight:500;margin-top:8px;line-height:1.3;}
+  .podio .tt{font-size:17px;font-weight:600;margin-top:8px;line-height:1.3;font-family:Inter,Arial,sans-serif;}
   .podio .mm{margin-top:10px;font-family:Inter,Arial,sans-serif;font-size:11px;color:var(--gris);}
   .podio .p.p1 .mm{color:var(--gris-suave);}
   .totales{margin-top:22px;display:flex;gap:26px;flex-wrap:wrap;border-top:1px solid var(--linea);padding-top:18px;}
@@ -217,7 +217,7 @@ const APP_CSS = `
   @media (max-width:899px){ .overlay{align-items:flex-start;} .modal{margin:10px 0 40px;} }
   .modal{background:var(--crema);color:var(--tinta);max-width:460px;width:100%;border-radius:14px;padding:30px;border:1.5px solid var(--linea);box-shadow:0 20px 50px rgba(20,19,26,.22);}
   .modal .chip{display:inline-block;}
-  .modal h3{font-size:26px;font-weight:500;margin-top:14px;line-height:1.2;}
+  .modal h3{font-size:28px;font-weight:500;margin-top:14px;line-height:1.2;}
   .modal p{margin-top:12px;font-size:15.5px;line-height:1.55;color:var(--gris);}
   .modal ul{margin:14px 0 0;padding-left:20px;}
   .modal ul li{margin:6px 0;font-size:14.5px;line-height:1.5;}
@@ -231,7 +231,7 @@ const APP_CSS = `
   #dragov{position:fixed;inset:0;background:rgba(20,19,26,.78);backdrop-filter:blur(3px);z-index:40;display:none;align-items:center;justify-content:center;padding:28px;}
   #dragov.on{display:flex;}
   #dragov .dz{border:2px dashed var(--crema);border-radius:18px;width:100%;max-width:560px;padding:44px 34px;text-align:center;color:var(--crema);}
-  #dragov .dz .big{font-size:26px;font-weight:500;}
+  #dragov .dz .big{font-size:28px;font-weight:500;}
   #dragov .dz .sm{font-family:Inter,Arial,sans-serif;font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--gris-suave);margin-top:10px;}
   #dragov select{width:100%;margin-top:18px;padding:12px;border:1px solid rgba(250,248,243,.3);border-radius:8px;background:var(--elevado);color:var(--crema);font-size:14px;}
   #dragov .progreso{margin-top:18px;height:6px;background:rgba(250,248,243,.2);border-radius:3px;overflow:hidden;display:none;}
@@ -255,7 +255,7 @@ const APP_CSS = `
   .tpscroll{position:absolute;inset:0;overflow-y:auto;scrollbar-width:none;}
   .tpscroll::-webkit-scrollbar{display:none;}
   .tpinner{padding:40px 30px;}
-  .tpline{font-size:var(--tpfs,26px);line-height:1.45;margin-bottom:22px;font-family:var(--display);}
+  .tpline{font-size:var(--tpfs,28px);line-height:1.45;margin-bottom:22px;font-family:var(--display);}
   .tpnote{font-size:14px;opacity:.75;border-left:2px solid var(--tpfg,#F8F4E9);padding-left:12px;margin:-10px 0 22px;line-height:1.5;}
   .tpnote textarea{width:100%;background:transparent;color:inherit;border:1px solid rgba(128,128,128,.4);border-radius:6px;padding:8px;font-family:Inter,Arial,sans-serif;font-size:12.5px;resize:vertical;}
   .tpctrl{display:flex;align-items:center;gap:14px;padding:12px 4px 0;flex-wrap:wrap;font-family:Inter,Arial,sans-serif;font-size:11px;color:var(--gris);}
@@ -275,7 +275,7 @@ const APP_CSS = `
   .recov .tplayer .tpscroll{position:absolute;inset:0;overflow-y:auto;scrollbar-width:none;}
   .recov .tplayer .tpscroll::-webkit-scrollbar{display:none;}
   .recov .tplayer .tpinner{padding:55% 40px 40px;font-family:Inter,Arial,sans-serif;font-weight:500;}
-  .recov .tplayer .tpline{font-size:calc(var(--tpfs,26px) * 1.3);line-height:1.6;margin-bottom:1.2em;text-shadow:0 2px 6px rgba(0,0,0,.95),0 0 3px rgba(0,0,0,.9);font-weight:500;}
+  .recov .tplayer .tpline{font-size:calc(var(--tpfs,28px) * 1.3);line-height:1.6;margin-bottom:1.2em;text-shadow:0 2px 6px rgba(0,0,0,.95),0 0 3px rgba(0,0,0,.9);font-weight:500;}
   .recov .tpbar{position:absolute;left:50%;transform:translateX(-50%);top:8px;width:min(820px,92vw);height:36px;background:rgba(20,19,26,.85);border-radius:10px;display:flex;align-items:center;gap:8px;padding:0 12px;color:var(--crema);font-family:Inter,Arial,sans-serif;font-size:11px;z-index:6;}
   .recov .tpbar button{background:rgba(250,248,243,.12);border:1px solid rgba(250,248,243,.3);color:var(--crema);border-radius:6px;padding:6px 10px;font-family:inherit;font-size:11px;font-weight:600;cursor:pointer;}
   .recov .tpbar button:hover{background:rgba(250,248,243,.25);}
@@ -343,7 +343,7 @@ const APP_CSS = `
     .saludo{font-size:30px;}
     .wrap{padding:26px 16px calc(108px + env(safe-area-inset-bottom));}
     .card{padding:20px 16px;}
-    .titulo{font-size:24px;}
+    .titulo{font-size:28px;}
     .fasebanner{padding:13px 14px;gap:12px;}
     .cadena{gap:6px;}
     .cadena .estado{padding:5px 9px;font-size:9px;letter-spacing:.08em;}
@@ -613,7 +613,7 @@ export function appPage() {
       else if (S.plan.pieces && S.plan.pieces.length === 0 && S.me.style_status === 'pending') {
         html += '<div class="card" style="margin-top:28px;border-width:2px;">' +
           '<div class="chips"><span class="chip">ANTES DE LA LLAMADA</span></div>' +
-          '<div class="titulo" style="font-size:24px;">Sube un vídeo tuyo (en raw)</div>' +
+          '<div class="titulo" style="font-size:28px;">Sube un vídeo tuyo (en raw)</div>' +
           '<div class="bloque"><div class="v" style="font-size:16px;color:var(--gris);">Para prepararte una propuesta de estilo a tu medida: suelta un vídeo grabado por ti — cualquiera que te represente. No tiene que ser perfecto, es nuestra referencia.</div></div>' +
           '<div class="drop" id="styledrop"><div class="d1">Arrastra tu vídeo aquí</div><div class="d2">o haz clic para elegirlo</div><div class="progreso"><i id="stylebar"></i></div></div>' +
           '<input type="file" id="styleinp" accept="video/*,.mp4,.mov" style="display:none">' +
@@ -2006,7 +2006,7 @@ const LP_CSS = `
   header.lpnav a{font-family:Inter,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;text-decoration:none;color:var(--gris);}
   header.lpnav a.cta{color:var(--crema);background:var(--tinta);padding:11px 16px;border-radius:8px;}
   .hero{padding:64px 0 70px;}
-  .hero h1{font-size:60px;font-weight:400;line-height:1.05;letter-spacing:-.015em;max-width:880px;}
+  .hero h1{font-size:60px;font-weight:700;line-height:1.05;letter-spacing:-.015em;max-width:880px;}
   .hero h1 em{font-style:italic;}
   .hero .sub{margin-top:26px;font-size:21px;color:var(--gris);max-width:720px;line-height:1.5;}
   .hero .ctas{margin-top:34px;display:flex;gap:14px;flex-wrap:wrap;}
@@ -2041,18 +2041,6 @@ const LP_CSS = `
   .ofertaprecio .operma{font-family:Inter,Arial,sans-serif;font-size:13.5px;line-height:1.7;border-left:1px solid rgba(248,244,233,.25);padding-left:26px;}
   .ofertaprecio .operma b{color:var(--crema);font-weight:600;}
   .ofertaprecio .pt{font-family:Inter,Arial,sans-serif;font-size:10px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:rgba(248,244,233,.72);margin-bottom:4px;}
-  .opplanes{margin-top:30px;display:grid;grid-template-columns:repeat(3,1fr);gap:14px;}
-  .oplane{border:1px solid var(--linea);border-radius:14px;background:#fff;padding:26px 22px;text-align:center;}
-  .oplane-hero{border:2.5px solid var(--tinta);}
-  .oplane .opt{font-family:Inter,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;color:var(--gris);}
-  .oplane .opbase{font-family:Inter,Arial,sans-serif;font-size:16px;color:var(--gris-suave);text-decoration:line-through;margin-top:12px;}
-  .oplane .opfinal{font-size:40px;line-height:1.1;margin-top:6px;}
-  .oplane .opfinal small{font-size:16px;color:var(--gris-suave);}
-  .oplane .opd{font-family:Inter,Arial,sans-serif;font-size:12.5px;color:var(--gris);margin-top:8px;}
-  .oplane .opn{font-family:Inter,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--tinta);margin-top:14px;border-top:1px solid var(--linea);padding-top:12px;}
-  .opextras{margin-top:16px;font-family:Inter,Arial,sans-serif;font-size:12.5px;line-height:1.7;color:var(--gris);text-align:center;}
-  .opextras b{color:var(--tinta);}
-  @media(max-width:860px){.opplanes{grid-template-columns:1fr;}}
   .garantia{margin-top:26px;border:1.5px dashed var(--tinta);border-radius:12px;padding:20px 24px;font-size:17px;line-height:1.5;background:#fff;}
   .garantia b{font-weight:600;}
   .faq{margin-top:30px;}
@@ -2321,7 +2309,6 @@ export function landingPage() {
     <header class="lpnav">
       <div class="brand">${LOGO_SVG}<span>content.fuel</span></div>
       <div class="sp"></div>
-      <a href="#precios">Precios</a>
       <a href="/login">Acceso clientes</a>
       <a class="cta" href="#solicitud">Solicitar llamada de cualificación</a>
     </header>
@@ -2330,10 +2317,21 @@ export function landingPage() {
       <p class="sub">Nosotros analizamos tu nicho, escribimos tus guiones con tu voz, editamos tus vídeos y los publicamos en tus redes. Tú solo apareces y grabas — 20 minutos al día.</p>
       <div class="ctas">
         <a class="p" href="#solicitud">Solicitar llamada de cualificación</a>
-        <a class="s" href="#precios">Ver precios</a>
+        <a class="s" href="#como">Cómo funciona</a>
       </div>
     </section>
     <section class="lpsec">
+      <div class="k">El problema</div>
+      <h2>Hacer contenido en vídeo, cada día, no escala.</h2>
+      <div class="pasos">
+        <div class="paso"><div class="n">01</div><div class="t">No sabes qué grabar</div><div class="d">Con nosotros cada día tienes tu pieza lista: el tema, el ángulo y el guion con tu voz.</div></div>
+        <div class="paso"><div class="n">02</div><div class="t">No tienes tiempo</div><div class="d">Tú grabas 20 minutos al día. Investigar, escribir, editar y publicar es nuestro trabajo.</div></div>
+        <div class="paso"><div class="n">03</div><div class="t">Sales flojo en cámara</div><div class="d">Edición profesional y guiones pensados para que decirlo te salga fácil. Se nota.</div></div>
+        <div class="paso"><div class="n">04</div><div class="t">Publicas a rachas</div><div class="d">Calendarizamos y publicamos por ti, quincena a quincena. La constancia deja de depender de tu ánimo.</div></div>
+      </div>
+    </section>
+
+    <section class="lpsec" id="como">
       <div class="k">Cómo funciona</div>
       <h2>Un motor de contenido en 4 fases.</h2>
       <div class="pasos">
@@ -2344,7 +2342,7 @@ export function landingPage() {
       </div>
     </section>
 
-    <section class="lpsec" id="precios">
+    <section class="lpsec">
       <div class="k">La oferta</div>
       <h2>Un solo servicio. <em>Lo tomas o lo dejas.</em></h2>
       <p class="oferta-sub"><b>Investigación, redacción, edición, calendarización, análisis y optimización.</b> Esto es lo que funciona, completo: tú grabas 20 minutos al día y de los 20 vídeos al mes nos encargamos nosotros, de principio a fin.</p>
@@ -2359,31 +2357,6 @@ export function landingPage() {
           <div class="oitem"><b>Optimizamos</b> — sesión mensual: el patrón que te funciona vuelve al plan siguiente, amplificado.</div>
           <div class="oitem"><b>Vigilamos tu nicho</b> — tendencias y anuncios de tu mercado. Tú no miras hacia fuera.</div>
         </div>
-      </div>
-      <div class="opplanes">
-        <div class="oplane">
-          <div class="opt">Trimestre</div>
-          <div class="opfinal">3.330 €<small>/trimestre</small></div>
-          <div class="opd">La tarifa completa, sin atajos</div>
-          <div class="opn">Compromiso mínimo: 3 meses</div>
-        </div>
-        <div class="oplane">
-          <div class="opt">Semestre</div>
-          <div class="opbase">6.660 €</div>
-          <div class="opfinal">5.661 €<small>/semestre</small></div>
-          <div class="opd">permanencia 6 meses (−15 %)</div>
-          <div class="opn">Pago único semestral</div>
-        </div>
-        <div class="oplane oplane-hero">
-          <div class="opt">Anual</div>
-          <div class="opbase">13.320 €</div>
-          <div class="opfinal">10.656 €<small>/año</small></div>
-          <div class="opd">permanencia 12 meses (−20 %)</div>
-          <div class="opn">Pago único anual</div>
-        </div>
-      </div>
-      <div class="opextras">
-        <b>Extras</b> — <b>Atribución:</b> set-up 790 € (único) · mantenimiento 270 €/trimestre. &nbsp;·&nbsp; <b>YouTube</b> (guión + thumbnail + SEO de título y descripción): pack 8 — 2.670 €/trimestre (890 €/mes) · pack 4 — 1.470 €/trimestre (490 €/mes) · vídeo suelto 150 €.
       </div>
       <div class="garantia"><b>Garantía de arranque — 7 días:</b> si tú entregas tus tomas en los primeros 7 días y nosotros no te tenemos el plan de contenido hecho, contenido de la segunda quincena editado y listo para publicar, <b>te devolvemos el trimestre íntegro</b>. Sin letra pequeña: el primer paso lo pones tú, todo lo demás corre de nuestra cuenta.</div>
     </section>

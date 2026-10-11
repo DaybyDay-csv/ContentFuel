@@ -2006,8 +2006,9 @@ const LP_CSS = `
   header.lpnav a{font-family:Inter,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;text-decoration:none;color:var(--gris);}
   header.lpnav a.cta{color:var(--crema);background:var(--tinta);padding:11px 16px;border-radius:8px;}
   .hero{padding:64px 0 70px;}
-  .hero h1{font-size:60px;font-weight:700;line-height:1.05;letter-spacing:-.015em;max-width:880px;}
-  .hero h1 em{font-style:italic;}
+  .lp .caps{font-family:'HelveticaNeue-CondensedBlack','Helvetica Neue Condensed Black',Anton,'Arial Narrow',sans-serif;font-weight:400;text-transform:uppercase;letter-spacing:0;}
+  .hero h1{font-size:64px;font-weight:400;line-height:.98;letter-spacing:0;max-width:940px;font-family:'HelveticaNeue-CondensedBlack','Helvetica Neue Condensed Black',Anton,'Arial Narrow',sans-serif;text-transform:uppercase;}
+  .hero h1 em{font-style:normal;}
   .hero .sub{margin-top:26px;font-size:21px;color:var(--gris);max-width:720px;line-height:1.5;}
   .hero .ctas{margin-top:34px;display:flex;gap:14px;flex-wrap:wrap;}
   .hero .ctas a{text-decoration:none;border-radius:10px;padding:15px 22px;font-family:Inter,Arial,sans-serif;font-size:12px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;}
@@ -2015,7 +2016,8 @@ const LP_CSS = `
   .hero .ctas a.s{background:transparent;color:var(--tinta);border:1.5px solid var(--tinta);}
   .lpsec{padding:56px 0;border-top:1px solid var(--linea);}
   .lpsec .k{font-family:Inter,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.2em;text-transform:uppercase;color:var(--gris);}
-  .lpsec h2{font-size:40px;font-weight:700;margin-top:16px;line-height:1.1;font-family:var(--display);letter-spacing:-.01em;}
+  .lpsec h2{font-size:42px;font-weight:400;margin-top:16px;line-height:1.02;font-family:'HelveticaNeue-CondensedBlack','Helvetica Neue Condensed Black',Anton,'Arial Narrow',sans-serif;text-transform:uppercase;letter-spacing:0;}
+  .lpsec h2 em{font-style:normal;}
   .pasos{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;margin-top:36px;}
   .paso{border-top:2px solid var(--tinta);padding-top:16px;}
   .paso .n{font-family:Inter,Arial,sans-serif;font-size:12px;font-weight:600;color:var(--gris);}
@@ -2056,10 +2058,10 @@ const LP_CSS = `
     header.lpnav{flex-wrap:wrap;row-gap:8px;padding:20px 0;}
     header.lpnav a.cta{padding:10px 14px;font-size:10px;}
     .hero{padding:44px 0 48px;}
-    .hero h1{font-size:36px;}
+    .hero h1{font-size:42px;}
     .hero .sub{font-size:18px;margin-top:18px;}
     .lpsec{padding:44px 0;}
-    .lpsec h2{font-size:30px;}
+    .lpsec h2{font-size:34px;}
     .ofertagrid{grid-template-columns:1fr;}
     .ofertaprecio{padding:22px 20px;gap:20px;}
     .ofertaprecio .op{font-size:44px;}
@@ -2304,7 +2306,7 @@ export function termsPage() {
 }
 
 export function landingPage() {
-  return `${head("content.fuel — dirección de contenido para marcas personales", LP_CSS + SOLICITUD_CSS)}<body>
+  return `${head("content.fuel — dirección de contenido para marcas personales", LP_CSS + SOLICITUD_CSS, '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&display=swap">')}<body>
   <div class="lp">
     <header class="lpnav">
       <div class="brand">${LOGO_SVG}<span>content.fuel</span></div>

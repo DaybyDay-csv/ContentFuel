@@ -1752,41 +1752,46 @@ def main() -> int:
         log(f"[RESUMEN] job={reesc_job['id']} etapa=reescritura modo=APPLY "
             f"{'OK (aplicada=1)' if ok_r else 'CON FALLO (revisar log; la cola sigue abierta)'}")
         return 0 if ok_r else 1
-    job = jobs[0]  # UNA etapa por ciclo: el primer job de la cola
-    estado = job.get("pipeline_status", "")
-    log(f"[COLA] {len(jobs)} job(s) — procesando id={job['id']} {job['name']} en estado={estado}")
-    if estado == "recoleccion" and jev:
-        log("[JEV] JEV_ENABLED activo: el lanzador JEV real (externo) consume GET /api/hooks/recoleccion-queue y entrega por POST /api/hooks/recoleccion-material — STUB documentado (llega con el pilotaje). Nada encolado desde el runner.")
-        return 0
-    try:
-        body = ejecutar_etapa(estado, job, {"base": agent_base, "key": agent_key, "model": model}, prompt_dir, simulada_llm=None)
-    except (RuntimeError, OSError) as e:
-        log(f"[ERROR] etapa {estado}: {e}")
-        st2, _ = http_json(f"{cf_base}/api/hooks/pipeline-result", method="POST", api_key=cf_key,
-                           body={"client_id": job["id"], "stage": "error", "data": {"message": str(e)[:2000]}})
-        log(f"[PORTAL] error registrado (stage=error, estado sin avanzar): POST respondió {st2}")
-        return 1
-    if body is None:
-        log(f"[SKIP] estado={estado}: sin nada que ejecutar ahora (espera de material, o propuesta pendiente de aprobación en /admin; no es error, no se postea)")
-        return 0
+    # UNA etapa por ciclo: el primer job ACCIONABLE de la cola. Los jobs parados en
+    # un gate (skip: material pendiente, propuesta esperando aprobación en /admin) o
+    # bajo el stub JEV ya no bloquean al resto — antes jobs[0] atascaba la cola entera.
+    for job in jobs:
+        estado = job.get("pipeline_status", "")
+        log(f"[COLA] {len(jobs)} job(s) — procesando id={job['id']} {job['name']} en estado={estado}")
+        if estado == "recoleccion" and jev:
+            log("[JEV] JEV_ENABLED activo: el lanzador JEV real (externo) consume GET /api/hooks/recoleccion-queue y entrega por POST /api/hooks/recoleccion-material — STUB documentado (llega con el pilotaje). Sigo con el siguiente job.")
+            continue
+        try:
+            body = ejecutar_etapa(estado, job, {"base": agent_base, "key": agent_key, "model": model}, prompt_dir, simulada_llm=None)
+        except (RuntimeError, OSError) as e:
+            log(f"[ERROR] etapa {estado} (job {job['id']}): {e}")
+            st2, _ = http_json(f"{cf_base}/api/hooks/pipeline-result", method="POST", api_key=cf_key,
+                               body={"client_id": job["id"], "stage": "error", "data": {"message": str(e)[:2000]}})
+            log(f"[PORTAL] error registrado (stage=error, estado sin avanzar): POST respondió {st2} — sigo con el siguiente job")
+            continue
+        if body is None:
+            log(f"[SKIP] estado={estado}: sin nada que ejecutar ahora (espera de material, o propuesta pendiente de aprobación en /admin; no es error) — sigo con el siguiente job")
+            continue
 
-    # idempotencia: re-GET justo antes del POST — si el estado ya avanzó, otra pasada lo hizo
-    st3, cola3 = http_json(f"{cf_base}/api/hooks/pipeline-queue", api_key=cf_key)
-    if st3 == 200 and isinstance(cola3, dict):
-        actual = next((j for j in cola3.get("jobs") or [] if j.get("id") == job["id"]), None)
-        if actual is None:
-            log(f"[SKIP] el job {job['id']} ya no está en cola (plan_propuesto o fuera) — el estado avanzó: NO repito")
-            return 0
-        if actual.get("pipeline_status") != estado:
-            log(f"[SKIP] el estado del job {job['id']} ya avanzó ({estado} → {actual.get('pipeline_status')}) — NO repito")
-            return 0
+        # idempotencia: re-GET justo antes del POST — si el estado ya avanzó, otra pasada lo hizo
+        st3, cola3 = http_json(f"{cf_base}/api/hooks/pipeline-queue", api_key=cf_key)
+        if st3 == 200 and isinstance(cola3, dict):
+            actual = next((j for j in cola3.get("jobs") or [] if j.get("id") == job["id"]), None)
+            if actual is None:
+                log(f"[SKIP] el job {job['id']} ya no está en cola (plan_propuesto o fuera) — el estado avanzó: NO repito")
+                continue
+            if actual.get("pipeline_status") != estado:
+                log(f"[SKIP] el estado del job {job['id']} ya avanzó ({estado} → {actual.get('pipeline_status')}) — NO repito")
+                continue
 
-    st4, resp = http_json(f"{cf_base}/api/hooks/pipeline-result", method="POST", api_key=cf_key, body=body)
-    if st4 != 200 or not resp:
-        log(f"[ERROR] pipeline-result respondió {st4} — {str(resp)[:300]}")
-        return 1
-    log(f"[PORTAL] etapa {body['stage']} aplicada → pipeline_status={resp.get('pipeline_status')} (job {job['id']})")
-    log(f"[RESUMEN] job={job['id']} etapa={body['stage']} modo=APPLY (idempotente: re-ejecutar sin material nuevo no repite)")
+        st4, resp = http_json(f"{cf_base}/api/hooks/pipeline-result", method="POST", api_key=cf_key, body=body)
+        if st4 != 200 or not resp:
+            log(f"[ERROR] pipeline-result respondió {st4} — {str(resp)[:300]} (portal caído: no intento más jobs este ciclo)")
+            return 1
+        log(f"[PORTAL] etapa {body['stage']} aplicada → pipeline_status={resp.get('pipeline_status')} (job {job['id']})")
+        log(f"[RESUMEN] job={job['id']} etapa={body['stage']} modo=APPLY (idempotente: re-ejecutar sin material nuevo no repite)")
+        return 0
+    log(f"[OK] ningún job accionable este ciclo ({len(jobs)} en cola, todos en gate/skip)")
     return 0
 
 

@@ -500,6 +500,7 @@ CREATE TABLE IF NOT EXISTS magnet_leads (
   ig_username TEXT DEFAULT '',
   utm_campaign TEXT DEFAULT '',
   utm_content TEXT DEFAULT '',
+  interaccion_id INTEGER,                     -- tracking por entrega (2026-11-05): DM exacto que originó la descarga (/l/{slug}?d={id})
   downloaded_at TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE(magnet_id, email)

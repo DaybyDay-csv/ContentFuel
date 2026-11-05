@@ -2449,7 +2449,7 @@ const MAGNET_CSS = `
   .mp .legal a{color:inherit;}
   @media (max-width:520px){.mp{padding:32px 22px 26px;}.mp h1{font-size:26px;}}
 `;
-const MAG_TIPO_LBL = { pdf: "PDF", doc: "Documento", xls: "Hoja de cálculo", img: "Imagen", link: "Enlace" };
+const MAG_TIPO_LBL = { pdf: "PDF", doc: "Documento", xls: "Hoja de cálculo", img: "Imagen", link: "Enlace", video: "Vídeo", audio: "Audio", file: "Fichero" };
 export function magnetPage({ slug, nombre, descripcion, tipo, filename, client_name, pixel_id, ga4_id }) {
   const pixel = pixel_id ? `<script>!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init','${pixel_id}');fbq('track','PageView');</script>` : "";
   const ga4 = ga4_id ? `<script async src="https://www.googletagmanager.com/gtag/js?id=${ga4_id}"></script><script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','${ga4_id}');</script>` : "";

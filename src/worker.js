@@ -329,6 +329,8 @@ const OUTBOUND_HOSTS = new Set([
   "graph.instagram.com",
   "graph.facebook.com",
   "api.stripe.com",
+  "www.google-analytics.com", // GA4 Measurement Protocol (eventos server-side del funnel)
+  "google-analytics.com",
 ]);
 function sfFetch(url, init) {
   const u = new URL(url);
@@ -873,10 +875,14 @@ async function intentarPrivateReply(db, env, interaccionId) {
   const sa = await db.prepare("SELECT token_enc, ig_user_id FROM social_accounts WHERE client_id = ? AND platform = 'instagram' AND status = 'activa'").bind(i.c_client).first();
   if (!sa || !sa.ig_user_id) return { error: "El cliente no tiene cuenta IG conectada/activa — reconectar en Conexiones", status: 409 };
   const token = await decryptToken(env, sa.token_enc);
-  const texto = textoEntrega(i, env.PUBLIC_BASE + "/l/" + i.link_slug);
+  // tracking por entrega: el link de ESTE DM lleva ?d={interaccion_id} — la descarga vuelve marcada
+  // con del={id} y queda atada al mensaje exacto que la originó (magnet_leads.interaccion_id).
+  const linkEntrega = env.PUBLIC_BASE + "/l/" + i.link_slug + "?d=" + interaccionId;
+  const texto = textoEntrega(i, linkEntrega);
   const r = await enviarPrivateReply(env, token, sa.ig_user_id, i.id_externo, texto);
   if (r.ok) {
     await db.prepare("UPDATE campana_interacciones SET estado = 'enviada', responded_at = datetime('now'), dm_error = '' WHERE id = ?").bind(interaccionId).run();
+    await ga4Event(db, env, i.c_client, "dm_sent", { campaign: i.keyword, mode: "auto", delivery: String(interaccionId) });
     return { ok: true };
   }
   // dev mode / sin App Review / ventana cerrada: queda pendiente de entrega manual con el motivo visible
@@ -906,6 +912,7 @@ async function procesarCampañas(db, env, clientId, comentarios) {
              String(com.media_ref || "").slice(0, 120), String(com.texto || "").slice(0, 2000), followupDue(camp), "pendiente").run();
       if (!(r.meta && r.meta.changes)) break; // ya vista en esta campaña → siguiente comentario
       nuevas++;
+      await ga4Event(db, env, clientId, "ig_interaction", { campaign: camp.keyword, delivery: String(r.meta.last_row_id) });
       if (camp.autoenvio) {
         const s = await intentarPrivateReply(db, env, r.meta.last_row_id).catch(() => ({ error: "fallo del envío" }));
         if (s && s.ok) enviadas++;
@@ -931,10 +938,39 @@ const MAG_CT = {
   ".pdf": "application/pdf", ".doc": "application/msword", ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   ".xls": "application/vnd.ms-excel", ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   ".csv": "text/csv", ".ppt": "application/vnd.ms-powerpoint", ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".zip": "application/zip", ".txt": "text/plain; charset=utf-8",
+  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".svg": "image/svg+xml",
+  ".heic": "image/heic", ".heif": "image/heif", ".tif": "image/tiff", ".tiff": "image/tiff", ".bmp": "image/bmp", ".avif": "image/avif",
+  ".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm", ".mkv": "video/x-matroska", ".avi": "video/x-msvideo",
+  ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav", ".ogg": "audio/ogg", ".aac": "audio/aac", ".flac": "audio/flac",
+  ".zip": "application/zip", ".txt": "text/plain; charset=utf-8", ".md": "text/markdown; charset=utf-8",
+  ".key": "application/x-iwork-keynote", ".pages": "application/x-iwork-pages", ".numbers": "application/x-iwork-numbers", ".odt": "application/vnd.oasis.opendocument.text",
 };
-const MAG_TIPO = { pdf: "pdf", doc: "doc", docx: "doc", odt: "doc", rtf: "doc", txt: "doc", ppt: "doc", pptx: "doc", key: "doc", pages: "doc",
-  xls: "xls", xlsx: "xls", csv: "xls", numbers: "xls", png: "img", jpg: "img", jpeg: "img", webp: "img", gif: "img" };
+// tipo visible del magnet (chip de la tabla + landing): lo desconocido es 'file' genérico — TODO vale
+const MAG_TIPO = { pdf: "pdf", doc: "doc", docx: "doc", odt: "doc", rtf: "doc", txt: "doc", md: "doc", ppt: "doc", pptx: "doc", key: "doc", pages: "doc",
+  xls: "xls", xlsx: "xls", csv: "xls", numbers: "xls", png: "img", jpg: "img", jpeg: "img", webp: "img", gif: "img", svg: "img",
+  heic: "img", heif: "img", tif: "img", tiff: "img", bmp: "img", avif: "img",
+  mp4: "video", m4v: "video", mov: "video", webm: "video", mkv: "video", avi: "video",
+  mp3: "audio", m4a: "audio", wav: "audio", ogg: "audio", aac: "audio", flac: "audio" };
+
+// GA4 Measurement Protocol (server-side, 2026-11-05): eventos del funnel que el navegador NO ve —
+// ig_interaction (comentario que matcheó una kw) y dm_sent (private reply auto o entrega manual).
+// Necesita track_ga4_id (Measurement ID G-XXX) + track_ga4_secret (API secret del flujo en Analytics).
+// Silencioso si falta config o falla la llamada: el tracking JAMÁS rompe el funnel. Lo que sí ve el
+// navegador (pageview de /m/, magnet_download) lo manda la propia landing con gtag.
+function uuidDe(hex) { const h = String(hex || "").padEnd(32, "0").slice(0, 32); return [h.slice(0, 8), h.slice(8, 12), h.slice(12, 16), h.slice(16, 20), h.slice(20, 32)].join("-"); }
+async function ga4Event(db, env, clientId, nombre, params) {
+  try {
+    const t = await configGetAll(db, "track_");
+    if (!t.track_ga4_id || !t.track_ga4_secret) return;
+    const cid = uuidDe((await sha256hex("ga4-client-" + clientId)).slice(0, 32)); // usuario estable por cliente en GA4
+    const limpio = {};
+    for (const [k, v] of Object.entries(params || {})) if (v !== undefined && v !== null && v !== "") limpio[k] = String(v).slice(0, 90);
+    await sfFetch("https://www.google-analytics.com/mp/collect?measurement_id=" + encodeURIComponent(t.track_ga4_id) + "&api_secret=" + encodeURIComponent(t.track_ga4_secret), {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ client_id: cid, events: [{ name: nombre, params: { engagement_time_msec: 1, ...limpio } }] }),
+    }).catch(() => {});
+  } catch (_) { /* nunca rompe el funnel */ }
+}
 
 // T3.1/T3.2 — normaliza la propuesta de referentes: { fiables:[{handle,nombre,razon?}] (1-3), mapa:[{handle,nombre}] (0-5) }
 // El handle se normaliza con @ inicial. Devuelve { ok: data } o { error } (→ 400 en los endpoints).
@@ -1598,7 +1634,18 @@ async function handle(req, env, ctx) {
     const l = await db.prepare("SELECT final_url FROM links WHERE slug = ?").bind(mLink[1]).first();
     if (!l) return err("No encontrado", 404);
     await db.prepare("UPDATE links SET clicks = clicks + 1 WHERE slug = ?").bind(mLink[1]).run();
-    return new Response(null, { status: 301, headers: { location: l.final_url } });
+    // tracking por entrega: ?d={interaccion_id} del DM viaja al destino como del= → la landing lo
+    // reenvía al POST y la descarga queda atada al mensaje exacto (magnet_leads.interaccion_id).
+    let destino = l.final_url;
+    const dTok = new URL(req.url).searchParams.get("d");
+    if (dTok) {
+      try {
+        const fu = new URL(destino);
+        fu.searchParams.set("del", dTok.slice(0, 24));
+        destino = fu.toString();
+      } catch (_) { /* final_url raro → redirect limpio */ }
+    }
+    return new Response(null, { status: 301, headers: { location: destino } });
   }
 
   // ═════════ mini-chat interno: landing pública del lead magnet (email obligatorio + pixel/GA4) ═════════
@@ -4177,10 +4224,9 @@ async function handle(req, env, ctx) {
       if (!nombre) return err("Nombre del magnet obligatorio");
       let tipo = "link", r2Key = "", filename = "";
       if (file) {
-        if (file.size > 25 * 1024 * 1024) return err("El fichero supera los 25 MB", 413);
+        if (file.size > 100 * 1024 * 1024) return err("El fichero supera los 100 MB", 413);
         const ext = (file.name.match(/\.([a-z0-9]+)$/i) || [])[1]?.toLowerCase();
-        tipo = MAG_TIPO[ext ? "." + ext : ""] || "";
-        if (!tipo) return err("Tipo no soportado (pdf, doc/docx, xls/xlsx, csv, ppt, imágenes)");
+        tipo = MAG_TIPO[ext || ""] || "file"; // cualquier formato vale; lo raro cae en 'file' genérico
         filename = file.name.replace(/[\r\n"\\]/g, "").slice(0, 160);
       } else {
         if (!/^https?:\/\/.+/i.test(urlExterna)) return err("URL externa obligatoria para magnets de tipo link");
@@ -4223,6 +4269,8 @@ async function handle(req, env, ctx) {
       if ((enUso.results || []).length) return err("En uso por campañas: " + enUso.results.map((c) => c.keyword).join(", ") + " — desasígnalo primero", 409);
       const m = await db.prepare("SELECT r2_key FROM magnets WHERE id = ?").bind(id).first();
       if (m && m.r2_key && env.DROPS) await env.DROPS.delete(m.r2_key).catch(() => {});
+      // las descargas del magnet borrado no sobreviven a su FK (el recurso ya no existe)
+      await db.prepare("DELETE FROM magnet_leads WHERE magnet_id = ?").bind(id).run();
       await db.prepare("DELETE FROM magnets WHERE id = ?").bind(id).run();
       return j({ ok: true });
     }
@@ -4349,6 +4397,8 @@ async function handle(req, env, ctx) {
       }
       if (accion === "manual") {
         await db.prepare("UPDATE campana_interacciones SET estado = 'manual', responded_at = datetime('now') WHERE id = ?").bind(id).run();
+        const meta = await db.prepare("SELECT i.campana_id, c.client_id, c.keyword FROM campana_interacciones i JOIN campanas c ON c.id = i.campana_id WHERE i.id = ?").bind(id).first();
+        if (meta) await ga4Event(db, env, meta.client_id, "dm_sent", { campaign: meta.keyword, mode: "manual", delivery: String(id) });
         return j({ ok: true });
       }
       if (accion === "followup-hecho") {
@@ -4357,17 +4407,20 @@ async function handle(req, env, ctx) {
       }
       return err("accion: enviar | manual | followup-hecho");
     }
-    // PATCH /api/admin/tracking {pixel_id?, ga4_id?} — ids de Meta Pixel y GA4 para la landing /m/
+    // PATCH /api/admin/tracking {pixel_id?, ga4_id?, ga4_secret?} — ids de Meta Pixel y GA4 (la
+    // landing /m/ dispara pageview+Lead+magnet_download con los ids; el secret activa los eventos
+    // server-side Measurement Protocol: ig_interaction y dm_sent).
     if (method === "GET" && pathname === "/api/admin/tracking") {
       const track = await configGetAll(db, "track_");
-      return j({ pixel_id: track.track_pixel_id || "", ga4_id: track.track_ga4_id || "" });
+      return j({ pixel_id: track.track_pixel_id || "", ga4_id: track.track_ga4_id || "", ga4_secret: track.track_ga4_secret || "" });
     }
     if (method === "PATCH" && pathname === "/api/admin/tracking") {
       const b = await req.json().catch(() => ({}));
       if (b.pixel_id !== undefined) await configSet(db, "track_pixel_id", String(b.pixel_id).trim().slice(0, 60));
       if (b.ga4_id !== undefined) await configSet(db, "track_ga4_id", String(b.ga4_id).trim().slice(0, 60));
+      if (b.ga4_secret !== undefined) await configSet(db, "track_ga4_secret", String(b.ga4_secret).trim().slice(0, 120));
       const track = await configGetAll(db, "track_");
-      return j({ ok: true, pixel_id: track.track_pixel_id || "", ga4_id: track.track_ga4_id || "" });
+      return j({ ok: true, pixel_id: track.track_pixel_id || "", ga4_id: track.track_ga4_id || "", ga4_secret: track.track_ga4_secret || "" });
     }
 
     // ---------- gates de guiones (2026-10-02): forense (vista GLOBAL de Ana) ----------

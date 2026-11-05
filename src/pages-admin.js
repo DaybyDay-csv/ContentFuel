@@ -35,6 +35,14 @@ const ADMIN_CSS = `
   .hint{font-family:Inter,Arial,sans-serif;font-size:10.5px;color:var(--gris-suave);margin-top:8px;letter-spacing:.04em;}
   .mb{margin-bottom:14px;}
   .tipochip{display:inline-block;font-family:Inter,Arial,sans-serif;font-size:9px;font-weight:700;letter-spacing:.12em;border:1.5px solid;border-radius:4px;padding:3px 7px;}
+  /* dropzone de ficheros (biblioteca de lead magnets + transcript del onboarding): contenedor VISIBLE
+     con estado hover/over — sin esto el drag&drop se suelta «a la nada» (bug 05-11) */
+  .drop{margin-top:6px;border:1.5px dashed var(--gris);border-radius:12px;padding:30px 20px;text-align:center;color:var(--gris);background:var(--crema);transition:all .15s;cursor:pointer;min-height:110px;display:flex;flex-direction:column;justify-content:center;gap:6px;}
+  .drop:hover{border-color:var(--tinta);color:var(--tinta);}
+  .drop.over{border-color:var(--tinta);color:var(--tinta);background:#fff;border-style:solid;}
+  .drop.filled{border-style:solid;border-color:#12855A;color:#12855A;background:#fff;}
+  .drop .d1{font-family:Inter,Arial,sans-serif;font-size:15px;font-weight:500;display:flex;align-items:center;justify-content:center;gap:8px;}
+  .drop .d2{font-family:Inter,Arial,sans-serif;font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--gris);}
   .votoagg{display:inline-block;background:#fff;border:1px solid var(--linea);border-radius:999px;padding:5px 12px;margin:0 6px 6px 0;font-family:Inter,Arial,sans-serif;font-size:11.5px;}
   .volver{display:inline-flex;align-items:center;gap:8px;background:none;border:none;font-family:Inter,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--gris);cursor:pointer;padding:0;}
   .volver:hover{color:var(--tinta);}
@@ -2614,7 +2622,7 @@ export function adminPage() {
       S.camp = { campanas: c.campanas || [], magnets: m.magnets || [], piezas: c.piezas || [], tracking: t || {} };
       renderCampanas();
     }
-    const MAG_LBL = { pdf: 'PDF', doc: 'Doc', xls: 'Sheet', img: 'Img', link: 'Link' };
+    const MAG_LBL = { pdf: 'PDF', doc: 'Doc', xls: 'Sheet', img: 'Img', link: 'Link', video: 'Vídeo', audio: 'Audio', file: 'Fichero' };
     const CINT_LBL = { pendiente: ['PENDIENTE', 'var(--rojo)'], enviada: ['DM ENVIADO', 'var(--esmeralda)'], manual: ['ENTREGADA A MANO', 'var(--oro)'], error: ['ERROR', 'var(--rojo)'] };
     function renderCampanas() {
       const C = S.camp || { campanas: [], magnets: [], tracking: {} };
@@ -2628,9 +2636,9 @@ export function adminPage() {
             '<div><label>Nombre del recurso</label><input id="mg_nombre" placeholder="Cómo ejecutamos los 7 eslabones"></div>' +
             '<div><label>Descripción (la ve en la landing)</label><input id="mg_desc" placeholder="Qué se lleva quien lo pide"></div></div>' +
           '<div class="row c3 mb">' +
-            '<div style="grid-column:span 2;"><label>Fichero (arrastra aquí — pdf · doc · xls · imágenes, ≤25 MB)</label>' +
-              '<div class="drop compacta" id="mg_drop"><div class="d1" id="mg_drop_txt">Arrastra el PDF/Word/Excel o pulsa para elegir</div><div class="d2">tipo link = se entrega la URL externa</div></div>' +
-              '<input type="file" id="mg_file" style="display:none;" accept=".pdf,.doc,.docx,.odt,.rtf,.txt,.ppt,.pptx,.xls,.xlsx,.csv,.png,.jpg,.jpeg,.webp,.gif,.zip"></div>' +
+            '<div style="grid-column:span 2;"><label>Fichero (arrastra aquí — cualquier formato: pdf · doc · xls · imágenes · vídeos · zip…, ≤100 MB)</label>' +
+              '<div class="drop" id="mg_drop"><div class="d1">' + ico('subida') + '<span id="mg_drop_txt">Arrastra el fichero aquí o pulsa para elegirlo</span></div><div class="d2">pdf · word · excel · ppt · imágenes · vídeo · audio · zip — todo vale</div></div>' +
+              '<input type="file" id="mg_file" style="display:none;"></div>' +
             '<div><label>…o URL externa (si no hay fichero)</label><input id="mg_url" placeholder="https://..."></div></div>' +
           '<p><button class="btn" id="mg_new">Guardar magnet</button></p><div class="fb" id="mg_fb"></div>' +
           '<div id="tmg" class="mt"></div></section>' +
@@ -2655,14 +2663,20 @@ export function adminPage() {
           '<div class="fb" id="tr_fb"></div>' +
           '<p class="hint">Los crea Pablo en su Business Portfolio (Events Manager) y en Google Analytics. Con los IDs guardados, la landing /m/ dispara PageView + Lead en el pixel y magnet_download en GA4; las UTMs del link corto viajan solas.</p></section>';
       $('#btnvolver').onclick = volverPanel;
-      // dropzone del magnet (mismo patrón que el transcript del onboarding, pero SUBE el fichero)
+      // dropzone del magnet (contenedor visible + estados hover/over/filled; SUBE el fichero)
       let magFile = null;
       const dz = $('#mg_drop'), fi = $('#mg_file');
-      const setFile = (f) => { if (!f) return; magFile = f; $('#mg_drop_txt').textContent = f.name + ' (' + mb(f.size) + ')'; };
+      const setFile = (f) => {
+        if (!f) return;
+        magFile = f;
+        dz.classList.add('filled');
+        $('#mg_drop_txt').textContent = f.name + ' (' + mb(f.size) + ') — listo para guardar';
+      };
       dz.onclick = () => fi.click();
-      fi.onchange = () => { setFile(fi.files && fi.files[0]); };
+      fi.onchange = () => { setFile(fi.files && fi.files[0]); fi.value = ''; };
       dz.ondragover = (e) => { e.preventDefault(); dz.classList.add('over'); };
-      dz.ondragleave = () => dz.classList.remove('over');
+      dz.ondragenter = (e) => { e.preventDefault(); dz.classList.add('over'); };
+      dz.ondragleave = (e) => { if (e.target === dz) dz.classList.remove('over'); };
       dz.ondrop = (e) => { e.preventDefault(); dz.classList.remove('over'); setFile(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]); };
       $('#mg_new').onclick = async () => {
         const clientId = $('#mg_client').value, nombre = $('#mg_nombre').value.trim();
@@ -2682,7 +2696,8 @@ export function adminPage() {
               body: JSON.stringify({ client_id: Number(clientId), nombre, descripcion: $('#mg_desc').value.trim(), url_externa: $('#mg_url').value.trim() }) });
           }
           fb('#mg_fb', 'Magnet guardado — landing: ' + r.url, true);
-          magFile = null; $('#mg_drop_txt').textContent = 'Arrastra el PDF/Word/Excel o pulsa para elegir'; $('#mg_nombre').value = ''; $('#mg_desc').value = ''; $('#mg_url').value = '';
+          magFile = null; dz.classList.remove('filled'); $('#mg_drop_txt').textContent = 'Arrastra el fichero aquí o pulsa para elegirlo';
+          $('#mg_nombre').value = ''; $('#mg_desc').value = ''; $('#mg_url').value = '';
           await recargarCampanas();
         } catch (e) { fb('#mg_fb', e.message, false); }
       };

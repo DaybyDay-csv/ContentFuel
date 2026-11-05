@@ -272,6 +272,7 @@ export function adminPage() {
         '<h1>Operación diaria</h1><div class="sub">clientes · fichas · planes · estados · métricas · drops</div>' +
         '<div class="sub" style="margin-top:12px;">' +
         '<button class="linkbtn" id="navmesa" style="font-size:11px;letter-spacing:.12em;margin-right:18px;">' + ico('check') + ' Mesa de guiones — la quincena propuesta, pieza a pieza</button>' +
+        '<button class="linkbtn" id="navcamp" style="font-size:11px;letter-spacing:.12em;margin-right:18px;">' + ico('grafico') + ' Campañas — keywords IG · lead magnets</button>' +
         '<button class="linkbtn" id="navattr" style="font-size:11px;letter-spacing:.12em;margin-right:18px;">' + ico('rayo') + ' Atribución — links con UTM · winners</button>' +
         '<button class="linkbtn" id="navforense" style="font-size:11px;letter-spacing:.12em;margin-right:18px;">' + ico('ojo') + ' Forense — top performers y loop de aprendizaje</button>' +
         '<button class="linkbtn" id="navstripe" style="font-size:11px;letter-spacing:.12em;">' + ico('tarjeta') + ' Stripe — ejecutar setup / ver links</button></div>' +
@@ -315,6 +316,7 @@ export function adminPage() {
         : '<p style="color:var(--gris);">Sin vídeos recibidos aún.</p>';
       $('#navmesa').onclick = () => abrirMesa();
       $('#navforense').onclick = () => abrirForense();
+      $('#navcamp').onclick = () => abrirCampanas();
       $('#navattr').onclick = () => abrirAtribucion();
       $('#navstripe').onclick = () => abrirStripe();
       const TIPO_LBL = { bug: ['BUG', 'var(--rojo)'], feature: ['PROPUESTA', 'var(--tinta)'], otro: ['OTRO', 'var(--gris)'], gancho: ['GANCHO', 'var(--gris)'], pieza: ['PIEZA', 'var(--gris)'], voto: ['VOTO', 'var(--gris)'] };
@@ -1139,7 +1141,7 @@ export function adminPage() {
       try { dem = JSON.parse(S.D.client.audiencia_demanda || 'null'); } catch (e) {}
       let html = '<p style="font-size:15px;">' + (a.total
         ? '<b>' + a.total + '</b> comentario(s) leído(s)' + (a.ultima ? ' · última lectura ' + esc(a.ultima) : '')
-        : 'Sin señales todavía: la lectura corre con el workflow n8n «ContentFlow Audiencia» (cada 12 h) una vez la cuenta IG esté conectada y con permiso de comentarios.') + '</p>';
+        : 'Sin señales todavía: la lectura corre con el workflow n8n «content.fuel — Audiencia» (cada 12 h) una vez la cuenta IG esté conectada y con permiso de comentarios.') + '</p>';
       if (dem) {
         const demanda = Array.isArray(dem.demanda) ? dem.demanda : [];
         const objeciones = Array.isArray(dem.objeciones) ? dem.objeciones : [];
@@ -2538,12 +2540,222 @@ export function adminPage() {
         } catch (e) { b.disabled = false; fb('#for_fb_' + id, e.message, false); }
       });
     }
+    // ================= VISTA CAMPAÑAS (mini-chat interno: kw IG → DM → lead magnet, PLAN-CAMPANAS-DM) =================
+    // La cadena completa: comentario con la kw → interacción → private reply con el /l/ de la
+    // campaña (UTM) → landing /m/ (email + pixel + GA4) → magnet_leads + lead en la bandeja.
+    // Modo manual interino: sin App Review los DMs solo llegan a cuentas con rol — el botón
+    // «Manual» registra la entrega hecha a mano desde Instagram.
+    async function abrirCampanas() {
+      S.view = 'campanas'; S.cid = null; S.D = null; S.lid = null; S.lead = null; S.campSel = null;
+      location.hash = 'campanas';
+      if (!S.clients) { try { S.clients = (await api('/api/admin/overview')).clients || []; } catch (_) { S.clients = []; } }
+      await recargarCampanas();
+    }
+    async function recargarCampanas() {
+      const c = await api('/api/admin/campanas'), m = await api('/api/admin/magnets'), t = await api('/api/admin/tracking');
+      S.camp = { campanas: c.campanas || [], magnets: m.magnets || [], tracking: t || {} };
+      renderCampanas();
+    }
+    const MAG_LBL = { pdf: 'PDF', doc: 'Doc', xls: 'Sheet', img: 'Img', link: 'Link' };
+    const CINT_LBL = { pendiente: ['PENDIENTE', 'var(--rojo)'], enviada: ['DM ENVIADO', 'var(--esmeralda)'], manual: ['ENTREGADA A MANO', 'var(--oro)'], error: ['ERROR', 'var(--rojo)'] };
+    function renderCampanas() {
+      const C = S.camp || { campanas: [], magnets: [], tracking: {} };
+      const clientesOpt = S.clients.map((c) => '<option value="' + c.id + '">' + esc(c.name) + '</option>').join('');
+      $('#view').innerHTML =
+        '<button class="volver" id="btnvolver">← Volver al panel</button>' +
+        '<h1>Campañas</h1><div class="sub">keyword en comentarios IG → DM con el lead magnet → descarga con email (mini-chat interno)</div>' +
+        '<section><h2>Biblioteca de lead magnets</h2>' +
+          '<div class="row c3 mb">' +
+            '<div><label>Cliente</label><select id="mg_client">' + clientesOpt + '</select></div>' +
+            '<div><label>Nombre del recurso</label><input id="mg_nombre" placeholder="Cómo ejecutamos los 7 eslabones"></div>' +
+            '<div><label>Descripción (la ve en la landing)</label><input id="mg_desc" placeholder="Qué se lleva quien lo pide"></div></div>' +
+          '<div class="row c3 mb">' +
+            '<div style="grid-column:span 2;"><label>Fichero (arrastra aquí — pdf · doc · xls · imágenes, ≤25 MB)</label>' +
+              '<div class="drop compacta" id="mg_drop"><div class="d1" id="mg_drop_txt">Arrastra el PDF/Word/Excel o pulsa para elegir</div><div class="d2">tipo link = se entrega la URL externa</div></div>' +
+              '<input type="file" id="mg_file" style="display:none;" accept=".pdf,.doc,.docx,.odt,.rtf,.txt,.ppt,.pptx,.xls,.xlsx,.csv,.png,.jpg,.jpeg,.webp,.gif,.zip"></div>' +
+            '<div><label>…o URL externa (si no hay fichero)</label><input id="mg_url" placeholder="https://..."></div></div>' +
+          '<p><button class="btn" id="mg_new">Guardar magnet</button></p><div class="fb" id="mg_fb"></div>' +
+          '<div id="tmg" class="mt"></div></section>' +
+        '<section><h2>Crear campaña</h2>' +
+          '<div class="row c4 mb">' +
+            '<div><label>Cliente</label><select id="cp_client">' + clientesOpt + '</select></div>' +
+            '<div><label>Keyword (lo que comentan)</label><input id="cp_kw" placeholder="SISTEMA" style="text-transform:uppercase;"></div>' +
+            '<div><label>Lead magnet</label><select id="cp_magnet"></select></div>' +
+            '<div><label>Vídeo de origen (opcional)</label><input id="cp_vref" placeholder="CF-0042 — utm_content"></div></div>' +
+          '<div class="mb"><label>Mensaje del DM (usa {LINK} donde va el enlace)</label><textarea id="cp_txt" style="min-height:64px;" placeholder="¡Anotado! Te mando el recurso ahora mismo — {LINK}&#10;(si no te llega, revisa solicitudes de mensaje)"></textarea></div>' +
+          '<div class="row c4 mb">' +
+            '<div style="grid-column:span 2;"><label>Follow-up (opcional — texto que Ana envía después)</label><input id="cp_futxt" placeholder="¿Pudiste ver el recurso? Cualquier duda me dices"></div>' +
+            '<div><label>Enviar a las… (horas)</label><input id="cp_fuh" type="number" min="1" max="168" value="24"></div>' +
+            '<div><label>Autoenvío DM</label><select id="cp_auto"><option value="0">Apagado (manual — recomendado sin App Review)</option><option value="1">Encendido (private reply automático)</option></select></div></div>' +
+          '<p><button class="btn" id="cp_new">Crear campaña + link de atribución</button></p><div class="fb" id="cp_fb"></div></section>' +
+        '<section><h2>Campañas</h2><div id="tcamp"></div><div id="camp_int"></div></section>' +
+        '<section><h2>Tracking de la landing /m/</h2>' +
+          '<div class="row c3">' +
+            '<div><label>Meta Pixel ID</label><input id="tr_pixel" placeholder="1234567890" value="' + esc(C.tracking.pixel_id || '') + '"></div>' +
+            '<div><label>GA4 ID</label><input id="tr_ga4" placeholder="G-XXXXXXX" value="' + esc(C.tracking.ga4_id || '') + '"></div>' +
+            '<div style="align-self:end;"><button class="btn sec" id="tr_save">Guardar</button></div></div>' +
+          '<div class="fb" id="tr_fb"></div>' +
+          '<p class="hint">Los crea Pablo en su Business Portfolio (Events Manager) y en Google Analytics. Con los IDs guardados, la landing /m/ dispara PageView + Lead en el pixel y magnet_download en GA4; las UTMs del link corto viajan solas.</p></section>';
+      $('#btnvolver').onclick = volverPanel;
+      // dropzone del magnet (mismo patrón que el transcript del onboarding, pero SUBE el fichero)
+      let magFile = null;
+      const dz = $('#mg_drop'), fi = $('#mg_file');
+      const setFile = (f) => { if (!f) return; magFile = f; $('#mg_drop_txt').textContent = f.name + ' (' + mb(f.size) + ')'; };
+      dz.onclick = () => fi.click();
+      fi.onchange = () => { setFile(fi.files && fi.files[0]); };
+      dz.ondragover = (e) => { e.preventDefault(); dz.classList.add('over'); };
+      dz.ondragleave = () => dz.classList.remove('over');
+      dz.ondrop = (e) => { e.preventDefault(); dz.classList.remove('over'); setFile(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]); };
+      $('#mg_new').onclick = async () => {
+        const clientId = $('#mg_client').value, nombre = $('#mg_nombre').value.trim();
+        if (!nombre) return fb('#mg_fb', 'Ponle nombre al magnet', false);
+        try {
+          let r;
+          if (magFile) {
+            const fd = new FormData();
+            fd.append('client_id', clientId); fd.append('nombre', nombre); fd.append('descripcion', $('#mg_desc').value.trim());
+            fd.append('file', magFile);
+            const resp = await fetch('/api/admin/magnets', { method: 'POST', body: fd });
+            const d = await resp.json().catch(() => ({}));
+            if (!resp.ok) throw new Error(d.error || 'Error');
+            r = d;
+          } else {
+            r = await api('/api/admin/magnets', { method: 'POST', headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ client_id: Number(clientId), nombre, descripcion: $('#mg_desc').value.trim(), url_externa: $('#mg_url').value.trim() }) });
+          }
+          fb('#mg_fb', 'Magnet guardado — landing: ' + r.url, true);
+          magFile = null; $('#mg_drop_txt').textContent = 'Arrastra el PDF/Word/Excel o pulsa para elegir'; $('#mg_nombre').value = ''; $('#mg_desc').value = ''; $('#mg_url').value = '';
+          await recargarCampanas();
+        } catch (e) { fb('#mg_fb', e.message, false); }
+      };
+      const refrescaMagnets = () => {
+        const cid = Number($('#cp_client').value);
+        const propios = C.magnets.filter((m) => m.client_id === cid);
+        $('#cp_magnet').innerHTML = propios.length
+          ? propios.map((m) => '<option value="' + m.id + '">' + esc(m.nombre) + ' (' + (MAG_LBL[m.tipo] || m.tipo) + ')</option>').join('')
+          : '<option value="">(este cliente no tiene magnets)</option>';
+      };
+      $('#cp_client').onchange = refrescaMagnets;
+      refrescaMagnets();
+      $('#cp_new').onclick = async () => {
+        const clientId = Number($('#cp_client').value), kw = $('#cp_kw').value.trim(), magnetId = Number($('#cp_magnet').value);
+        if (!kw) return fb('#cp_fb', 'La keyword es obligatoria', false);
+        if (!magnetId) return fb('#cp_fb', 'Crea antes el lead magnet de ese cliente', false);
+        const mensajes = [{ paso: 'entrega', texto: $('#cp_txt').value.trim() || '¡Anotado! Te mando el recurso ahora mismo — {link}' }];
+        const futxt = $('#cp_futxt').value.trim();
+        if (futxt) mensajes.push({ paso: 'followup', retraso_h: Number($('#cp_fuh').value) || 24, texto: futxt });
+        try {
+          const r = await api('/api/admin/campanas', { method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ client_id: clientId, keyword: kw, magnet_id: magnetId, video_ref: $('#cp_vref').value.trim(), mensajes, autoenvio: Number($('#cp_auto').value) }) });
+          fb('#cp_fb', 'Campaña creada — link del DM: ' + r.link, true);
+          $('#cp_kw').value = ''; $('#cp_txt').value = ''; $('#cp_futxt').value = '';
+          await recargarCampanas();
+        } catch (e) { fb('#cp_fb', e.message, false); }
+      };
+      $('#tr_save').onclick = async () => {
+        try {
+          await api('/api/admin/tracking', { method: 'PATCH', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ pixel_id: $('#tr_pixel').value.trim(), ga4_id: $('#tr_ga4').value.trim() }) });
+          fb('#tr_fb', 'Tracking guardado — la landing /m/ ya lo usa', true);
+        } catch (e) { fb('#tr_fb', e.message, false); }
+      };
+      pintaMagnets(C);
+      pintaCampanas(C);
+    }
+    function pintaMagnets(C) {
+      $('#tmg').innerHTML = C.magnets.length
+        ? '<table><tr><th>Cliente</th><th>Magnet</th><th>Tipo</th><th>Landing</th><th>Descargas</th><th>En campañas</th><th></th></tr>' +
+          C.magnets.map((m) => '<tr><td><b>' + esc(m.client_name) + '</b></td><td>' + esc(m.nombre) + (m.descripcion ? '<br><span class="hint">' + esc(String(m.descripcion).slice(0, 80)) + '</span>' : '') + '</td>' +
+            '<td class="rend">' + (MAG_LBL[m.tipo] || m.tipo) + '</td>' +
+            '<td><a class="reflink" href="/m/' + esc(m.slug) + '" target="_blank" rel="noopener">/m/' + esc(m.slug) + '</a></td>' +
+            '<td class="rend">' + (m.descargas || 0) + '</td><td class="rend">' + (m.en_campanas || 0) + '</td>' +
+            '<td><button class="btn sec mini" data-mgdel="' + m.id + '">' + ico('x') + '</button></td></tr>').join('') + '</table>'
+        : '<p style="color:var(--gris);">Sin magnets aún — sube el primero arriba (PDF, Word, Excel o un link).</p>';
+      document.querySelectorAll('[data-mgdel]').forEach((b) => b.onclick = async () => {
+        if (!confirm('¿Borrar este magnet (el fichero en R2 también)?')) return;
+        try { await api('/api/admin/magnets/' + b.dataset.mgdel, { method: 'DELETE' }); await recargarCampanas(); }
+        catch (e) { alert(e.message); }
+      });
+    }
+    function pintaCampanas(C) {
+      $('#tcamp').innerHTML = C.campanas.length
+        ? '<table><tr><th>Cliente</th><th>Kw</th><th>Magnet</th><th>Link del DM</th><th>Interac.</th><th>Entregas</th><th>Clicks</th><th>Descargas</th><th>F-ups</th><th>Estado</th><th></th></tr>' +
+          C.campanas.map((cp) => '<tr><td><b>' + esc(cp.client_name) + '</b></td>' +
+            '<td><span class="mono">' + esc(cp.keyword) + '</span></td>' +
+            '<td>' + esc(cp.magnet_nombre || '—') + '</td>' +
+            '<td>' + (cp.link ? '<button class="btn sec mini" data-cplink="' + cp.id + '">Copiar</button>' : '—') + '</td>' +
+            '<td class="rend">' + (cp.interacciones || 0) + '</td><td class="rend">' + (cp.entregas || 0) + '</td>' +
+            '<td class="rend">' + (cp.clicks || 0) + '</td><td class="rend">' + (cp.descargas || 0) + '</td>' +
+            '<td class="rend">' + (cp.followups ? '<b style="color:var(--oro);">' + cp.followups + '</b>' : '0') + '</td>' +
+            '<td><button class="btn ' + (cp.estado === 'activa' ? 'sec' : '') + ' mini" data-cpest="' + cp.id + '" data-estado="' + (cp.estado === 'activa' ? 'pausada' : 'activa') + '">' + (cp.estado === 'activa' ? 'ACTIVA' : 'PAUSADA') + '</button>' +
+              '<br><button class="btn ' + (cp.autoenvio ? '' : 'sec') + ' mini" data-cpauto="' + cp.id + '" data-auto="' + (cp.autoenvio ? 0 : 1) + '" style="margin-top:4px;">' + (cp.autoenvio ? 'AUTO' : 'MANUAL') + '</button></td>' +
+            '<td><button class="btn sec mini" data-cpint="' + cp.id + '">' + ico('ojo') + ' Interacciones</button></td></tr>').join('') + '</table>' +
+          '<p class="hint">Embudo por campaña: interacciones (comentarios con la kw) → entregas (DM enviados) → clicks en el link → descargas con email. F-ups = follow-ups vencidos pendientes de Ana.</p>'
+        : '<p style="color:var(--gris);">Sin campañas aún — crea la primera arriba con la keyword del CTA.</p>';
+      document.querySelectorAll('[data-cplink]').forEach((b) => b.onclick = () => {
+        const cp = C.campanas.find((x) => Number(x.id) === Number(b.dataset.cplink));
+        if (cp) copiarPortapapeles(cp.link, '#cp_fb');
+      });
+      document.querySelectorAll('[data-cpest]').forEach((b) => b.onclick = async () => {
+        try { await api('/api/admin/campanas/' + b.dataset.cpest, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ estado: b.dataset.estado }) }); await recargarCampanas(); }
+        catch (e) { alert(e.message); }
+      });
+      document.querySelectorAll('[data-cpauto]').forEach((b) => b.onclick = async () => {
+        try { await api('/api/admin/campanas/' + b.dataset.cpauto, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ autoenvio: Number(b.dataset.auto) }) }); await recargarCampanas(); }
+        catch (e) { alert(e.message); }
+      });
+      document.querySelectorAll('[data-cpint]').forEach((b) => b.onclick = () => verInteracciones(Number(b.dataset.cpint)));
+    }
+    async function verInteracciones(campId) {
+      S.campSel = campId;
+      const cp = S.camp.campanas.find((x) => x.id === campId);
+      if (!cp) return;
+      const d = await api('/api/admin/campanas/' + campId + '/interacciones');
+      const ints = d.interacciones || [];
+      const fup = (cp.mensajes || []).find((m) => m.paso === 'followup');
+      $('#camp_int').innerHTML =
+        '<div style="margin:18px 0 8px;padding:18px;border:1.5px solid var(--linea);border-radius:12px;background:#fff;">' +
+          '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">' +
+            '<span class="mono" style="font-weight:700;">@' + esc(cp.keyword) + '</span>' +
+            '<span class="hint">' + esc(cp.client_name) + ' · ' + ints.length + ' interacciones</span>' +
+            '<button class="btn sec mini" id="cint_x" style="margin-left:auto;">Cerrar</button></div>' +
+          (fup ? '<div style="margin-top:10px;"><span class="hint">Follow-up a las ' + (fup.retraso_h || 24) + ' h (copiar y enviar por IG):</span><br><textarea id="cint_futxt" style="min-height:48px;margin-top:6px;">' + esc(fup.texto) + '</textarea><button class="btn sec mini" id="cint_fucopy">Copiar follow-up</button></div>' : '') +
+          '<div style="margin-top:14px;">' + (ints.length
+            ? '<table><tr><th>Usuario</th><th>Comentario</th><th>Estado</th><th>Follow-up</th><th></th></tr>' +
+              ints.map((i) => '<tr><td><b>' + esc(i.ig_username || '?') + '</b><br><span class="hint">' + esc(String(i.created_at).slice(0, 16)) + '</span></td>' +
+                '<td style="max-width:340px;">' + esc(String(i.texto).slice(0, 140)) + '</td>' +
+                '<td class="rend">' + (CINT_LBL[i.estado] ? '<span style="color:' + CINT_LBL[i.estado][1] + ';font-weight:700;font-size:10.5px;">' + CINT_LBL[i.estado][0] + '</span>' : esc(i.estado)) + (i.dm_error ? '<br><span class="hint">' + esc(String(i.dm_error).slice(0, 80)) + '</span>' : '') + '</td>' +
+                '<td class="rend">' + (i.followup_due ? (i.followup_estado === 'hecho' ? 'hecho' : (String(i.followup_due) <= new Date().toISOString().slice(0, 19).replace('T', ' ') ? '<b style="color:var(--oro);">VENCIDO</b>' : 'programado')) : '—') + '</td>' +
+                '<td style="white-space:nowrap;">' +
+                  (i.estado === 'enviada' ? '' : '<button class="btn mini" data-cintenv="' + i.id + '" title="Private reply ahora">Enviar DM</button> ') +
+                  (i.estado === 'pendiente' || i.estado === 'error' ? '<button class="btn sec mini" data-cintman="' + i.id + '" title="Lo entregaste a mano desde IG">Manual</button>' : '') +
+                  (i.followup_estado === 'pendiente' ? ' <button class="btn sec mini" data-cintfup="' + i.id + '" title="Follow-up enviado">F-up ✓</button>' : '') +
+                '</td></tr>').join('') + '</table>'
+            : '<p style="color:var(--gris);">Sin interacciones aún — llegan solas al leer los comentarios (cron n8n o «Leer comentarios ahora» en la ficha del cliente).</p>') + '</div>' +
+          '<div class="fb" id="cint_fb"></div></div>';
+      $('#cint_x').onclick = () => { S.campSel = null; $('#camp_int').innerHTML = ''; };
+      const fuCopy = $('#cint_fucopy');
+      if (fuCopy) fuCopy.onclick = () => copiarPortapapeles($('#cint_futxt').value, '#cint_fb');
+      const cintAccion = (attr, accion2, okMsg) => document.querySelectorAll('[' + attr + ']').forEach((b) => b.onclick = async () => {
+        b.disabled = true;
+        try {
+          await api('/api/admin/campanas/interaccion/' + b.getAttribute(attr), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ accion: accion2 }) });
+          fb('#cint_fb', okMsg, true);
+          await verInteracciones(campId);
+        } catch (e) { b.disabled = false; fb('#cint_fb', e.message, false); }
+      });
+      cintAccion('data-cintenv', 'enviar', 'DM enviado');
+      cintAccion('data-cintman', 'manual', 'Marcada como entregada a mano');
+      cintAccion('data-cintfup', 'followup-hecho', 'Follow-up marcado como hecho');
+    }
+
     // ================= ROUTER =================
     function route() {
       const m = (location.hash || '').match(/#cliente\\/(\\d+)/);
       const mL = (location.hash || '').match(/#lead\\/(\\d+)/);
       if (mL) { if (S.lid !== Number(mL[1]) || !S.lead) abrirLead(Number(mL[1])); }
       else if (m) { if (S.cid !== Number(m[1]) || !S.D) abrirFicha(Number(m[1])); }
+      else if (location.hash === '#campanas') { if (S.view !== 'campanas') abrirCampanas(); }
       else if (location.hash === '#atribucion') { if (S.view !== 'atribucion') abrirAtribucion(); }
       else if (location.hash === '#stripe') { if (S.view !== 'stripe') abrirStripe(); }
       else if (location.hash === '#forense') { if (S.view !== 'forense') abrirForense(); }

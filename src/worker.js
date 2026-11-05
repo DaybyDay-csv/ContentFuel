@@ -45,9 +45,22 @@
 //                    inbox (scope video.upload): POST /api/tiktok/post {piece_id} (cliente, sus piezas) +
 //                    /api/admin/tiktok/draft/:pieceId (trigger manual de prueba; el post real se cablea
 //                    a la cola tipo social-queue cuando pase el audit).
+// Mini-chat (2026-11-05, PLAN-CAMPANAS-DM — campañas de keywords IG → DM con lead magnet):
+//                    Público: GET /m/{slug} (landing del magnet: email obligatorio + pixel + GA4) ·
+//                    POST /api/m/descarga (magnet_leads + lead en bandeja + URL firmada) ·
+//                    GET /api/m/file/{slug}?exp&sig (fichero R2 firmado 24h).
+//                    Admin: /api/admin/magnets (POST multipart/JSON · GET · DELETE — biblioteca con
+//                    drag&drop a R2) · /api/admin/campanas (POST crea + AUTO-LINK de UTM con crearLink ·
+//                    GET con contadores de embudo · PATCH estado/mensajes/magnet/autoenvío) ·
+//                    /api/admin/campanas/:id/interacciones · POST /api/admin/campanas/interaccion/:id
+//                    {accion: enviar|manual|followup-hecho} · PATCH/GET /api/admin/tracking (pixel/GA4).
+//                    Motor: procesarCampañas lo llaman las DOS ingestas de comentarios (hook n8n
+//                    /api/hooks/audiencia y «Leer comentarios ahora» admin); con autoenvío=1 dispara
+//                    private reply (scope instagram_business_manage_messages añadido al OAuth). Sin
+//                    App Review los DMs solo llegan a cuentas con rol → modo manual interino.
 
 import { head, ico, FAVICON_SVG } from "./brand.js";
-import { loginPage, appPage, landingPage, privacyPage, termsPage } from "./pages-client.js";
+import { loginPage, appPage, landingPage, privacyPage, termsPage, magnetPage } from "./pages-client.js";
 import { adminLoginPage, adminPage } from "./pages-admin.js";
 
 const enc = new TextEncoder();
@@ -805,6 +818,124 @@ async function crearLink(db, env, { clientId, videoRef, kw, destino, fuente }) {
   return { id: linkId, slug, url: env.PUBLIC_BASE + "/l/" + slug, final_url: finalUrl };
 }
 
+// ═══════════ Mini-chat interno (2026-11-05, PLAN-CAMPANAS-DM): campañas kw → DM con lead magnet ═══════════
+// Cadena: comentario con la kw → campana_interacciones → private reply (DM) con el /l/ de la
+// campaña → landing /m/{magnet} (email obligatorio + pixel + GA4) → magnet_leads + lead en bandeja.
+// El motor vive en procesarCampañas/intentarPrivateReply; la ingesta la disparan las DOS rutas que
+// ya leen comentarios (cron n8n vía POST /api/hooks/audiencia y el «Leer comentarios ahora» admin).
+
+// normalización para matching de keywords: minúsculas, sin acentos, apóstrofes fuera (viene del kwNorm de crearLink)
+const normKw = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[’']/g, "");
+// mensajes de una campaña (árbol de Ana): [{paso:'entrega',texto:'…{link}…'},{paso:'followup',retraso_h:24,texto:'…'}]
+function mensajesDe(camp) {
+  try { const m = JSON.parse(camp.mensajes || "[]"); return Array.isArray(m) ? m.filter((x) => x && typeof x.texto === "string" && x.texto.trim()) : []; } catch (_) { return []; }
+}
+// texto de entrega: primer mensaje (o el de paso='entrega'); {link} → URL del /l/ de la campaña
+function textoEntrega(camp, linkUrl) {
+  const ms = mensajesDe(camp);
+  const m = ms.find((x) => x.paso === "entrega") || ms[0] || { texto: "¡Aquí lo tienes! {link}" };
+  return m.texto.split("{link}").join(linkUrl).slice(0, 900);
+}
+// follow-up: primer paso con retraso_h → ts de vencimiento (SQL, comparable con datetime('now'))
+function followupDue(camp) {
+  const f = mensajesDe(camp).find((x) => x.paso === "followup" && Number(x.retraso_h) > 0);
+  if (!f) return "";
+  const h = Math.min(Number(f.retraso_h), 168); // tope: ventana human agent de IG (7 días)
+  return new Date(Date.now() + h * 3600 * 1000).toISOString().slice(0, 19).replace("T", " ");
+}
+
+// private reply al comentario (Instagram API with Instagram Login): 1 por comentario, responde al
+// comment_id sin conocer el IGSID del usuario. Requiere scope instagram_business_manage_messages.
+// Devuelve {ok:true} o {ok:false,error} — el error queda en campana_interacciones.dm_error.
+async function enviarPrivateReply(env, token, igUserId, commentId, texto) {
+  const r = await sfFetch(`https://graph.instagram.com/v21.0/${igUserId}/messages`, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ recipient: { comment_id: commentId }, message: { text } }),
+  }).then((x) => x.json().catch(() => null)).catch(() => null);
+  if (r && r.recipient_id) return { ok: true };
+  return { ok: false, error: String((r && r.error && (r.error.message || r.error.type)) || "sin respuesta de Meta").slice(0, 200) };
+}
+
+// intenta el private reply de UNA interacción (la busca completa: campaña + link + cuenta IG).
+// Compartido por el modo automático (ingesta con autoenvio=1) y el botón «Enviar DM» del admin
+// (útil en dev mode: la interacción queda registrada y el envío se provoca a mano).
+async function intentarPrivateReply(db, env, interaccionId) {
+  const i = await db.prepare(
+    `SELECT i.*, c.keyword, c.mensajes, c.client_id AS c_client, l.slug AS link_slug
+     FROM campana_interacciones i
+     JOIN campanas c ON c.id = i.campana_id
+     LEFT JOIN links l ON l.id = c.link_id
+     WHERE i.id = ?`
+  ).bind(interaccionId).first();
+  if (!i) return { error: "Interacción no encontrada", status: 404 };
+  if (i.estado === "enviada") return { ok: true, ya_enviada: true };
+  if (!i.link_slug) return { error: "La campaña no tiene link de entrega (recrea la campaña)", status: 400 };
+  const sa = await db.prepare("SELECT token_enc, ig_user_id FROM social_accounts WHERE client_id = ? AND platform = 'instagram' AND status = 'activa'").bind(i.c_client).first();
+  if (!sa || !sa.ig_user_id) return { error: "El cliente no tiene cuenta IG conectada/activa — reconectar en Conexiones", status: 409 };
+  const token = await decryptToken(env, sa.token_enc);
+  const texto = textoEntrega(i, env.PUBLIC_BASE + "/l/" + i.link_slug);
+  const r = await enviarPrivateReply(env, token, sa.ig_user_id, i.id_externo, texto);
+  if (r.ok) {
+    await db.prepare("UPDATE campana_interacciones SET estado = 'enviada', responded_at = datetime('now'), dm_error = '' WHERE id = ?").bind(interaccionId).run();
+    return { ok: true };
+  }
+  // dev mode / sin App Review / ventana cerrada: queda pendiente de entrega manual con el motivo visible
+  await db.prepare("UPDATE campana_interacciones SET estado = CASE WHEN estado = 'enviada' THEN estado ELSE 'error' END, dm_error = ? WHERE id = ?").bind(r.error, interaccionId).run();
+  return { error: r.error, status: 502 };
+}
+
+// matching de keywords sobre comentarios NUEVOS (idempotente por comentario+campaña). Lo llaman
+// las dos rutas de ingesta. Con autoenvio=1 en la campaña dispara el private reply en el momento.
+async function procesarCampañas(db, env, clientId, comentarios) {
+  if (!Array.isArray(comentarios) || !comentarios.length) return { nuevas: 0, enviadas: 0 };
+  const { results: camps } = await db.prepare("SELECT * FROM campanas WHERE client_id = ? AND estado = 'activa'").bind(clientId).all();
+  if (!camps || !camps.length) return { nuevas: 0, enviadas: 0 };
+  let nuevas = 0, enviadas = 0;
+  for (const com of comentarios) {
+    const texto = normKw(com.texto);
+    const idExt = String(com.id_externo ?? "").trim();
+    if (!texto || !idExt) continue;
+    for (const camp of camps) {
+      const kw = normKw(camp.keyword).trim();
+      if (!kw || kw.length < 3) continue; // kw muy corta = falsos positivos («el», «de»)
+      const re = new RegExp("(^|[^a-z0-9áéíóúüñ])" + kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "($|[^a-z0-9áéíóúüñ])");
+      if (!re.test(texto)) continue;
+      const r = await db.prepare(
+        "INSERT OR IGNORE INTO campana_interacciones (campana_id, client_id, ig_username, tipo, id_externo, media_ref, texto, followup_due, followup_estado) VALUES (?,?,?,?,?,?,?,?,?)"
+      ).bind(camp.id, clientId, String(com.autor || "").slice(0, 120), "comment", idExt.slice(0, 120),
+             String(com.media_ref || "").slice(0, 120), String(com.texto || "").slice(0, 2000), followupDue(camp), "pendiente").run();
+      if (!(r.meta && r.meta.changes)) break; // ya vista en esta campaña → siguiente comentario
+      nuevas++;
+      if (camp.autoenvio) {
+        const s = await intentarPrivateReply(db, env, r.meta.last_row_id).catch(() => ({ error: "fallo del envío" }));
+        if (s && s.ok) enviadas++;
+      }
+      break; // un comentario dispara la primera campaña que matchea (kw UNIQUE por cliente)
+    }
+  }
+  return { nuevas, enviadas };
+}
+
+// firma HMAC del link de descarga de un magnet: /api/m/file/{slug}?exp=&sig= (24h, sin estado extra)
+async function hmacHex(env, msg) {
+  const key = await crypto.subtle.importKey("raw", enc.encode(env.SOCIAL_KEY || "contentfuel-local"), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign("HMAC", key, enc.encode(msg));
+  return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+async function magnetFileUrl(env, slug) {
+  const exp = Math.floor(Date.now() / 1000) + 24 * 3600;
+  const sig = await hmacHex(env, slug + ":" + exp);
+  return `${env.PUBLIC_BASE}/api/m/file/${slug}?exp=${exp}&sig=${sig}`;
+}
+const MAG_CT = {
+  ".pdf": "application/pdf", ".doc": "application/msword", ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".xls": "application/vnd.ms-excel", ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ".csv": "text/csv", ".ppt": "application/vnd.ms-powerpoint", ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".zip": "application/zip", ".txt": "text/plain; charset=utf-8",
+};
+const MAG_TIPO = { pdf: "pdf", doc: "doc", docx: "doc", odt: "doc", rtf: "doc", txt: "doc", ppt: "doc", pptx: "doc", key: "doc", pages: "doc",
+  xls: "xls", xlsx: "xls", csv: "xls", numbers: "xls", png: "img", jpg: "img", jpeg: "img", webp: "img", gif: "img" };
+
 // T3.1/T3.2 — normaliza la propuesta de referentes: { fiables:[{handle,nombre,razon?}] (1-3), mapa:[{handle,nombre}] (0-5) }
 // El handle se normaliza con @ inicial. Devuelve { ok: data } o { error } (→ 400 en los endpoints).
 // limpiarHandle: quita el sufijo [SIN VERIFICAR] (candidatos del investigador en modo sin búsqueda) —
@@ -1303,7 +1434,7 @@ async function handle(req, env, ctx) {
     auth.searchParams.set("client_id", env.IG_APP_ID);
     auth.searchParams.set("redirect_uri", redirect);
     auth.searchParams.set("response_type", "code");
-    auth.searchParams.set("scope", "instagram_business_basic,instagram_business_content_publish,instagram_business_manage_insights,instagram_business_manage_comments");
+    auth.searchParams.set("scope", "instagram_business_basic,instagram_business_content_publish,instagram_business_manage_insights,instagram_business_manage_comments,instagram_business_manage_messages");
     auth.searchParams.set("state", state);
     return new Response(null, { status: 302, headers: { location: auth.toString() } });
   }
@@ -1468,6 +1599,88 @@ async function handle(req, env, ctx) {
     if (!l) return err("No encontrado", 404);
     await db.prepare("UPDATE links SET clicks = clicks + 1 WHERE slug = ?").bind(mLink[1]).run();
     return new Response(null, { status: 301, headers: { location: l.final_url } });
+  }
+
+  // ═════════ mini-chat interno: landing pública del lead magnet (email obligatorio + pixel/GA4) ═════════
+  // GET /m/{slug} — la página a la que aterriza el DM. Las UTMs del /l/ de la campaña llegan en la
+  // query (GA4 las lee solo) y el form las reenvía en el POST para poder asignar la descarga a la campaña.
+  const mMagnet = pathname.match(/^\/m\/([A-Za-z0-9]{1,64})$/);
+  if (mMagnet && method === "GET") {
+    const m = await db.prepare("SELECT m.*, c.name AS client_name FROM magnets m JOIN clients c ON c.id = m.client_id WHERE m.slug = ?").bind(mMagnet[1]).first();
+    if (!m) return err("Recurso no encontrado", 404);
+    const track = await configGetAll(db, "track_");
+    return new Response(magnetPage({
+      slug: m.slug, nombre: m.nombre, descripcion: m.descripcion, tipo: m.tipo, filename: m.filename,
+      client_name: m.client_name, pixel_id: track.track_pixel_id || "", ga4_id: track.track_ga4_id || "",
+    }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+  }
+
+  // POST /api/m/descarga {slug, email, nombre?, utm_campaign?, utm_content?} — registra la descarga
+  // (magnet_leads, dedupe email+magnet), crea el lead en la bandeja (si el email es nuevo) y devuelve
+  // la URL de descarga firmada (24h) o la externa con las UTMs de la campaña.
+  if (method === "POST" && pathname === "/api/m/descarga") {
+    const b = await req.json().catch(() => ({}));
+    const email = String(b.email || "").trim().toLowerCase().slice(0, 160);
+    const slug = String(b.slug || "").trim().slice(0, 64);
+    if (!slug || !/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email)) return err("Email válido obligatorio");
+    const m = await db.prepare("SELECT m.*, c.name AS client_name FROM magnets m JOIN clients c ON c.id = m.client_id WHERE m.slug = ?").bind(slug).first();
+    if (!m) return err("Recurso no encontrado", 404);
+    // campaña de origen: utm_campaign guarda la kw normalizada de crearLink → se casa por keyword normalizada
+    const utmCampaign = String(b.utm_campaign || "").trim().slice(0, 120);
+    const utmContent = String(b.utm_content || "").trim().slice(0, 120);
+    let campanaId = null;
+    if (utmCampaign) {
+      const kwNorm = normKw(utmCampaign).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+      if (kwNorm) {
+        const camp = await db.prepare("SELECT id, keyword FROM campanas WHERE client_id = ? AND estado IN ('activa','pausada') ORDER BY id DESC").bind(m.client_id).all();
+        for (const c of camp.results || []) if (normKw(c.keyword).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") === kwNorm) { campanaId = c.id; break; }
+      }
+    }
+    const nombre = String(b.nombre || "").trim().slice(0, 80) || email.split("@")[0].slice(0, 80);
+    const r = await db.prepare(
+      "INSERT OR IGNORE INTO magnet_leads (magnet_id, campana_id, client_id, email, nombre, utm_campaign, utm_content, downloaded_at) VALUES (?,?,?,?,?,?,?,datetime('now'))"
+    ).bind(m.id, campanaId, m.client_id, email, nombre, utmCampaign, utmContent).run();
+    const nuevo = !!(r.meta && r.meta.changes);
+    if (nuevo) {
+      // lead en la bandeja (solo si el email no existe ya — las descargas repetidas no duplican)
+      const ya = await db.prepare("SELECT id FROM leads WHERE lower(email) = lower(?)").bind(email).first();
+      if (!ya) {
+        await db.prepare("INSERT INTO leads (nombre, email, marca, instagram, mensaje, status) VALUES (?,?,?,?,?,'nueva')")
+          .bind(nombre, email, m.client_name, "", `Magnet «${m.nombre}»${utmCampaign ? " · kw=" + utmCampaign : ""}${utmContent ? " · vídeo=" + utmContent : ""}`).run();
+        sendLeadEmail(env, { nombre, email, marca: m.client_name, mensaje: "Descarga de lead magnet: " + m.nombre, created_at: new Date().toISOString().slice(0, 19) }).catch(() => {});
+      }
+    }
+    let url;
+    if (m.tipo === "link" && m.url_externa) {
+      const u = new URL(m.url_externa);
+      if (utmCampaign && !u.searchParams.get("utm_campaign")) u.searchParams.set("utm_campaign", utmCampaign);
+      if (utmContent && !u.searchParams.get("utm_content")) u.searchParams.set("utm_content", utmContent);
+      url = u.toString();
+    } else if (m.r2_key) {
+      url = await magnetFileUrl(env, m.slug);
+    } else {
+      return err("Este magnet no tiene fichero ni URL", 409);
+    }
+    return j({ ok: true, url, ya_registrado: !nuevo });
+  }
+
+  // GET /api/m/file/{slug}?exp=&sig= — sirve el fichero del magnet (firma HMAC de 24h)
+  const mMFile = pathname.match(/^\/api\/m\/file\/([A-Za-z0-9]{1,64})$/);
+  if (mMFile && method === "GET") {
+    const u = new URL(req.url);
+    const exp = Number(u.searchParams.get("exp"));
+    const sig = String(u.searchParams.get("sig") || "");
+    if (!exp || exp < Math.floor(Date.now() / 1000)) return err("Enlace de descarga caducado — vuelve a pedirlo", 410);
+    if (!sig || (await hmacHex(env, mMFile[1] + ":" + exp)) !== sig) return err("Firma no válida", 403);
+    const m = await db.prepare("SELECT r2_key, filename FROM magnets WHERE slug = ?").bind(mMFile[1]).first();
+    if (!m || !m.r2_key || !env.DROPS) return err("No encontrado", 404);
+    const obj = await env.DROPS.get(m.r2_key);
+    if (!obj) return err("No encontrado", 404);
+    const ext = (m.r2_key.match(/(\.[a-z0-9]+)$/i) || [])[0]?.toLowerCase();
+    return new Response(obj.body, { headers: {
+      "content-type": MAG_CT[ext] || "application/octet-stream",
+      "content-disposition": 'attachment; filename="' + (m.filename || "recurso").replace(/["\\]/g, "") + '"',
+    } });
   }
 
   // ---------- páginas ----------
@@ -1709,7 +1922,9 @@ async function handle(req, env, ctx) {
              Number(it.likes) || 0, String(it.publicado_ts ?? "").slice(0, 40)).run();
       if (r.meta && r.meta.changes) nuevas += 1;
     }
-    return j({ ok: true, nuevas, total: items.length });
+    // mini-chat: keywords de campañas activas en estos comentarios (interacciones + autoenvío)
+    const camp = await procesarCampañas(db, env, clientId, items);
+    return j({ ok: true, nuevas, total: items.length, campanas: camp });
   }
   if (method === "POST" && pathname === "/api/hooks/metrics") {
     if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
@@ -2632,7 +2847,7 @@ async function handle(req, env, ctx) {
       auth.searchParams.set("client_id", env.IG_APP_ID);
       auth.searchParams.set("redirect_uri", `${baseDe(req, env)}/api/ig/callback`);
       auth.searchParams.set("response_type", "code");
-      auth.searchParams.set("scope", "instagram_business_basic,instagram_business_content_publish,instagram_business_manage_insights,instagram_business_manage_comments");
+      auth.searchParams.set("scope", "instagram_business_basic,instagram_business_content_publish,instagram_business_manage_insights,instagram_business_manage_comments,instagram_business_manage_messages");
       auth.searchParams.set("state", state);
       return new Response(null, { status: 302, headers: { location: auth.toString() } });
     }
@@ -3282,22 +3497,25 @@ async function handle(req, env, ctx) {
         return err("La cuenta IG no responde (" + String((rMedia && rMedia.error && rMedia.error.message) || "sin acceso").slice(0, 140) + ") — reconéctala en Conexiones", 409);
       }
       let leidos = 0, nuevas = 0, mediaCon = 0;
+      const nuevosComentarios = [];
       for (const m of rMedia.data || []) {
         if (!m.comments_count) continue;
         const rc = await sfFetch(`https://graph.instagram.com/v21.0/${m.id}/comments?fields=id,text,username,timestamp,like_count&limit=50&access_token=${encodeURIComponent(token)}`)
           .then((x) => x.json()).catch(() => null);
         if (!rc || !Array.isArray(rc.data)) continue;
         mediaCon++;
-        for (const c of rc.data) {
+        for (const c of rc.data || []) {
           if (!c.text) continue;
           leidos++;
           const r = await db.prepare(
             "INSERT OR IGNORE INTO audiencia_senales (client_id, fuente, id_externo, media_ref, autor, texto, likes, publicado_ts) VALUES (?,?,?,?,?,?,?,?)"
           ).bind(id, "comment", String(c.id).slice(0, 120), m.id, String(c.username || "").slice(0, 120), String(c.text).slice(0, 2000), Number(c.like_count) || 0, String(c.timestamp || "").slice(0, 40)).run();
-          if (r.meta && r.meta.changes) nuevas++;
+          if (r.meta && r.meta.changes) { nuevas++; nuevosComentarios.push({ id_externo: String(c.id), media_ref: m.id, autor: c.username || "", texto: c.text }); }
         }
       }
-      return j({ ok: true, media: (rMedia.data || []).length, media_con_comentarios: mediaCon, leidos, nuevas });
+      // mini-chat: keywords de campañas activas en los comentarios NUEVOS de esta pasada
+      const camp = await procesarCampañas(db, env, id, nuevosComentarios);
+      return j({ ok: true, media: (rMedia.data || []).length, media_con_comentarios: mediaCon, leidos, nuevas, campanas: camp });
     }
 
     // P1 — PATCH /api/admin/client/:id/estrategia {medios, funnel, confirmar?}: guarda la propuesta
@@ -3932,6 +4150,219 @@ async function handle(req, env, ctx) {
          WHERE p.video_ref != '' ORDER BY c.name, p.id DESC LIMIT 500`
       ).all();
       return j({ links, winners: winners || [], piezas: piezas || [] });
+    }
+
+    // ═════════ mini-chat interno (PLAN-CAMPANAS-DM): magnets + campañas + interacciones ═════════
+    // POST /api/admin/magnets — multipart (client_id, nombre, descripcion?, file) o JSON
+    // {client_id, nombre, descripcion?, url_externa} para tipo=link. Fichero a R2 {slug}/magnets/.
+    if (method === "POST" && pathname === "/api/admin/magnets") {
+      if (!env.DROPS) return err("R2 no disponible", 503);
+      const ct = req.headers.get("content-type") || "";
+      let clientId, nombre, descripcion = "", file = null, urlExterna = "";
+      if (ct.includes("multipart/form-data")) {
+        const form = await req.formData();
+        clientId = Number(form.get("client_id"));
+        nombre = String(form.get("nombre") || "").trim();
+        descripcion = String(form.get("descripcion") || "").trim();
+        urlExterna = String(form.get("url_externa") || "").trim();
+        const f = form.get("file");
+        if (f && typeof f !== "string") file = f;
+      } else {
+        const b = await req.json().catch(() => ({}));
+        clientId = Number(b.client_id); nombre = String(b.nombre || "").trim();
+        descripcion = String(b.descripcion || "").trim(); urlExterna = String(b.url_externa || "").trim();
+      }
+      if (!clientId || !(await db.prepare("SELECT id, slug FROM clients WHERE id = ?").bind(clientId).first())) return err("Cliente no válido", 404);
+      nombre = nombre.slice(0, 140); descripcion = descripcion.slice(0, 600);
+      if (!nombre) return err("Nombre del magnet obligatorio");
+      let tipo = "link", r2Key = "", filename = "";
+      if (file) {
+        if (file.size > 25 * 1024 * 1024) return err("El fichero supera los 25 MB", 413);
+        const ext = (file.name.match(/\.([a-z0-9]+)$/i) || [])[1]?.toLowerCase();
+        tipo = MAG_TIPO[ext ? "." + ext : ""] || "";
+        if (!tipo) return err("Tipo no soportado (pdf, doc/docx, xls/xlsx, csv, ppt, imágenes)");
+        filename = file.name.replace(/[\r\n"\\]/g, "").slice(0, 160);
+      } else {
+        if (!/^https?:\/\/.+/i.test(urlExterna)) return err("URL externa obligatoria para magnets de tipo link");
+      }
+      // slug del magnet (7 base62, reintentos contra la UNIQUE)
+      const cli = await db.prepare("SELECT slug FROM clients WHERE id = ?").bind(clientId).first();
+      let magnetId = null, mslug = "";
+      for (let i = 0; i < 5 && magnetId === null; i++) {
+        mslug = randSlug();
+        try {
+          const r = await db.prepare("INSERT INTO magnets (client_id, slug, nombre, descripcion, tipo, r2_key, filename, url_externa) VALUES (?,?,?,?,?,?,?,?)")
+            .bind(clientId, mslug, nombre, descripcion, tipo, "", "", tipo === "link" ? urlExterna.slice(0, 2000) : "").run();
+          magnetId = r.meta?.last_row_id;
+        } catch (_) { /* colisión → reintento */ }
+      }
+      if (!magnetId) return err("No se pudo generar el slug (colisión repetida)", 500);
+      if (file) {
+        const ext = (file.name.match(/\.([a-z0-9]+)$/i) || [, "bin"])[1].toLowerCase();
+        r2Key = `${cli.slug}/magnets/${mslug}_${filename.replace(/\.[a-z0-9]+$/i, "")}.${ext}`;
+        await env.DROPS.put(r2Key, file.stream(), { httpMetadata: { contentType: MAG_CT["." + ext] || "application/octet-stream" } });
+        await db.prepare("UPDATE magnets SET r2_key = ?, filename = ? WHERE id = ?").bind(r2Key, filename, magnetId).run();
+      }
+      return j({ ok: true, id: magnetId, slug: mslug, url: env.PUBLIC_BASE + "/m/" + mslug, tipo });
+    }
+    // GET /api/admin/magnets — biblioteca con descargas y campañas que usan cada magnet
+    if (method === "GET" && pathname === "/api/admin/magnets") {
+      const { results } = await db.prepare(
+        `SELECT m.id, m.slug, m.nombre, m.descripcion, m.tipo, m.filename, m.url_externa, m.created_at,
+                c.id AS client_id, c.name AS client_name,
+                (SELECT COUNT(*) FROM magnet_leads ml WHERE ml.magnet_id = m.id) AS descargas,
+                (SELECT COUNT(*) FROM campanas cp WHERE cp.magnet_id = m.id) AS en_campanas
+         FROM magnets m JOIN clients c ON c.id = m.client_id ORDER BY m.id DESC LIMIT 300`
+      ).all();
+      return j({ magnets: results || [] });
+    }
+    const mDelMag = pathname.match(/^\/api\/admin\/magnets\/(\d+)$/);
+    if (mDelMag && method === "DELETE") {
+      const id = Number(mDelMag[1]);
+      const enUso = await db.prepare("SELECT keyword FROM campanas WHERE magnet_id = ?").bind(id).all();
+      if ((enUso.results || []).length) return err("En uso por campañas: " + enUso.results.map((c) => c.keyword).join(", ") + " — desasígnalo primero", 409);
+      const m = await db.prepare("SELECT r2_key FROM magnets WHERE id = ?").bind(id).first();
+      if (m && m.r2_key && env.DROPS) await env.DROPS.delete(m.r2_key).catch(() => {});
+      await db.prepare("DELETE FROM magnets WHERE id = ?").bind(id).run();
+      return j({ ok: true });
+    }
+
+    // POST /api/admin/campanas {client_id, keyword, magnet_id, video_ref?, mensajes?, autoenvio?} —
+    // crea la campaña y su AUTO-LINK de atribución (crearLink: utm_campaign=kw · utm_content=video_ref
+    // · destino=/m/{slug del magnet}). El link es el que viaja en el DM y el que cuenta los clicks.
+    if (method === "POST" && pathname === "/api/admin/campanas") {
+      const b = await req.json().catch(() => ({}));
+      const v = (x) => String(x ?? "").trim();
+      const clientId = Number(b.client_id);
+      const keyword = v(b.keyword).slice(0, 40);
+      const magnetId = Number(b.magnet_id) || null;
+      if (!clientId || !keyword) return err("Cliente y keyword obligatorios");
+      if (keyword.length < 3) return err("La keyword debe tener 3+ caracteres (el matching es por palabra completa)");
+      const m = await db.prepare("SELECT id, slug, tipo, url_externa FROM magnets WHERE id = ? AND client_id = ?").bind(magnetId, clientId).first();
+      if (!m) return err("Magnet no válido para ese cliente", 404);
+      let mensajes = [];
+      if (Array.isArray(b.mensajes)) mensajes = b.mensajes.slice(0, 10).map((x) => ({
+        paso: x && x.paso === "followup" ? "followup" : "entrega",
+        retraso_h: x && x.paso === "followup" ? Math.min(Math.max(Number(x.retraso_h) || 24, 1), 168) : undefined,
+        texto: String((x && x.texto) || "").slice(0, 900),
+      })).filter((x) => x.texto);
+      const videoRef = v(b.video_ref).slice(0, 40);
+      const link = await crearLink(db, env, { clientId, videoRef: videoRef || "dm", kw: keyword, destino: env.PUBLIC_BASE + "/m/" + m.slug, fuente: "instagram" });
+      if (link.error) return err(link.error, 500);
+      let campId = null;
+      try {
+        const r = await db.prepare("INSERT INTO campanas (client_id, keyword, estado, magnet_id, mensajes, link_id, video_ref, autoenvio) VALUES (?,?,?,?,?,?,?,?)")
+          .bind(clientId, keyword, "activa", magnetId, JSON.stringify(mensajes), link.id, videoRef, b.autoenvio ? 1 : 0).run();
+        campId = r.meta?.last_row_id;
+      } catch (e) {
+        await db.prepare("DELETE FROM links WHERE id = ?").bind(link.id).run();
+        return err(/UNIQUE/.test(String(e)) ? "Ya existe una campaña con esa keyword para el cliente" : "No se pudo crear la campaña", 409);
+      }
+      return j({ ok: true, id: campId, link: link.url, keyword });
+    }
+    // GET /api/admin/campanas — con contadores de embudo: interacciones → entregas → clicks → descargas
+    if (method === "GET" && pathname === "/api/admin/campanas") {
+      const { results } = await db.prepare(
+        `SELECT cp.id, cp.keyword, cp.estado, cp.mensajes, cp.video_ref, cp.autoenvio, cp.created_at,
+                c.id AS client_id, c.name AS client_name,
+                m.nombre AS magnet_nombre, m.slug AS magnet_slug, m.tipo AS magnet_tipo,
+                l.slug AS link_slug, l.final_url, l.clicks,
+                (SELECT COUNT(*) FROM campana_interacciones i WHERE i.campana_id = cp.id) AS interacciones,
+                (SELECT COUNT(*) FROM campana_interacciones i WHERE i.campana_id = cp.id AND i.estado IN ('enviada','manual')) AS entregas,
+                (SELECT COUNT(*) FROM magnet_leads ml WHERE ml.campana_id = cp.id) AS descargas,
+                (SELECT COUNT(*) FROM campana_interacciones i WHERE i.campana_id = cp.id AND i.followup_estado = 'pendiente' AND i.followup_due <= datetime('now')) AS followups
+         FROM campanas cp
+         JOIN clients c ON c.id = cp.client_id
+         LEFT JOIN magnets m ON m.id = cp.magnet_id
+         LEFT JOIN links l ON l.id = cp.link_id
+         ORDER BY cp.id DESC LIMIT 200`
+      ).all();
+      const camps = (results || []).map((r2) => ({ ...r2, mensajes: mensajesDe(r2), link: r2.link_slug ? env.PUBLIC_BASE + "/l/" + r2.link_slug : "" }));
+      return j({ campanas: camps });
+    }
+    const mCamp = pathname.match(/^\/api\/admin\/campanas\/(\d+)$/);
+    if (mCamp && method === "PATCH") {
+      const id = Number(mCamp[1]);
+      const cp = await db.prepare("SELECT * FROM campanas WHERE id = ?").bind(id).first();
+      if (!cp) return err("Campaña no encontrada", 404);
+      const b = await req.json().catch(() => ({}));
+      const sets = [], vals = [];
+      if (b.estado !== undefined) {
+        if (!["activa", "pausada"].includes(b.estado)) return err("estado: activa | pausada");
+        sets.push("estado = ?"); vals.push(b.estado);
+      }
+      if (b.autoenvio !== undefined) { sets.push("autoenvio = ?"); vals.push(b.autoenvio ? 1 : 0); }
+      if (Array.isArray(b.mensajes)) {
+        const ms = b.mensajes.slice(0, 10).map((x) => ({
+          paso: x && x.paso === "followup" ? "followup" : "entrega",
+          retraso_h: x && x.paso === "followup" ? Math.min(Math.max(Number(x.retraso_h) || 24, 1), 168) : undefined,
+          texto: String((x && x.texto) || "").slice(0, 900),
+        })).filter((x) => x.texto);
+        sets.push("mensajes = ?"); vals.push(JSON.stringify(ms));
+      }
+      // magnet o video_ref cambian → se refresca el link (mismo slug/clicks, destino y UTM nuevos)
+      let nuevoMag = null, nuevoVref = null;
+      if (b.magnet_id !== undefined) {
+        nuevoMag = await db.prepare("SELECT id, slug FROM magnets WHERE id = ? AND client_id = ?").bind(Number(b.magnet_id) || null, cp.client_id).first();
+        if (!nuevoMag) return err("Magnet no válido para ese cliente", 404);
+        sets.push("magnet_id = ?"); vals.push(nuevoMag.id);
+      }
+      if (b.video_ref !== undefined) { nuevoVref = String(b.video_ref).trim().slice(0, 40); sets.push("video_ref = ?"); vals.push(nuevoVref); }
+      if (sets.length) { vals.push(id); await db.prepare("UPDATE campanas SET " + sets.join(", ") + " WHERE id = ?").bind(...vals).run(); }
+      if ((nuevoMag || nuevoVref !== null) && cp.link_id) {
+        const m2 = nuevoMag || await db.prepare("SELECT slug FROM magnets WHERE id = ?").bind(cp.magnet_id).first();
+        if (m2) {
+          const kw2 = (await db.prepare("SELECT keyword, video_ref FROM campanas WHERE id = ?").bind(id).first()) || {};
+          const kwNorm = String(kw2.keyword || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+          const destino = env.PUBLIC_BASE + "/m/" + m2.slug;
+          const finalUrl = destino + "?utm_source=instagram&utm_medium=organic&utm_campaign=" + encodeURIComponent(kwNorm) + "&utm_content=" + encodeURIComponent(kw2.video_ref || "dm");
+          await db.prepare("UPDATE links SET destino = ?, final_url = ? WHERE id = ?").bind(destino, finalUrl, cp.link_id).run();
+        }
+      }
+      return j({ ok: true });
+    }
+    // GET /api/admin/campanas/:id/interacciones — últimas 100 (bandeja de la campaña)
+    const mInts = pathname.match(/^\/api\/admin\/campanas\/(\d+)\/interacciones$/);
+    if (mInts && method === "GET") {
+      const { results } = await db.prepare(
+        "SELECT * FROM campana_interacciones WHERE campana_id = ? ORDER BY id DESC LIMIT 100"
+      ).bind(Number(mInts[1])).all();
+      return j({ interacciones: results || [] });
+    }
+    // POST /api/admin/campanas/interaccion/:id {accion} — enviar (private reply ahora) | manual
+    // (Ana/Pablo la entregó a mano desde IG) | followup-hecho. En dev mode «enviar» también sirve
+    // para PROBAR el DM con cuentas tester: la interacción ya está registrada.
+    const mAccion = pathname.match(/^\/api\/admin\/campanas\/interaccion\/(\d+)$/);
+    if (mAccion && method === "POST") {
+      const id = Number(mAccion[1]);
+      const b = await req.json().catch(() => ({}));
+      const accion = String(b.accion || "");
+      if (accion === "enviar") {
+        const r = await intentarPrivateReply(db, env, id);
+        if (r.error) return err(r.error + " — mientras la app está en dev mode, los DMs solo llegan a cuentas con rol; usa «manual» y envíalo desde Instagram", r.status || 502);
+        return j({ ok: true });
+      }
+      if (accion === "manual") {
+        await db.prepare("UPDATE campana_interacciones SET estado = 'manual', responded_at = datetime('now') WHERE id = ?").bind(id).run();
+        return j({ ok: true });
+      }
+      if (accion === "followup-hecho") {
+        await db.prepare("UPDATE campana_interacciones SET followup_estado = 'hecho' WHERE id = ?").bind(id).run();
+        return j({ ok: true });
+      }
+      return err("accion: enviar | manual | followup-hecho");
+    }
+    // PATCH /api/admin/tracking {pixel_id?, ga4_id?} — ids de Meta Pixel y GA4 para la landing /m/
+    if (method === "GET" && pathname === "/api/admin/tracking") {
+      const track = await configGetAll(db, "track_");
+      return j({ pixel_id: track.track_pixel_id || "", ga4_id: track.track_ga4_id || "" });
+    }
+    if (method === "PATCH" && pathname === "/api/admin/tracking") {
+      const b = await req.json().catch(() => ({}));
+      if (b.pixel_id !== undefined) await configSet(db, "track_pixel_id", String(b.pixel_id).trim().slice(0, 60));
+      if (b.ga4_id !== undefined) await configSet(db, "track_ga4_id", String(b.ga4_id).trim().slice(0, 60));
+      const track = await configGetAll(db, "track_");
+      return j({ ok: true, pixel_id: track.track_pixel_id || "", ga4_id: track.track_ga4_id || "" });
     }
 
     // ---------- gates de guiones (2026-10-02): forense (vista GLOBAL de Ana) ----------

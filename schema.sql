@@ -429,3 +429,78 @@ CREATE TABLE IF NOT EXISTS ofertas (
   UNIQUE(client_id, orden)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_ofertas_unica ON ofertas(client_id, orden);
+
+-- ═══ Mini-chat interno (2026-11-05, PLAN-CAMPANAS-DM): campañas de keywords IG → DM con lead magnet ═══
+-- Cadena: kw en el CTA del vídeo → comentario → interacción → DM (private reply) con link /l/{slug}
+-- (UTM de crearLink) → landing /m/{slug} (email obligatorio + pixel + GA4) → magnet_leads + lead en
+-- bandeja. content.fuel es el cliente piloto; todo client-scoped para activarlo por cliente sin tocar código.
+
+-- Lead magnets: fichero en R2 o URL externa. Uno por campaña (varias campañas pueden compartirlo).
+CREATE TABLE IF NOT EXISTS magnets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  client_id INTEGER NOT NULL REFERENCES clients(id),
+  slug TEXT NOT NULL UNIQUE,            -- 7 chars base62 → landing pública /m/{slug}
+  nombre TEXT NOT NULL,
+  descripcion TEXT DEFAULT '',
+  tipo TEXT NOT NULL DEFAULT 'pdf',     -- pdf | doc | xls | link
+  r2_key TEXT DEFAULT '',               -- fichero en R2 {client_slug}/magnets/… ('' si tipo=link)
+  filename TEXT DEFAULT '',
+  url_externa TEXT DEFAULT '',          -- solo tipo=link
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Campañas: keyword UNIQUE por cliente. mensajes = árbol de Ana versionado como JSON
+-- [{paso:'entrega', texto:'…{link}…'}, {paso:'followup', retraso_h:24, texto:'…'}]. {link} se
+-- sustituye al enviar por el /l/ corto de la campaña (UTM utm_campaign=kw · utm_content=video_ref).
+CREATE TABLE IF NOT EXISTS campanas (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  client_id INTEGER NOT NULL REFERENCES clients(id),
+  keyword TEXT NOT NULL,
+  estado TEXT NOT NULL DEFAULT 'activa',      -- activa | pausada
+  magnet_id INTEGER REFERENCES magnets(id),
+  mensajes TEXT NOT NULL DEFAULT '[]',
+  link_id INTEGER,                            -- links.id del auto-link UTM (crearLink)
+  video_ref TEXT DEFAULT '',                  -- pieza de origen (utm_content); '' → 'dm'
+  autoenvio INTEGER NOT NULL DEFAULT 0,       -- 1 = private reply automático al detectar la kw
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(client_id, keyword)
+);
+
+-- Interacciones: un comentario que disparó una campaña (dedupe por comentario). estado:
+-- pendiente (vista, sin responder) | enviada (private reply automático OK) | manual (Ana/Pablo
+-- la entregó a mano desde IG — modo interino sin App Review) | error (Meta rechazó el envío).
+CREATE TABLE IF NOT EXISTS campana_interacciones (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  campana_id INTEGER NOT NULL,
+  client_id INTEGER NOT NULL,
+  ig_username TEXT DEFAULT '',
+  tipo TEXT NOT NULL DEFAULT 'comment',
+  id_externo TEXT NOT NULL,                   -- id del comentario IG (private reply + dedupe)
+  media_ref TEXT DEFAULT '',
+  texto TEXT DEFAULT '',
+  estado TEXT NOT NULL DEFAULT 'pendiente',
+  dm_error TEXT DEFAULT '',
+  responded_at TEXT,
+  followup_due TEXT DEFAULT '',               -- ts en que toca el follow-up (now + retraso_h)
+  followup_estado TEXT DEFAULT '',            -- '' | pendiente | hecho
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(campana_id, id_externo)
+);
+CREATE INDEX IF NOT EXISTS idx_cint_client ON campana_interacciones(client_id, created_at);
+
+-- Descargas de magnets (la lista de mailing): una por email+magnet. Llega de la landing /m/
+-- con las UTMs que viajaron por el /l/ de la campaña (campaign=kw, content=video_ref).
+CREATE TABLE IF NOT EXISTS magnet_leads (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  magnet_id INTEGER NOT NULL REFERENCES magnets(id),
+  campana_id INTEGER,                         -- NULL si la descarga no vino por campaña identificable
+  client_id INTEGER NOT NULL,
+  email TEXT NOT NULL,
+  nombre TEXT DEFAULT '',
+  ig_username TEXT DEFAULT '',
+  utm_campaign TEXT DEFAULT '',
+  utm_content TEXT DEFAULT '',
+  downloaded_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(magnet_id, email)
+);

@@ -2422,3 +2422,84 @@ export function landingPage() {
   </script>
 </body></html>`;
 }
+
+// magnetPage — landing pública del lead magnet (/m/{slug}, PLAN-CAMPANAS-DM 2026-11-05).
+// Aterrizaje del DM: pide email obligatorio (la lista de mailing) y entrega el recurso. El Meta
+// Pixel y GA4 (si están configurados en app_config) cuentan la página y la descarga como Lead —
+// las UTMs del /l/ de la campaña viajan en la query y GA4 las lee solo; el form las reenvía al
+// POST para asignar la descarga a su campaña.
+const MAGNET_CSS = `
+  body{display:flex;min-height:100vh;align-items:center;justify-content:center;padding:28px 18px;}
+  .mp{width:100%;max-width:560px;background:#fff;border:1.5px solid var(--linea);border-radius:16px;padding:40px 36px 34px;}
+  .mp .brand{display:flex;align-items:center;gap:10px;margin-bottom:26px;}
+  .mp .brand span{font-family:Inter,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--gris);}
+  .mp .k{font-family:Inter,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;color:var(--oro);}
+  .mp h1{font-size:31px;line-height:1.15;margin-top:10px;}
+  .mp .desc{margin-top:14px;font-size:15px;line-height:1.6;color:var(--gris);}
+  .mp .file{display:inline-flex;align-items:center;gap:8px;margin-top:16px;font-family:Inter,Arial,sans-serif;font-size:12px;font-weight:600;color:var(--tinta);border:1px solid var(--linea);border-radius:8px;padding:8px 12px;}
+  .mp form{margin-top:26px;display:flex;flex-direction:column;gap:12px;}
+  .mp input{font-size:16px;border:1.5px solid var(--linea);border-radius:10px;padding:14px 16px;background:var(--crema);}
+  .mp input:focus{border-color:var(--tinta);outline:none;}
+  .mp button{border:none;border-radius:10px;padding:16px;background:var(--tinta);color:var(--crema);font-family:Inter,Arial,sans-serif;font-size:12px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;cursor:pointer;}
+  .mp button:disabled{opacity:.55;cursor:default;}
+  .mp .msg{margin-top:14px;font-size:14px;line-height:1.5;min-height:20px;}
+  .mp .msg.ok{color:var(--esmeralda);font-weight:600;}
+  .mp .msg.bad{color:var(--rojo);}
+  .mp .legal{margin-top:22px;font-size:11.5px;line-height:1.5;color:var(--gris);border-top:1px solid var(--linea);padding-top:16px;}
+  .mp .legal a{color:inherit;}
+  @media (max-width:520px){.mp{padding:32px 22px 26px;}.mp h1{font-size:26px;}}
+`;
+const MAG_TIPO_LBL = { pdf: "PDF", doc: "Documento", xls: "Hoja de cálculo", img: "Imagen", link: "Enlace" };
+export function magnetPage({ slug, nombre, descripcion, tipo, filename, client_name, pixel_id, ga4_id }) {
+  const pixel = pixel_id ? `<script>!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init','${pixel_id}');fbq('track','PageView');</script>` : "";
+  const ga4 = ga4_id ? `<script async src="https://www.googletagmanager.com/gtag/js?id=${ga4_id}"></script><script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','${ga4_id}');</script>` : "";
+  return `${head("content.fuel — " + String(nombre || "Recurso").slice(0, 60), MAGNET_CSS)}${pixel}${ga4}<body>
+  <div class="mp">
+    <div class="brand">${LOGO_SVG}<span>content.fuel</span></div>
+    <div class="k">Recurso gratuito</div>
+    <h1>${esc(String(nombre || "Tu recurso está listo"))}</h1>
+    ${descripcion ? `<p class="desc">${esc(descripcion)}</p>` : ""}
+    <span class="file">${esc(MAG_TIPO_LBL[tipo] || "Fichero")}${filename ? " · " + esc(filename) : ""}</span>
+    <form id="mform" data-slug="${esc(String(slug || ""))}">
+      <input name="nombre" placeholder="Tu nombre" maxlength="80" autocomplete="name">
+      <input name="email" type="email" placeholder="Tu email (aquí te llega el recurso)" required maxlength="160" autocomplete="email">
+      <button type="submit" id="mbtn">Enviármelo ahora</button>
+    </form>
+    <p class="msg" id="mmsg"></p>
+    <p class="legal">Te enviaremos este recurso y, si encaja, cómo ${esc(client_name || "content.fuel")} puede ayudarte con tu contenido. Nada de spam — <a href="/privacidad">cómo tratamos tus datos</a>.</p>
+  </div>
+  <script>
+    (function () {
+      var qs = new URLSearchParams(location.search);
+      var form = document.getElementById('mform');
+      var msg = document.getElementById('mmsg');
+      var btn = document.getElementById('mbtn');
+      form.addEventListener('submit', async function (ev) {
+        ev.preventDefault();
+        var email = form.email.value.trim();
+        if (!email) return;
+        btn.disabled = true; msg.className = 'msg'; msg.textContent = 'Preparando tu recurso…';
+        try {
+          var r = await fetch('/api/m/descarga', { method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              slug: form.dataset.slug, email: email, nombre: form.nombre.value.trim(),
+              utm_campaign: qs.get('utm_campaign') || '', utm_content: qs.get('utm_content') || ''
+            }) });
+          var d = await r.json().catch(function () { return {}; });
+          if (!r.ok || !d.url) throw new Error(d.error || 'No se pudo enviar');
+          if (window.fbq) fbq('track', 'Lead');
+          if (window.gtag) gtag('event', 'magnet_download', { campaign: qs.get('utm_campaign') || '', content: qs.get('utm_content') || '' });
+          msg.className = 'msg ok';
+          msg.textContent = d.ya_registrado ? 'Ya lo tenías pedido — aquí va otra vez.' : '¡Listo! Tu descarga empieza ahora.';
+          form.style.display = 'none';
+          setTimeout(function () { location.href = d.url; }, 900);
+        } catch (e) {
+          btn.disabled = false;
+          msg.className = 'msg bad';
+          msg.textContent = e.message || 'No se pudo enviar — inténtalo de nuevo.';
+        }
+      });
+    })();
+  </script>
+</body></html>`;
+}

@@ -2483,7 +2483,8 @@ export function magnetPage({ slug, nombre, descripcion, tipo, filename, client_n
           var r = await fetch('/api/m/descarga', { method: 'POST', headers: { 'content-type': 'application/json' },
             body: JSON.stringify({
               slug: form.dataset.slug, email: email, nombre: form.nombre.value.trim(),
-              utm_campaign: qs.get('utm_campaign') || '', utm_content: qs.get('utm_content') || ''
+              utm_campaign: qs.get('utm_campaign') || '', utm_content: qs.get('utm_content') || '',
+              del: qs.get('del') || ''
             }) });
           var d = await r.json().catch(function () { return {}; });
           if (!r.ok || !d.url) throw new Error(d.error || 'No se pudo enviar');

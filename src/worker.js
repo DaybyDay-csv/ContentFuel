@@ -1672,11 +1672,17 @@ async function handle(req, env, ctx) {
     if (!slug || !/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email)) return err("Email válido obligatorio");
     const m = await db.prepare("SELECT m.*, c.name AS client_name FROM magnets m JOIN clients c ON c.id = m.client_id WHERE m.slug = ?").bind(slug).first();
     if (!m) return err("Recurso no encontrado", 404);
-    // campaña de origen: utm_campaign guarda la kw normalizada de crearLink → se casa por keyword normalizada
+    // campaña de origen: si el link traía del={interaccion_id} (tracking por entrega) la campaña es
+    // EXACTA; si no, se casa utm_campaign (la kw normalizada de crearLink) contra las keywords.
     const utmCampaign = String(b.utm_campaign || "").trim().slice(0, 120);
     const utmContent = String(b.utm_content || "").trim().slice(0, 120);
+    const del = Number(b.del) || null;
     let campanaId = null;
-    if (utmCampaign) {
+    if (del) {
+      const it = await db.prepare("SELECT campana_id FROM campana_interacciones WHERE id = ?").bind(del).first();
+      if (it) campanaId = it.campana_id;
+    }
+    if (!campanaId && utmCampaign) {
       const kwNorm = normKw(utmCampaign).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
       if (kwNorm) {
         const camp = await db.prepare("SELECT id, keyword FROM campanas WHERE client_id = ? AND estado IN ('activa','pausada') ORDER BY id DESC").bind(m.client_id).all();
@@ -1685,8 +1691,8 @@ async function handle(req, env, ctx) {
     }
     const nombre = String(b.nombre || "").trim().slice(0, 80) || email.split("@")[0].slice(0, 80);
     const r = await db.prepare(
-      "INSERT OR IGNORE INTO magnet_leads (magnet_id, campana_id, client_id, email, nombre, utm_campaign, utm_content, downloaded_at) VALUES (?,?,?,?,?,?,?,datetime('now'))"
-    ).bind(m.id, campanaId, m.client_id, email, nombre, utmCampaign, utmContent).run();
+      "INSERT OR IGNORE INTO magnet_leads (magnet_id, campana_id, client_id, email, nombre, utm_campaign, utm_content, interaccion_id, downloaded_at) VALUES (?,?,?,?,?,?,?,?,datetime('now'))"
+    ).bind(m.id, campanaId, m.client_id, email, nombre, utmCampaign, utmContent, del).run();
     const nuevo = !!(r.meta && r.meta.changes);
     if (nuevo) {
       // lead en la bandeja (solo si el email no existe ya — las descargas repetidas no duplican)
@@ -4251,13 +4257,15 @@ async function handle(req, env, ctx) {
       }
       return j({ ok: true, id: magnetId, slug: mslug, url: env.PUBLIC_BASE + "/m/" + mslug, tipo });
     }
-    // GET /api/admin/magnets — biblioteca con descargas y campañas que usan cada magnet
+    // GET /api/admin/magnets — biblioteca con DMs enviados, descargas y campañas que usan cada magnet
     if (method === "GET" && pathname === "/api/admin/magnets") {
       const { results } = await db.prepare(
         `SELECT m.id, m.slug, m.nombre, m.descripcion, m.tipo, m.filename, m.url_externa, m.created_at,
                 c.id AS client_id, c.name AS client_name,
                 (SELECT COUNT(*) FROM magnet_leads ml WHERE ml.magnet_id = m.id) AS descargas,
-                (SELECT COUNT(*) FROM campanas cp WHERE cp.magnet_id = m.id) AS en_campanas
+                (SELECT COUNT(*) FROM campanas cp WHERE cp.magnet_id = m.id) AS en_campanas,
+                (SELECT COUNT(*) FROM campana_interacciones i JOIN campanas cp2 ON cp2.id = i.campana_id
+                  WHERE cp2.magnet_id = m.id AND i.estado IN ('enviada','manual')) AS enviados
          FROM magnets m JOIN clients c ON c.id = m.client_id ORDER BY m.id DESC LIMIT 300`
       ).all();
       return j({ magnets: results || [] });
@@ -4378,7 +4386,12 @@ async function handle(req, env, ctx) {
     const mInts = pathname.match(/^\/api\/admin\/campanas\/(\d+)\/interacciones$/);
     if (mInts && method === "GET") {
       const { results } = await db.prepare(
-        "SELECT * FROM campana_interacciones WHERE campana_id = ? ORDER BY id DESC LIMIT 100"
+        `SELECT i.*, l.slug AS link_slug,
+                (SELECT COUNT(*) FROM magnet_leads ml WHERE ml.interaccion_id = i.id) AS descargas_dm
+         FROM campana_interacciones i
+         JOIN campanas c ON c.id = i.campana_id
+         LEFT JOIN links l ON l.id = c.link_id
+         WHERE i.campana_id = ? ORDER BY i.id DESC LIMIT 100`
       ).bind(Number(mInts[1])).all();
       return j({ interacciones: results || [] });
     }

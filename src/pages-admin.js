@@ -2658,10 +2658,12 @@ export function adminPage() {
         '<section><h2>Tracking de la landing /m/</h2>' +
           '<div class="row c3">' +
             '<div><label>Meta Pixel ID</label><input id="tr_pixel" placeholder="1234567890" value="' + esc(C.tracking.pixel_id || '') + '"></div>' +
-            '<div><label>GA4 ID</label><input id="tr_ga4" placeholder="G-XXXXXXX" value="' + esc(C.tracking.ga4_id || '') + '"></div>' +
-            '<div style="align-self:end;"><button class="btn sec" id="tr_save">Guardar</button></div></div>' +
+            '<div><label>GA4 Measurement ID</label><input id="tr_ga4" placeholder="G-XXXXXXX" value="' + esc(C.tracking.ga4_id || '') + '"></div>' +
+            '<div><label>GA4 API secret (Measurement Protocol)</label><input id="tr_ga4s" placeholder="secreto del flujo en Analytics" value="' + esc(C.tracking.ga4_secret || '') + '"></div></div>' +
+          '<p style="margin-top:10px;"><button class="btn sec" id="tr_save">Guardar tracking</button></p>' +
           '<div class="fb" id="tr_fb"></div>' +
-          '<p class="hint">Los crea Pablo en su Business Portfolio (Events Manager) y en Google Analytics. Con los IDs guardados, la landing /m/ dispara PageView + Lead en el pixel y magnet_download en GA4; las UTMs del link corto viajan solas.</p></section>';
+          '<p class="hint"><b>Meta Pixel</b>: Business Portfolio → Events Manager → Conectar fuentes de datos → Web → el ID (15-16 dígitos). Cuenta PageView + Lead (descarga) en la landing.<br>' +
+          '<b>GA4</b>: analytics.google.com → Admin → Crear propiedad «content.fuel» → Flujo de datos web (content-fuel.com) → el Measurement ID (G-XXX) cuenta visitas y magnet_download con las UTMs. El <b>API secret</b> (Admin → Flujo de datos → Measurement Protocol → Crear) activa los eventos que el navegador no ve: ig_interaction (comentario con la kw) y dm_sent (DM enviado, auto o manual) — el funnel completo dentro de GA4.</p></section>';
       $('#btnvolver').onclick = volverPanel;
       // dropzone del magnet (contenedor visible + estados hover/over/filled; SUBE el fichero)
       let magFile = null;
@@ -2732,8 +2734,8 @@ export function adminPage() {
       $('#tr_save').onclick = async () => {
         try {
           await api('/api/admin/tracking', { method: 'PATCH', headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ pixel_id: $('#tr_pixel').value.trim(), ga4_id: $('#tr_ga4').value.trim() }) });
-          fb('#tr_fb', 'Tracking guardado — la landing /m/ ya lo usa', true);
+            body: JSON.stringify({ pixel_id: $('#tr_pixel').value.trim(), ga4_id: $('#tr_ga4').value.trim(), ga4_secret: $('#tr_ga4s').value.trim() }) });
+          fb('#tr_fb', 'Tracking guardado — la landing /m/ ya lo usa' + ($('#tr_ga4s').value.trim() ? ' (eventos server-side activos)' : ''), true);
         } catch (e) { fb('#tr_fb', e.message, false); }
       };
       pintaMagnets(C);
@@ -2741,12 +2743,14 @@ export function adminPage() {
     }
     function pintaMagnets(C) {
       $('#tmg').innerHTML = C.magnets.length
-        ? '<table><tr><th>Cliente</th><th>Magnet</th><th>Tipo</th><th>Landing</th><th>Descargas</th><th>En campañas</th><th></th></tr>' +
+        ? '<table><tr><th>Cliente</th><th>Magnet</th><th>Tipo</th><th>Landing</th><th>DMs enviados</th><th>Descargas</th><th>En campañas</th><th></th></tr>' +
           C.magnets.map((m) => '<tr><td><b>' + esc(m.client_name) + '</b></td><td>' + esc(m.nombre) + (m.descripcion ? '<br><span class="hint">' + esc(String(m.descripcion).slice(0, 80)) + '</span>' : '') + '</td>' +
             '<td class="rend">' + (MAG_LBL[m.tipo] || m.tipo) + '</td>' +
             '<td><a class="reflink" href="/m/' + esc(m.slug) + '" target="_blank" rel="noopener">/m/' + esc(m.slug) + '</a></td>' +
+            '<td class="rend"><b>' + (m.enviados || 0) + '</b></td>' +
             '<td class="rend">' + (m.descargas || 0) + '</td><td class="rend">' + (m.en_campanas || 0) + '</td>' +
-            '<td><button class="btn sec mini" data-mgdel="' + m.id + '">' + ico('x') + '</button></td></tr>').join('') + '</table>'
+            '<td><button class="btn sec mini" data-mgdel="' + m.id + '">' + ico('x') + '</button></td></tr>').join('') + '</table>' +
+          '<p class="hint">DMs enviados = interacciones entregadas (auto o manual) de las campañas que usan este magnet — el «a cuánta gente se lo mandamos» exacto, según lo registrado. Descargas = emails únicos que lo descargaron.</p>'
         : '<p style="color:var(--gris);">Sin magnets aún — sube el primero arriba (PDF, Word, Excel o un link).</p>';
       document.querySelectorAll('[data-mgdel]').forEach((b) => b.onclick = async () => {
         if (!confirm('¿Borrar este magnet (el fichero en R2 también)?')) return;
@@ -2798,21 +2802,26 @@ export function adminPage() {
             '<button class="btn sec mini" id="cint_x" style="margin-left:auto;">Cerrar</button></div>' +
           (fup ? '<div style="margin-top:10px;"><span class="hint">Follow-up a las ' + (fup.retraso_h || 24) + ' h (copiar y enviar por IG):</span><br><textarea id="cint_futxt" style="min-height:48px;margin-top:6px;">' + esc(fup.texto) + '</textarea><button class="btn sec mini" id="cint_fucopy">Copiar follow-up</button></div>' : '') +
           '<div style="margin-top:14px;">' + (ints.length
-            ? '<table><tr><th>Usuario</th><th>Comentario</th><th>Estado</th><th>Follow-up</th><th></th></tr>' +
+            ? '<table><tr><th>Usuario</th><th>Comentario</th><th>Estado</th><th>Descargas</th><th>Follow-up</th><th></th></tr>' +
               ints.map((i) => '<tr><td><b>' + esc(i.ig_username || '?') + '</b><br><span class="hint">' + esc(String(i.created_at).slice(0, 16)) + '</span></td>' +
                 '<td style="max-width:340px;">' + esc(String(i.texto).slice(0, 140)) + '</td>' +
                 '<td class="rend">' + (CINT_LBL[i.estado] ? '<span style="color:' + CINT_LBL[i.estado][1] + ';font-weight:700;font-size:10.5px;">' + CINT_LBL[i.estado][0] + '</span>' : esc(i.estado)) + (i.dm_error ? '<br><span class="hint">' + esc(String(i.dm_error).slice(0, 80)) + '</span>' : '') + '</td>' +
+                '<td class="rend">' + (i.descargas_dm ? '<b style="color:var(--esmeralda);">' + i.descargas_dm + '</b>' : '0') + '</td>' +
                 '<td class="rend">' + (i.followup_due ? (i.followup_estado === 'hecho' ? 'hecho' : (String(i.followup_due) <= new Date().toISOString().slice(0, 19).replace('T', ' ') ? '<b style="color:var(--oro);">VENCIDO</b>' : 'programado')) : '—') + '</td>' +
                 '<td style="white-space:nowrap;">' +
+                  (i.link_slug && i.estado !== 'enviada' ? '<button class="btn sec mini" data-cintlink="' + i.id + '" data-ls="' + esc(i.link_slug) + '" title="Link con el token de ESTA entrega — el que copias en tu DM manual">Copiar link</button> ' : '') +
                   (i.estado === 'enviada' ? '' : '<button class="btn mini" data-cintenv="' + i.id + '" title="Private reply ahora">Enviar DM</button> ') +
                   (i.estado === 'pendiente' || i.estado === 'error' ? '<button class="btn sec mini" data-cintman="' + i.id + '" title="Lo entregaste a mano desde IG">Manual</button>' : '') +
                   (i.followup_estado === 'pendiente' ? ' <button class="btn sec mini" data-cintfup="' + i.id + '" title="Follow-up enviado">F-up ✓</button>' : '') +
-                '</td></tr>').join('') + '</table>'
+                '</td></tr>').join('') + '</table>' +
+              '<p class="hint">Descargas = emails que descargaron el magnet desde el link de ESE DM (token /l/{slug}?d={id}). Para el modo manual: copia el link de la entrega, pégalo en tu DM desde Instagram y marca «Manual» — la descarga queda atribuida a ese mensaje.</p>'
             : '<p style="color:var(--gris);">Sin interacciones aún — llegan solas al leer los comentarios (cron n8n o «Leer comentarios ahora» en la ficha del cliente).</p>') + '</div>' +
           '<div class="fb" id="cint_fb"></div></div>';
       $('#cint_x').onclick = () => { S.campSel = null; $('#camp_int').innerHTML = ''; };
       const fuCopy = $('#cint_fucopy');
       if (fuCopy) fuCopy.onclick = () => copiarPortapapeles($('#cint_futxt').value, '#cint_fb');
+      document.querySelectorAll('[data-cintlink]').forEach((b) => b.onclick = () =>
+        copiarPortapapeles(location.origin + '/l/' + b.dataset.ls + '?d=' + b.dataset.cintlink, '#cint_fb'));
       const cintAccion = (attr, accion2, okMsg) => document.querySelectorAll('[' + attr + ']').forEach((b) => b.onclick = async () => {
         b.disabled = true;
         try {

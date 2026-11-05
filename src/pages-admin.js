@@ -2232,6 +2232,9 @@ export function adminPage() {
       if (!m || !m.cid) { if (m) { m.D = null; m.M = null; } return; }
       m.D = await api('/api/admin/client/' + m.cid);
       m.M = await api('/api/admin/client/' + m.cid + '/mandos');
+      // lead magnets anclables (PLAN-CAMPANAS-DM): campañas vigentes + biblioteca de magnets
+      try { m.camps = (await api('/api/admin/campanas')).campanas || []; } catch (_) { m.camps = []; }
+      try { m.mags = (await api('/api/admin/magnets')).magnets || []; } catch (_) { m.mags = []; }
       if (!m.mes) {
         const q = (m.M.mesa || {}).quincena;
         const base = q ? q.key.slice(0, 7) : String((m.D.pieces[0] || {}).day || '').slice(0, 7);
@@ -2306,6 +2309,35 @@ export function adminPage() {
           ? '<div class="fichagrid" style="grid-template-columns:1fr 1fr;gap:10px;margin-top:14px;">' +
             ['hook', 'tema', 'tono', 'cta'].map((k) => '<div><label>' + k + ' — hipótesis de la IA</label><div style="font-size:14px;padding:6px 0;">' + esc(raz[k] || '—') + '</div></div>').join('') + '</div>'
           : '';
+        // Lead magnet anclado (PLAN-CAMPANAS-DM): si esta pieza ya tiene campaña (por video_ref,
+        // sin distinguir CF-0042 de CF_0042), chip con su embudo; si no, form para anclar una.
+        const vrefN = (x) => String(x || '').replace(/-/g, '_');
+        const campPieza = (m.camps || []).find((cp) => cp.client_id === Number(m.cid) && cp.video_ref && vrefN(cp.video_ref) === vrefN(sel.video_ref));
+        const magsAgrupados = {};
+        (m.mags || []).forEach((mg) => { (magsAgrupados[mg.client_name] = magsAgrupados[mg.client_name] || []).push(mg); });
+        const optsMagnets = Object.keys(magsAgrupados).map((cn) =>
+          '<optgroup label="' + esc(cn) + '">' + magsAgrupados[cn].map((mg) =>
+            '<option value="' + mg.id + '">' + esc(mg.nombre) + ' (' + (MAG_LBL[mg.tipo] || mg.tipo) + ')</option>').join('') + '</optgroup>').join('');
+        const magnetBloque = campPieza
+          ? '<div style="margin-top:16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;border:1px solid var(--linea);border-radius:10px;padding:12px 14px;">' +
+              '<span class="tipochip" style="border-color:#12855A;color:#12855A;">' + ico('magnet') + ' ' + esc(campPieza.keyword) + ' → ' + esc(campPieza.magnet_nombre || '') + '</span>' +
+              '<span class="rend">campaña anclada · ' + (campPieza.interacciones || 0) + ' interacciones · ' + (campPieza.descargas || 0) + ' descargas</span>' +
+              '<button class="btn sec mini" id="mesa_vercamp" style="margin-left:auto;">Ver en Campañas →</button>' +
+            '</div>'
+          : '<div style="margin-top:16px;">' +
+              '<button class="btn sec mini" id="mesa_magnet">' + ico('magnet') + ' Adjuntar Lead Magnet (crea la campaña del CTA)</button>' +
+              '<div id="mesa_magnetform" style="display:none;margin-top:12px;border:1px dashed var(--linea);border-radius:10px;padding:16px;">' +
+                '<div class="row c3 mb">' +
+                  '<div><label>Lead magnet (los del cliente y los nuestros)</label><select id="mm_mag">' + (optsMagnets || '<option value="">(sin magnets — créalos en Campañas)</option>') + '</select></div>' +
+                  '<div><label>Keyword (lo que comenta el CTA del guion)</label><input id="mm_kw" placeholder="SISTEMA" style="text-transform:uppercase;"></div>' +
+                  '<div><label>Autoenvío DM</label><select id="mm_auto"><option value="0">Apagado (manual — sin App Review)</option><option value="1">Encendido</option></select></div></div>' +
+                '<div class="mb"><label>Mensaje del DM (usa {LINK} donde va el enlace)</label><textarea id="mm_txt" style="min-height:52px;">¡Anotado! Te mando el recurso ahora mismo — {LINK}</textarea></div>' +
+                '<div class="row c3 mb">' +
+                  '<div style="grid-column:span 2;"><label>Follow-up (opcional)</label><input id="mm_futxt" placeholder="¿Pudiste ver el recurso? Cualquier duda me dices"></div>' +
+                  '<div><label>Enviar a las… (horas)</label><input id="mm_fuh" type="number" min="1" max="168" value="24"></div></div>' +
+                '<button class="btn mini" id="mm_crear">Crear campaña y anclar a ' + esc(sel.video_ref || 'esta pieza') + '</button>' +
+                '<div class="fb" id="mm_fb"></div></div>' +
+            '</div>';
         detalle =
           '<section style="border-color:' + rc[0] + ';">' +
           '<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">' +
@@ -2323,6 +2355,7 @@ export function adminPage() {
           '<div style="margin-top:14px;"><label>Bullets</label><div style="font-size:14.5px;line-height:1.6;">' + (sel.bullets && sel.bullets.length ? sel.bullets.map((b, i) => (i + 1) + '. ' + esc(b)).join('<br>') : '—') + '</div></div>' +
           '<div style="margin-top:14px;"><label>Guión palabra por palabra</label><div style="font-size:15px;line-height:1.6;white-space:pre-wrap;border:1px solid var(--linea);border-radius:10px;padding:14px;background:var(--crema);max-height:420px;overflow:auto;">' + esc(sel.script || '—') + '</div></div>' +
           razonesHtml +
+          magnetBloque +
           '<div style="margin-top:16px;"><label>Nota para el escritor (viaja con la pieza — feedback para reescribir o contexto para la próxima redacción)</label><textarea id="mesa_nota" rows="2" placeholder="qué cambiar y por qué — el escritor la lee al reescribir o al redactar">' + esc(sel.gestor_nota || '') + '</textarea></div>' +
           '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:14px;">' +
             '<button class="btn" id="mesa_ok">' + ico('check') + ' Aprobar</button>' +
@@ -2419,6 +2452,31 @@ export function adminPage() {
           const r = await api('/api/admin/client/' + m.cid + '/plan-enviar', { method: 'POST' });
           await refescar('Quincena enviada: ' + r.piezas + ' piezas (' + r.quincena.label + ')');
         } catch (e) { ge.disabled = false; fb('#mesa_fb', e.message, false); }
+      };
+      // Lead magnet anclado (PLAN-CAMPANAS-DM): desplegar form y crear la campaña con la pieza anclada
+      const mv = $('#mesa_vercamp');
+      if (mv) mv.onclick = () => { location.hash = 'campanas'; };
+      const mmb = $('#mesa_magnet');
+      if (mmb) mmb.onclick = () => {
+        const f = $('#mesa_magnetform');
+        if (f) f.style.display = f.style.display === 'none' ? 'block' : 'none';
+      };
+      const mmc = $('#mm_crear');
+      if (mmc) mmc.onclick = async () => {
+        const kw = $('#mm_kw').value.trim(), magnetId = Number($('#mm_mag').value);
+        if (!kw) return fb('#mm_fb', 'La keyword es obligatoria (es lo que comenta quien vea el vídeo)', false);
+        if (!magnetId) return fb('#mm_fb', 'Crea antes el lead magnet en Campañas → Biblioteca', false);
+        const mensajes = [{ paso: 'entrega', texto: $('#mm_txt').value.trim() || '¡Anotado! Te mando el recurso ahora mismo — {link}' }];
+        const futxt = $('#mm_futxt').value.trim();
+        if (futxt) mensajes.push({ paso: 'followup', retraso_h: Number($('#mm_fuh').value) || 24, texto: futxt });
+        mmc.disabled = true;
+        try {
+          const r = await api('/api/admin/campanas', { method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ client_id: m.cid, keyword: kw, magnet_id: magnetId, video_ref: sel.video_ref || '', mensajes, autoenvio: Number($('#mm_auto').value) }) });
+          await cargarMesa();
+          renderMesa();
+          fb('#mesa_fb', 'Campaña ' + kw + ' creada y anclada a ' + (sel.video_ref || 'la pieza') + ' — link: ' + r.link, true);
+        } catch (e) { mmc.disabled = false; fb('#mm_fb', e.message, false); }
       };
     }
     // ================= FORENSE (2026-10-02) — vista GLOBAL de Ana =================
@@ -2553,7 +2611,7 @@ export function adminPage() {
     }
     async function recargarCampanas() {
       const c = await api('/api/admin/campanas'), m = await api('/api/admin/magnets'), t = await api('/api/admin/tracking');
-      S.camp = { campanas: c.campanas || [], magnets: m.magnets || [], tracking: t || {} };
+      S.camp = { campanas: c.campanas || [], magnets: m.magnets || [], piezas: c.piezas || [], tracking: t || {} };
       renderCampanas();
     }
     const MAG_LBL = { pdf: 'PDF', doc: 'Doc', xls: 'Sheet', img: 'Img', link: 'Link' };
@@ -2581,7 +2639,7 @@ export function adminPage() {
             '<div><label>Cliente</label><select id="cp_client">' + clientesOpt + '</select></div>' +
             '<div><label>Keyword (lo que comentan)</label><input id="cp_kw" placeholder="SISTEMA" style="text-transform:uppercase;"></div>' +
             '<div><label>Lead magnet</label><select id="cp_magnet"></select></div>' +
-            '<div><label>Vídeo de origen (opcional)</label><input id="cp_vref" placeholder="CF-0042 — utm_content"></div></div>' +
+            '<div><label>Vídeo de origen (alimentará utm_content)</label><select id="cp_vref"><option value="">(sin vídeo — DM genérico)</option></select></div></div>' +
           '<div class="mb"><label>Mensaje del DM (usa {LINK} donde va el enlace)</label><textarea id="cp_txt" style="min-height:64px;" placeholder="¡Anotado! Te mando el recurso ahora mismo — {LINK}&#10;(si no te llega, revisa solicitudes de mensaje)"></textarea></div>' +
           '<div class="row c4 mb">' +
             '<div style="grid-column:span 2;"><label>Follow-up (opcional — texto que Ana envía después)</label><input id="cp_futxt" placeholder="¿Pudiste ver el recurso? Cualquier duda me dices"></div>' +
@@ -2634,6 +2692,10 @@ export function adminPage() {
         $('#cp_magnet').innerHTML = propios.length
           ? propios.map((m) => '<option value="' + m.id + '">' + esc(m.nombre) + ' (' + (MAG_LBL[m.tipo] || m.tipo) + ')</option>').join('')
           : '<option value="">(este cliente no tiene magnets)</option>';
+        // vídeo de origen: piezas del cliente con video_ref (subidas o planificadas)
+        const propias = (C.piezas || []).filter((p) => p.client_id === cid);
+        $('#cp_vref').innerHTML = '<option value="">(sin vídeo — DM genérico)</option>' + propias.map((p) =>
+          '<option value="' + esc(p.video_ref) + '">' + esc(p.video_ref) + ' — ' + esc(String(p.title).slice(0, 42)) + '</option>').join('');
       };
       $('#cp_client').onchange = refrescaMagnets;
       refrescaMagnets();

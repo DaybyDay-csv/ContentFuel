@@ -4278,7 +4278,12 @@ async function handle(req, env, ctx) {
          ORDER BY cp.id DESC LIMIT 200`
       ).all();
       const camps = (results || []).map((r2) => ({ ...r2, mensajes: mensajesDe(r2), link: r2.link_slug ? env.PUBLIC_BASE + "/l/" + r2.link_slug : "" }));
-      return j({ campanas: camps });
+      // piezas con vídeo del cliente (subidas o planificadas): alimenta el select «vídeo de origen»
+      const { results: piezasCamp } = await db.prepare(
+        `SELECT p.client_id, p.video_ref, p.title, p.day, p.status
+         FROM pieces p WHERE p.video_ref != '' ORDER BY p.client_id, p.id DESC LIMIT 500`
+      ).all();
+      return j({ campanas: camps, piezas: piezasCamp || [] });
     }
     const mCamp = pathname.match(/^\/api\/admin\/campanas\/(\d+)$/);
     if (mCamp && method === "PATCH") {

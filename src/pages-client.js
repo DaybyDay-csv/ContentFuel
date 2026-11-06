@@ -1,308 +1,355 @@
 // pages-client.js — App del cliente: rail + HOY · CALENDARIO · ANÁLISIS · FUNCIONALIDADES (tiers)
-import { head, LOGO_SVG, STAGE_LABELS, STATUS_LABELS, ico, ICO_RUNTIME } from "./brand.js";
+import { BRAND_CSS, LOGO_SVG, STAGE_LABELS, STATUS_LABELS, ico, ICO_RUNTIME } from "./brand.js";
 
-const APP_CSS = `
+// clientHead — el esqueleto de brand.js:72-88 con el sello de la familia cliente. BRAND_CSS entra
+// intacto salvo la familia de UI (misma pila, ahora token); el resto de tokens vive en :root.
+const BRAND_UI = BRAND_CSS
+  .replace("body{font-family:Inter,Arial,sans-serif;}", "body{font-family:var(--fuente-ui);}")
+  .replace(".mono{font-family:Inter,Arial,sans-serif;}", ".mono{font-family:var(--fuente-ui);}")
+  .replace("h2,h3{font-family:Inter,Arial,sans-serif;}", "h2,h3{font-family:var(--fuente-ui);}");
+const CLIENT_STAMP = `/* Hallmark · páginas cliente content.fuel · tokens de brand.js intactos · posture: editorial */
+/* Hallmark · pre-emit critique: P5 H4 E5 S4 R5 V5 · weakest: E, el sistema de marca está bloqueado; el arreglo es mecánico y conserva la identidad del hero condensado */
+html,body{overflow-x:clip;}`;
+const CLIENT_ROOT = `
+  :root{
+    --fuente-ui:Inter,Arial,sans-serif;
+    --fuente-cond:'HelveticaNeue-CondensedBlack','Helvetica Neue Condensed Black',Anton,'Arial Narrow',sans-serif;
+    --papel:#FFFCF5;
+    --sombra-suave:rgba(20,19,26,.08); --sombra-media:rgba(20,19,26,.22); --sombra-fuerte:rgba(20,19,26,.25);
+    --velo:rgba(20,19,26,.55); --velo-fuerte:rgba(20,19,26,.78); --velo-barra:rgba(20,19,26,.85); --velo-total:rgba(20,19,26,.9);
+    --velo-tenue:rgba(20,19,26,.25); --velo-piel:rgba(20,19,26,.45); --velo-solido:rgba(20,19,26,.92);
+    --crema-08:rgba(248,244,233,.08); --crema-12:rgba(248,244,233,.12); --crema-18:rgba(248,244,233,.18);
+    --crema-20:rgba(248,244,233,.2); --crema-25:rgba(248,244,233,.25); --crema-30:rgba(248,244,233,.3);
+    --crema-35:rgba(248,244,233,.35); --crema-45:rgba(248,244,233,.45); --crema-50:rgba(248,244,233,.5);
+    --crema-72:rgba(248,244,233,.72); --crema-78:rgba(248,244,233,.78);
+    --tp-sombra:rgba(0,0,0,.9); --tp-sombra-fuerte:rgba(0,0,0,.95); --tp-borde:rgba(128,128,128,.4);
+    --esmeralda-fondo:#E1E9DB; --esmeralda-borde:#BFD8C5;
+    --rojo-fondo:#F6EFEA; --rojo-borde:#EFD8CD;
+    --chip-educar:#ECE9E2; --chip-entretener:#F4E9DD; --chip-conectar:#EAE4DC;
+  }`;
+// cada CSS de página va sellado con su propio :root: un render que monte la página con head() de
+// brand.js en vez de clientHead() recibe igualmente --papel, --fuente-ui y --fuente-cond.
+const sellar = (css) => `${CLIENT_STAMP}${CLIENT_ROOT}${css}`;
+
+function clientHead(title, extraCss = "", meta = "") {
+  return `<!doctype html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F8F4E9">
+<title>${title}</title>
+${meta}
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,400;0,6..96,500;0,6..96,700;1,6..96,500;1,6..96,700&family=Inter:wght@400;500;600;700;800&display=swap">
+
+<style>${CLIENT_STAMP}
+${BRAND_UI}${extraCss}</style>
+</head>`;
+}
+
+const APP_CSS = sellar(`
   body{min-height:100vh;}
   /* disciplina tipográfica estilo landing: serif SOLO en titulares grandes, sans en todo lo funcional */
-  body{font-family:Inter,Arial,sans-serif;}
+  body{font-family:var(--fuente-ui);}
   .saludo,.titulo,.modal h3,#dragov .dz .big{font-family:var(--display);}
   .rail{position:fixed;left:0;top:0;bottom:0;width:232px;background:var(--tinta);color:var(--crema);display:flex;flex-direction:column;padding:26px 18px 22px;z-index:5;}
   .rail .brand{display:flex;align-items:center;gap:10px;color:var(--crema);padding:0 10px;}
-  .rail .brand span{font-family:Inter,Arial,sans-serif;font-size:11.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;}
+  .rail .brand span{font-family:var(--fuente-ui);font-size:11.5px;font-weight:600;}
   .rail nav{margin-top:30px;display:flex;flex-direction:column;gap:4px;}
-  .rail nav button{background:none;border:none;color:var(--gris-suave);text-align:left;padding:12px 12px;font-family:Inter,Arial,sans-serif;font-size:12px;font-weight:600;letter-spacing:.16em;border-radius:8px;cursor:pointer;transition:background .12s;}
+  .rail nav button{background:none;border:none;color:var(--gris-suave);text-align:left;padding:12px 12px;font-family:var(--fuente-ui);font-size:12px;font-weight:600;border-radius:8px;cursor:pointer;transition:background .12s;}
   .rail nav button:hover{color:var(--crema);}
-  .rail nav button.on{background:rgba(250,248,243,.12);color:var(--crema);}
+  .rail nav button.on{background:var(--crema-12);color:var(--crema);}
   .rail .bottom{margin-top:auto;display:flex;flex-direction:column;gap:10px;}
-  .tierchip{display:block;width:100%;background:rgba(250,248,243,.08);border:1px solid rgba(250,248,243,.18);border-radius:10px;color:var(--crema);padding:11px 12px;cursor:pointer;text-align:left;}
+  .tierchip{display:block;width:100%;background:var(--crema-08);border:1px solid var(--crema-18);border-radius:10px;color:var(--crema);padding:11px 12px;cursor:pointer;text-align:left;}
   .tierchip .k,.tierchip .v,.tierchip .m{display:block;}
-  .tierchip .k{font-family:Inter,Arial,sans-serif;font-size:9px;letter-spacing:.18em;color:var(--gris-suave);text-transform:uppercase;}
-  .tierchip .v{font-family:Inter,Arial,sans-serif;font-size:13px;font-weight:600;letter-spacing:.12em;margin-top:3px;}
+  .tierchip .k{font-family:var(--fuente-ui);font-size:11px;color:var(--gris-suave);}
+  .tierchip .v{font-family:var(--fuente-ui);font-size:13px;font-weight:600;margin-top:3px;}
   .tierchip .m{font-size:11.5px;color:var(--gris-suave);margin-top:5px;font-style:italic;}
-  .rail a.pablo{display:block;text-align:center;background:var(--crema);color:var(--tinta);border-radius:8px;padding:11px;font-family:Inter,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;text-decoration:none;}
-  .rail a.salir{font-family:Inter,Arial,sans-serif;font-size:10.5px;letter-spacing:.14em;color:var(--gris-suave);text-decoration:none;text-align:center;text-transform:uppercase;}
+  .rail a.pablo{display:block;text-align:center;background:var(--crema);color:var(--tinta);border-radius:8px;padding:11px;font-family:var(--fuente-ui);font-size:11px;font-weight:600;text-decoration:none;}
+  .rail a.salir{font-family:var(--fuente-ui);font-size:11px;color:var(--gris-suave);text-decoration:none;text-align:center;}
   main.contenido{margin-left:232px;min-height:100vh;}
   .mhead{display:none;}
   .bottombar{display:none;}
   .wrap{max-width:900px;margin:0 auto;padding:44px 30px 80px;}
   .saludo{font-size:40px;font-weight:700;line-height:1.1;letter-spacing:-.01em;}
-  .saludo em{font-style:italic;}
-  .metafila{font-family:Inter,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--gris);}
+  .metafila{font-family:var(--fuente-ui);font-size:11px;font-weight:600;color:var(--gris);}
   /* Rediseño HOY: HOY ya no emite .fasebanner ni .estrategia. El .fasebanner se conserva porque renderGaleria
      (MIS VÍDEOS) sigue usándolas, normalizado a paleta (informe 4.2 «normalizar a paleta»): los tokens verdes/ámbar
      de fase (#12855A/#E1E9DB, #B8860B/#E4E0D8) están eliminados — grabación y edición heredan el estilo base
      tinta/#fff; la fase ya la dice el texto del banner. La variante oscura de calendarización ya era paleta. */
-  .fasebanner{margin-top:20px;border:1.5px solid var(--tinta);border-radius:12px;padding:16px 20px;background:#fff;display:flex;gap:16px;align-items:center;}
+  .fasebanner{margin-top:20px;border:1.5px solid var(--tinta);border-radius:12px;padding:16px 20px;background:var(--papel);display:flex;gap:16px;align-items:center;}
   .fasebanner.fase-calendarizacion{border-color:var(--tinta);background:var(--elevado);color:var(--crema);}
   .fasebanner.fase-calendarizacion .fase-d{color:var(--gris-suave);}
   .fase-icon{font-size:28px;display:flex;align-items:center;flex:none;}
   .fase-t{font-size:16px;font-weight:600;}
   .fase-d{font-size:13.5px;color:var(--gris);margin-top:3px;}
-  .card{border:1.5px solid var(--linea);border-radius:12px;background:#fff;padding:30px 34px;margin-top:28px;}
+  .card{border:1.5px solid var(--linea);border-radius:12px;background:var(--papel);padding:30px 34px;margin-top:28px;}
   .chips{display:flex;gap:10px;flex-wrap:wrap;align-items:center;}
-  .chip{font-family:Inter,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;padding:5px 10px;border-radius:4px;background:var(--tinta);color:var(--crema);}
+  .chip{font-family:var(--fuente-ui);font-size:11px;font-weight:600;padding:5px 10px;border-radius:4px;background:var(--tinta);color:var(--crema);}
   .chip.ghost{background:transparent;color:var(--gris);border:1px solid var(--linea);}
   .titulo{font-size:30px;font-weight:500;margin-top:16px;line-height:1.2;}
   .bloque{margin-top:22px;}
-  .bloque .k{font-family:Inter,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--gris);}
+  .bloque .k{font-family:var(--fuente-ui);font-size:11px;font-weight:600;color:var(--gris);}
   .bloque .v{margin-top:8px;font-size:17px;line-height:1.55;}
   .bullets{margin:8px 0 0;padding-left:20px;}
   .bullets li{margin:7px 0;font-size:17px;line-height:1.5;}
   details.guion{margin-top:22px;border:1px solid var(--linea);border-radius:10px;background:var(--elevado);color:var(--crema);}
-  .scriptopen{margin-top:10px;padding:18px 20px;border:1px solid var(--linea);border-radius:10px;background:var(--elevado);color:var(--crema);font-family:Inter,Arial,sans-serif;font-size:15px;line-height:1.75;white-space:pre-wrap;}
-  details.guion summary{cursor:pointer;padding:14px 20px;font-family:Inter,Arial,sans-serif;font-size:11.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--gris-suave);list-style:none;}
+  .scriptopen{margin-top:10px;padding:18px 20px;border:1px solid var(--linea);border-radius:10px;background:var(--elevado);color:var(--crema);font-family:var(--fuente-ui);font-size:15px;line-height:1.75;white-space:pre-wrap;}
+  details.guion summary{cursor:pointer;padding:14px 20px;font-family:var(--fuente-ui);font-size:11.5px;font-weight:600;color:var(--gris-suave);list-style:none;}
   details.guion summary::marker{display:none;}
-  details.guion .script{padding:6px 22px 20px;font-family:Inter,Arial,sans-serif;font-size:13.5px;line-height:1.7;white-space:pre-wrap;}
-  .copiar{min-height:44px;padding:13px 18px;font-family:Inter,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;background:transparent;color:var(--tinta);border:1px solid var(--linea);border-radius:8px;cursor:pointer;}
+  details.guion .script{padding:6px 22px 20px;font-family:var(--fuente-ui);font-size:13.5px;line-height:1.7;white-space:pre-wrap;}
+  .copiar{min-height:44px;padding:13px 18px;font-family:var(--fuente-ui);font-size:11px;font-weight:600;background:transparent;color:var(--tinta);border:1px solid var(--linea);border-radius:8px;cursor:pointer;}
   .copiar.primario{background:var(--tinta);color:var(--crema);border-color:var(--tinta);}
   .modal .copiar{margin-top:12px;}
-  .estadotit{display:block;margin-top:18px;font-family:Inter,Arial,sans-serif;font-size:13px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;}
+  .estadotit{display:block;margin-top:18px;font-family:var(--fuente-ui);font-size:13px;font-weight:600;}
   .acciones{display:flex;gap:12px;flex-wrap:wrap;}
-  .drop{margin-top:28px;border:1.5px dashed var(--gris-suave);border-radius:12px;padding:38px 26px;text-align:center;color:var(--gris);transition:all .15s;cursor:pointer;}
-  .drop.over{border-color:var(--tinta);color:var(--tinta);background:#fff;}
-  .drop.protagonista{border:1.5px solid var(--tinta);background:#fff;}
+  .drop{margin-top:28px;border:1.5px dashed var(--gris-suave);border-radius:12px;padding:38px 26px;text-align:center;color:var(--gris);transition:border-color .15s,color .15s,background-color .15s;cursor:pointer;}
+  .drop.over{border-color:var(--tinta);color:var(--tinta);background:var(--papel);}
+  .drop.protagonista{border:1.5px solid var(--tinta);background:var(--papel);}
   .drop.compacta{padding:14px 16px;}
   .drop.compacta .d1{font-size:12px;}
   .drop .d1{font-size:19px;font-weight:500;}
-  .drop .d2{font-family:Inter,Arial,sans-serif;font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;margin-top:8px;color:var(--gris);}
+  .drop .d2{font-family:var(--fuente-ui);font-size:11px;margin-top:8px;color:var(--gris);}
   .progreso{margin-top:16px;height:6px;background:var(--linea);border-radius:3px;overflow:hidden;display:none;}
-  .progreso i{display:block;height:100%;width:0;background:var(--tinta);transition:width .2s;}
+  .progreso i{display:block;height:100%;width:100%;background:var(--tinta);transform:scaleX(var(--p,0));transform-origin:left;transition:transform .2s;}
   .cadena{margin-top:24px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
-  .cadena .estado{font-family:Inter,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;padding:6px 12px;border-radius:999px;border:1px solid var(--linea);color:var(--gris);}
+  .cadena .estado{font-family:var(--fuente-ui);font-size:11px;font-weight:600;padding:6px 12px;border-radius:999px;border:1px solid var(--linea);color:var(--gris);}
   .cadena .estado.done{border-color:var(--linea);color:var(--gris);background:transparent;}
   .cadena .estado.actual{background:var(--tinta);border-color:var(--tinta);color:var(--crema);}
   .cadena .flecha{color:var(--gris-suave);}
-  .proxima{border:1px solid var(--linea);border-radius:10px;padding:18px 22px;margin-top:28px;background:#fff;cursor:pointer;transition:border-color .12s;width:100%;text-align:left;}
+  .proxima{border:1px solid var(--linea);border-radius:10px;padding:18px 22px;margin-top:28px;background:var(--papel);transition:border-color .12s;width:100%;text-align:left;}
   .proxima:hover{border-color:var(--tinta);}
-  .proxima .k{font-family:Inter,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--gris);}
+  .proxima .k{font-family:var(--fuente-ui);font-size:11px;font-weight:600;color:var(--gris);}
   .proxima .t{margin-top:6px;font-size:19px;}
-  .proxima .ir{background:none;border:none;padding:0;font-family:Inter,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.1em;color:var(--tinta);text-transform:uppercase;cursor:pointer;}
+  .proxima .ir{background:none;border:none;padding:0;font-family:var(--fuente-ui);font-size:11px;font-weight:600;color:var(--tinta);cursor:pointer;}
   .proxima .ir:hover{color:var(--rojo);}
-  .verplan{font-family:Inter,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.1em;color:var(--gris);text-decoration:none;border-bottom:1px solid var(--linea);}
+  .verplan{font-family:var(--fuente-ui);font-size:11px;font-weight:600;color:var(--gris);text-decoration:none;border-bottom:1px solid var(--linea);}
   .verplan:hover{color:var(--tinta);border-color:var(--tinta);}
   .mesnav{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;}
-  .mesnav .m{font-family:Inter,Arial,sans-serif;font-size:13px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;}
-  .mesnav button{background:none;border:1px solid var(--linea);border-radius:8px;padding:10px 16px;font-family:Inter,Arial,sans-serif;font-size:13px;}
+  .mesnav .m{font-family:var(--fuente-ui);font-size:13px;font-weight:600;}
+  .mesnav button{background:none;border:1px solid var(--linea);border-radius:8px;padding:10px 16px;font-family:var(--fuente-ui);font-size:13px;}
   .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:7px;}
-  .cal .dow{font-family:Inter,Arial,sans-serif;font-size:9.5px;letter-spacing:.12em;color:var(--gris);text-transform:uppercase;text-align:center;padding-bottom:2px;}
-  .cal .dia{min-height:92px;border:1px solid var(--linea);border-radius:8px;padding:8px;background:#fff;font-family:Inter,Arial,sans-serif;font-size:11px;color:var(--gris);}
+  .cal .dow{font-family:var(--fuente-ui);font-size:11px;color:var(--gris);text-align:center;padding-bottom:2px;}
+  .cal .dia{min-height:92px;border:1px solid var(--linea);border-radius:8px;padding:8px;background:var(--papel);font-family:var(--fuente-ui);font-size:11px;color:var(--gris);}
   .cal .dia.q2{background:transparent;border-style:dashed;opacity:.75;}
   .quincenas{display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap;}
-  .qbadge{font-family:Inter,Arial,sans-serif;font-size:10px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;padding:6px 12px;border-radius:999px;border:1px solid var(--linea);background:#fff;color:var(--tinta);}
+  .qbadge{font-family:var(--fuente-ui);font-size:11px;font-weight:600;padding:6px 12px;border-radius:999px;border:1px solid var(--linea);background:var(--papel);color:var(--tinta);}
   .qbadge.q2{border-style:dashed;background:transparent;color:var(--gris);}
-  .qnext{font-family:Inter,Arial,sans-serif;font-size:10.5px;letter-spacing:.04em;color:var(--gris);align-self:center;}
+  .qnext{font-family:var(--fuente-ui);font-size:11px;font-weight:600;color:var(--gris);align-self:center;}
   .cal .dia.out{background:transparent;border-style:dashed;color:var(--gris-suave);}
   .cal .dia.hoy{border:1.5px solid var(--rojo);}
   .cal .pieza{margin-top:6px;font-size:12px;line-height:1.35;color:var(--tinta);border-top:2px solid var(--linea);padding-top:5px;cursor:pointer;border-radius:0 0 4px 4px;}
   .cal .pieza:hover{background:var(--crema);}
-  .cal .pieza .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:1px;}
-  .cal .pieza .st{display:block;font-family:Inter,Arial,sans-serif;font-size:8.5px;letter-spacing:.1em;color:var(--gris);margin-top:3px;text-transform:uppercase;}
+  .cal .pieza .st{display:block;font-family:var(--fuente-ui);font-size:11px;color:var(--gris);margin-top:3px;}
   /* T6.8 (fase F): marca «EN EDICIÓN» en el día del plan — mismo estilo de estados, realzada */
   .cal .pieza .st.editando{color:var(--tinta);font-weight:700;}
   /* T7.3 (fase G): el calendario distingue calendarizado (scheduled) de posteado (published)
-     por estilo, no solo por texto — programada realzada (en camino), publicada atenuada (hecha) */
+     por estilo, no solo por texto: programada realzada (en camino), publicada atenuada (hecha) */
   .cal .pieza.programada .st{color:var(--tinta);font-weight:700;}
   .cal .pieza.publicada{opacity:.5;}
   .cal .pieza.publicada .st{font-weight:700;}
   /* T6.8 (fase F): desplegable por quincena en MIS VÍDEOS (aquí ambas Q son visibles) */
-  .gq{margin-top:14px;border:1.5px solid var(--linea);border-radius:12px;background:#fff;overflow:hidden;}
-  .gq summary{cursor:pointer;list-style:none;padding:14px 18px;display:flex;gap:10px;align-items:center;justify-content:space-between;font-family:Inter,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--tinta);}
+  .gq{margin-top:14px;border:1.5px solid var(--linea);border-radius:12px;background:var(--papel);overflow:hidden;}
+  .gq summary{cursor:pointer;list-style:none;padding:14px 18px;display:flex;gap:10px;align-items:center;justify-content:space-between;font-family:var(--fuente-ui);font-size:11px;font-weight:600;color:var(--tinta);}
   .gq summary::-webkit-details-marker{display:none;}
   .gq summary:hover{background:var(--crema);}
   .gq[open] summary{border-bottom:1.5px solid var(--linea);}
-  .gq .cnt{font-family:Inter,Arial,sans-serif;font-size:10px;font-weight:600;letter-spacing:.1em;color:var(--gris);text-transform:uppercase;}
+  .gq .cnt{font-family:var(--fuente-ui);font-size:11px;font-weight:600;color:var(--gris);}
   .gq .cuerpo{padding:16px;}
-  .qlock{display:inline-flex;align-items:center;gap:5px;background:var(--tinta);color:var(--crema);border-radius:4px;padding:5px 10px;font-family:Inter,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;white-space:nowrap;}
-  .leyenda{display:flex;gap:18px;flex-wrap:wrap;margin-top:16px;font-family:Inter,Arial,sans-serif;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--gris);}
-  .leyenda .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:0;}
+  .qlock{display:inline-flex;align-items:center;gap:5px;background:var(--tinta);color:var(--crema);border-radius:4px;padding:5px 10px;font-family:var(--fuente-ui);font-size:11px;font-weight:600;white-space:nowrap;}
+  .leyenda{display:flex;gap:18px;flex-wrap:wrap;margin-top:16px;font-family:var(--fuente-ui);font-size:11px;color:var(--gris);}
   .periodos{display:flex;gap:14px;flex-wrap:wrap;margin-bottom:26px;}
-  .periodos button{background:none;border:1px solid var(--linea);border-radius:999px;padding:11px 18px;font-family:Inter,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.12em;color:var(--gris);text-transform:uppercase;}
+  .periodos button{background:none;border:1px solid var(--linea);border-radius:999px;padding:11px 18px;font-family:var(--fuente-ui);font-size:11px;font-weight:600;color:var(--gris);}
   .periodos button.on{background:var(--tinta);border-color:var(--tinta);color:var(--crema);}
   .podio{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;}
-  .podio .p{border:1.5px solid var(--linea);border-radius:10px;background:#fff;padding:18px 18px 16px;}
+  .podio .p{border:1.5px solid var(--linea);border-radius:10px;background:var(--papel);padding:18px 18px 16px;}
   .podio .p.p1{background:var(--tinta);border-color:var(--tinta);color:var(--crema);}
-  .podio .pos{font-family:Inter,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.16em;color:var(--gris);}
-  .podio .p.p1 .pos{color:rgba(248,244,233,.72);}
+  .podio .pos{font-family:var(--fuente-ui);font-size:11px;font-weight:600;color:var(--gris);}
+  .podio .p.p1 .pos{color:var(--crema-72);}
   .podio video{width:100%;max-height:240px;background:var(--tinta);border-radius:8px;aspect-ratio:16/10;object-fit:contain;margin-bottom:12px;}
-  .podio .novid{width:100%;background:var(--tinta);border-radius:8px;aspect-ratio:16/10;display:flex;align-items:center;justify-content:center;color:var(--gris-suave);font-family:Inter,Arial,sans-serif;font-size:11px;letter-spacing:.12em;text-transform:uppercase;margin-bottom:12px;}
+  .podio .novid{width:100%;background:var(--tinta);border-radius:8px;aspect-ratio:16/10;display:flex;align-items:center;justify-content:center;color:var(--gris-suave);font-family:var(--fuente-ui);font-size:11px;margin-bottom:12px;}
   .podio .stats{display:flex;gap:14px;flex-wrap:wrap;margin-top:12px;border-top:1px solid var(--linea);padding-top:12px;}
-  .podio .p.p1 .stats{border-color:rgba(248,244,233,.25);}
+  .podio .p.p1 .stats{border-color:var(--crema-25);}
   .podio .stats .s .n{font-size:18px;font-weight:600;}
-  .podio .stats .s .k{font-family:Inter,Arial,sans-serif;font-size:9px;letter-spacing:.1em;text-transform:uppercase;color:var(--gris);margin-top:2px;}
-  .podio .p.p1 .stats .s .k{color:rgba(248,244,233,.72);}
-  .lblmid{font-family:Inter,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--gris);margin:34px 0 14px;}
-  .podio .tt{font-size:17px;font-weight:600;margin-top:8px;line-height:1.3;font-family:Inter,Arial,sans-serif;}
-  .podio .mm{margin-top:10px;font-family:Inter,Arial,sans-serif;font-size:11px;color:var(--gris);}
+  .podio .stats .s .k{font-family:var(--fuente-ui);font-size:11px;color:var(--gris);margin-top:2px;}
+  .podio .p.p1 .stats .s .k{color:var(--crema-72);}
+  .lblmid{font-family:var(--fuente-ui);font-size:11px;font-weight:600;color:var(--gris);margin:34px 0 14px;}
+  .podio .tt{font-size:17px;font-weight:600;margin-top:8px;line-height:1.3;font-family:var(--fuente-ui);}
+  .podio .mm{margin-top:10px;font-family:var(--fuente-ui);font-size:11px;color:var(--gris);}
   .podio .p.p1 .mm{color:var(--gris-suave);}
   .totales{margin-top:22px;display:flex;gap:26px;flex-wrap:wrap;border-top:1px solid var(--linea);padding-top:18px;}
   .totales .t .n{font-size:30px;font-weight:500;}
-  .totales .t .k{font-family:Inter,Arial,sans-serif;font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--gris);margin-top:2px;}
+  .totales .t .k{font-family:var(--fuente-ui);font-size:11px;color:var(--gris);margin-top:2px;}
   .nota{margin-top:26px;font-size:15px;color:var(--gris);font-style:italic;}
   .vacio{border:1px dashed var(--linea);border-radius:10px;padding:34px;text-align:center;color:var(--gris);font-size:16px;}
-  .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:90px;background:var(--tinta);color:var(--crema);border-radius:8px;padding:12px 22px;font-family:Inter,Arial,sans-serif;font-size:12px;letter-spacing:.08em;display:none;z-index:30;}
+  .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:90px;background:var(--tinta);color:var(--crema);border-radius:8px;padding:12px 22px;font-family:var(--fuente-ui);font-size:12px;display:none;z-index:30;}
   /* ---- funcionalidades ---- */
   .fgrid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:28px;}
-  .fcard{border:1.5px solid var(--linea);border-radius:12px;background:#fff;padding:22px 22px 18px;display:flex;flex-direction:column;gap:10px;}
+  .fcard{border:1.5px solid var(--linea);border-radius:12px;background:var(--papel);padding:22px 22px 18px;display:flex;flex-direction:column;gap:10px;}
   .fcard.disponible{border-color:var(--tinta);}
   .fcard .head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;}
   .fcard .nombre{font-size:20px;font-weight:500;line-height:1.25;}
-  .fcard .badge{font-family:Inter,Arial,sans-serif;font-size:8.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;padding:4px 8px;border-radius:4px;background:var(--tinta);color:var(--crema);white-space:nowrap;}
+  .fcard .badge{font-family:var(--fuente-ui);font-size:11px;font-weight:600;padding:4px 8px;border-radius:4px;background:var(--tinta);color:var(--crema);white-space:nowrap;}
   .fcard .badge.lock{background:transparent;color:var(--gris);border:1px solid var(--linea);}
   .fcard .badge.pronto{background:transparent;color:var(--gris);border:1px dashed var(--gris-suave);}
   .fcard .desc{font-size:14.5px;line-height:1.5;color:var(--gris);flex:1;}
   .fcard .acc{display:flex;justify-content:flex-end;}
   .fcard .badge.soon{background:transparent;color:var(--gris);border:1px dashed var(--gris-suave);}
   .fcard .votos{color:var(--gris);font-size:13px;font-style:italic;}
-  .fcard button.go.voted{background:#E1E9DB;color:#12855A;border:1.5px solid #BFD8C5;}
-  #sosbtn{position:fixed;right:26px;bottom:26px;z-index:18;width:52px;height:52px;border-radius:50%;border:1.5px solid var(--tinta);background:var(--tinta);color:var(--crema);font-family:Inter,Arial,sans-serif;font-size:24px;font-weight:700;cursor:pointer;box-shadow:0 0 0 3px var(--crema),0 10px 26px rgba(20,19,26,.25);}
+  .fcard button.go.voted{background:var(--esmeralda-fondo);color:var(--esmeralda);border:1.5px solid var(--esmeralda-borde);}
+  #sosbtn{position:fixed;right:26px;bottom:26px;z-index:18;width:52px;height:52px;border-radius:50%;border:1.5px solid var(--tinta);background:var(--tinta);color:var(--crema);font-family:var(--fuente-ui);font-size:24px;font-weight:700;cursor:pointer;box-shadow:0 0 0 3px var(--crema),0 10px 26px var(--sombra-fuerte);}
   #sosbtn:hover{background:var(--rojo);border-color:var(--rojo);}
-  .sosov{position:fixed;inset:0;background:rgba(20,19,26,.55);display:none;align-items:center;justify-content:center;z-index:22;padding:20px;}
+  .sosov{position:fixed;inset:0;background:var(--velo);display:none;align-items:center;justify-content:center;z-index:22;padding:20px;}
   .sosov.on{display:flex;}
-  .sosbox{background:var(--crema);color:var(--tinta);max-width:480px;width:100%;border-radius:14px;padding:28px;border:1.5px solid var(--linea);box-shadow:0 20px 50px rgba(20,19,26,.22);}
-  .sosbox .chip{display:inline-block;background:var(--tinta);color:var(--crema);font-family:Inter,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;padding:5px 10px;border-radius:4px;}
+  .sosbox{background:var(--crema);color:var(--tinta);max-width:480px;width:100%;border-radius:14px;padding:28px;border:1.5px solid var(--linea);box-shadow:0 20px 50px var(--sombra-media);}
+  .sosbox .chip{display:inline-block;background:var(--tinta);color:var(--crema);font-family:var(--fuente-ui);font-size:11px;font-weight:600;padding:5px 10px;border-radius:4px;}
   .sostipos{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px;}
-  .sostipo{background:#fff;border:1.5px solid var(--linea);border-radius:999px;padding:10px 14px;font-family:Inter,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.08em;color:var(--gris);cursor:pointer;}
+  .sostipo{background:var(--papel);border:1.5px solid var(--linea);border-radius:999px;padding:10px 14px;font-family:var(--fuente-ui);font-size:11px;font-weight:600;color:var(--gris);cursor:pointer;}
   .sostipo.on{background:var(--tinta);border-color:var(--tinta);color:var(--crema);}
-  .sosbox textarea{width:100%;margin-top:14px;border:1px solid var(--linea);border-radius:10px;padding:12px;font-family:inherit;font-size:15px;background:#fff;resize:vertical;}
-  .sosctx{font-family:Inter,Arial,sans-serif;font-size:10.5px;color:var(--gris);margin-top:8px;letter-spacing:.04em;}
+  .sosbox textarea{width:100%;margin-top:14px;border:1px solid var(--linea);border-radius:10px;padding:12px;font-family:inherit;font-size:15px;background:var(--papel);resize:vertical;}
+  .sosctx{font-family:var(--fuente-ui);font-size:11px;font-weight:600;color:var(--gris);margin-top:8px;}
   .sosbox .cta{margin-top:16px;display:flex;gap:8px;flex-wrap:wrap;}
-  .sosbox .cta button{background:var(--tinta);border:none;color:var(--crema);border-radius:8px;padding:12px 16px;font-family:Inter,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;cursor:pointer;}
-  .sosbox .cta a{background:transparent;border:1.5px solid var(--rojo);color:var(--rojo);border-radius:8px;padding:12px 16px;font-family:Inter,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;text-decoration:none;}
+  .sosbox .cta button{background:var(--tinta);border:none;color:var(--crema);border-radius:8px;padding:12px 16px;font-family:var(--fuente-ui);font-size:11px;font-weight:600;cursor:pointer;}
+  .sosbox .cta a{background:transparent;border:1.5px solid var(--rojo);color:var(--rojo);border-radius:8px;padding:12px 16px;font-family:var(--fuente-ui);font-size:11px;font-weight:600;text-decoration:none;}
   .sosbox .cta button:last-child{background:transparent;border:1px solid var(--linea);color:var(--gris);}
   @media (max-width:899px){ #sosbtn{right:16px;bottom:calc(76px + env(safe-area-inset-bottom));width:46px;height:46px;font-size:20px;} }
-  .connline{font-family:Inter,Arial,sans-serif;font-size:11.5px;letter-spacing:.04em;margin-top:10px;padding:8px 11px;border-radius:8px;background:var(--crema);}
-  .connline.ok{color:#12855A;border:1px solid #BFD8C5;}
-  .connline.warn{color:var(--rojo);border:1px solid #EFD8CD;}
-  .fcard button.go{padding:12px 18px;border:none;border-radius:8px;background:var(--tinta);color:var(--crema);font-family:Inter,Arial,sans-serif;font-size:10px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;}
+  .connline{font-family:var(--fuente-ui);font-size:11.5px;margin-top:10px;padding:8px 11px;border-radius:8px;background:var(--crema);}
+  .connline.ok{color:var(--esmeralda);border:1px solid var(--esmeralda-borde);}
+  .connline.warn{color:var(--rojo);border:1px solid var(--rojo-borde);}
+  .fcard button.go{padding:12px 18px;border:none;border-radius:8px;background:var(--tinta);color:var(--crema);font-family:var(--fuente-ui);font-size:11px;font-weight:600;}
   .fcard button.go.lock{background:transparent;color:var(--tinta);border:1.5px solid var(--tinta);}
   .introf{font-size:17px;color:var(--gris);max-width:640px;line-height:1.55;}
   /* ---- comparador de tiers ---- */
   .tiers3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:26px 0 4px;}
-  .t3{border:1.5px solid var(--linea);border-radius:10px;background:#fff;padding:14px 16px;}
+  .t3{border:1.5px solid var(--linea);border-radius:10px;background:var(--papel);padding:14px 16px;}
   .t3.on{border-color:var(--tinta);border-width:2px;}
-  .t3 .nm{font-family:Inter,Arial,sans-serif;font-size:9.5px;font-weight:600;letter-spacing:.16em;color:var(--gris);text-transform:uppercase;}
+  .t3 .nm{font-family:var(--fuente-ui);font-size:11px;font-weight:600;color:var(--gris);}
   .t3 .pr{font-size:24px;font-weight:500;margin-top:4px;}
   .t3 .pr small{font-size:12px;color:var(--gris);font-weight:400;}
   .t3 .d{font-size:12.5px;color:var(--gris);margin-top:4px;line-height:1.4;}
-  .hint{font-family:Inter,Arial,sans-serif;font-size:10.5px;color:var(--gris);letter-spacing:.04em;}
+  .hint{font-family:var(--fuente-ui);font-size:11px;font-weight:600;color:var(--gris);}
   /* ---- galería adjuntos ---- */
   .galeria{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:24px;}
-  .vcard{border:1.5px solid var(--linea);border-radius:12px;background:#fff;padding:14px;display:flex;flex-direction:column;gap:10px;}
+  .vcard{border:1.5px solid var(--linea);border-radius:12px;background:var(--papel);padding:14px;display:flex;flex-direction:column;gap:10px;}
   .vcard video,.take video{width:100%;max-height:320px;background:var(--tinta);border-radius:8px;aspect-ratio:16/10;object-fit:contain;}
   .take{border-top:1px dashed var(--linea);padding-top:10px;display:flex;flex-direction:column;gap:8px;}
-  .vcard .meta,.take .meta{font-family:Inter,Arial,sans-serif;font-size:10.5px;color:var(--gris);letter-spacing:.05em;text-transform:uppercase;}
+  .vcard .meta,.take .meta{font-family:var(--fuente-ui);font-size:11px;color:var(--gris);}
   .vcard .titlink{cursor:pointer;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px;text-decoration-color:var(--linea);}
   .vcard .titlink:hover{text-decoration-color:var(--tinta);}
   .vacc{display:flex;gap:8px;flex-wrap:wrap;}
-  .vacc a.go,.vacc button.go{padding:10px 14px;border-radius:8px;font-family:Inter,Arial,sans-serif;font-size:9.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;text-decoration:none;}
+  .vacc a.go,.vacc button.go{padding:10px 14px;border-radius:8px;font-family:var(--fuente-ui);font-size:11px;font-weight:600;text-decoration:none;}
   .vacc a.go{background:var(--tinta);color:var(--crema);}
   .vacc button.go{background:transparent;color:var(--tinta);border:1.5px solid var(--tinta);cursor:pointer;}
-  .vacc button.go.danger{color:var(--rojo);border-color:#EFD8CD;}
+  .vacc button.go.danger{color:var(--rojo);border-color:var(--rojo-borde);}
   .vacc button.go.danger.armed{background:var(--rojo);color:var(--crema);border-color:var(--rojo);}
   .fbx{margin-top:2px;display:flex;gap:8px;flex-wrap:wrap;}
-  .fbb{background:none;border:1px solid var(--linea);border-radius:999px;padding:9px 13px;font-family:Inter,Arial,sans-serif;font-size:10px;font-weight:600;letter-spacing:.08em;color:var(--gris);cursor:pointer;}
+  .fbb{background:none;border:1px solid var(--linea);border-radius:999px;padding:9px 13px;font-family:var(--fuente-ui);font-size:11px;font-weight:600;color:var(--gris);cursor:pointer;}
   .fbb.on{background:var(--tinta);color:var(--crema);border-color:var(--tinta);}
   /* ---- feedback + deltas ---- */
   .pacc{margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;}
-  .pbtn{background:none;border:1px solid var(--linea);border-radius:999px;padding:8px 12px;font-family:Inter,Arial,sans-serif;font-size:9.5px;font-weight:600;letter-spacing:.08em;color:var(--gris);cursor:pointer;}
-  .podio .p.p1 .pbtn{color:var(--gris-suave);border-color:rgba(248,244,233,.35);}
+  .pbtn{background:none;border:1px solid var(--linea);border-radius:999px;padding:8px 12px;font-family:var(--fuente-ui);font-size:11px;font-weight:600;color:var(--gris);cursor:pointer;}
+  .podio .p.p1 .pbtn{color:var(--gris-suave);border-color:var(--crema-35);}
   .pbtn.on{background:var(--tinta);color:var(--crema);border-color:var(--tinta);}
   .podio .p.p1 .pbtn.on{background:var(--crema);color:var(--tinta);border-color:var(--crema);}
-  .delta{font-family:Inter,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.06em;padding:7px 13px;border-radius:999px;}
-  .delta.up{background:#E1E9DB;color:#12855A;border:1px solid #BFD8C5;}
-  .delta.down{background:#F6EFEA;color:var(--rojo);border:1px solid #EFD8CD;}
+  .delta{font-family:var(--fuente-ui);font-size:11px;font-weight:600;padding:7px 13px;border-radius:999px;}
+  .delta.up{background:var(--esmeralda-fondo);color:var(--esmeralda);border:1px solid var(--esmeralda-borde);}
+  .delta.down{background:var(--rojo-fondo);color:var(--rojo);border:1px solid var(--rojo-borde);}
   /* ---- modal tier ---- */
-  .overlay{position:fixed;inset:0;background:rgba(20,19,26,.55);display:none;align-items:center;justify-content:center;z-index:20;padding:20px;overflow-y:auto;-webkit-overflow-scrolling:touch;}
+  .overlay{position:fixed;inset:0;background:var(--velo);display:none;align-items:center;justify-content:center;z-index:20;padding:20px;overflow-y:auto;-webkit-overflow-scrolling:touch;}
   .overlay.on{display:flex;}
   @media (max-width:899px){ .overlay{align-items:flex-start;} .modal{margin:10px 0 40px;} }
-  .modal{background:var(--crema);color:var(--tinta);max-width:460px;width:100%;border-radius:14px;padding:30px;border:1.5px solid var(--linea);box-shadow:0 20px 50px rgba(20,19,26,.22);}
+  .modal{background:var(--crema);color:var(--tinta);max-width:460px;width:100%;border-radius:14px;padding:30px;border:1.5px solid var(--linea);box-shadow:0 20px 50px var(--sombra-media);}
   .modal .chip{display:inline-block;}
   .modal h3{font-size:28px;font-weight:500;margin-top:14px;line-height:1.2;}
   .modal p{margin-top:12px;font-size:15.5px;line-height:1.55;color:var(--gris);}
   .modal ul{margin:14px 0 0;padding-left:20px;}
   .modal ul li{margin:6px 0;font-size:14.5px;line-height:1.5;}
   .modal .cta{margin-top:22px;display:flex;gap:10px;flex-wrap:wrap;}
-  .modal .cta a{background:var(--tinta);color:var(--crema);border-radius:8px;padding:12px 16px;font-family:Inter,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;text-decoration:none;}
-  .modal .cta button{background:transparent;border:1px solid var(--linea);border-radius:8px;padding:12px 16px;font-family:Inter,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.12em;color:var(--gris);text-transform:uppercase;cursor:pointer;}
-  .modal .lbl{font-family:Inter,Arial,sans-serif;font-size:10px;font-weight:600;letter-spacing:.16em;color:var(--gris);text-transform:uppercase;margin-top:16px;}
+  .modal .cta a{background:var(--tinta);color:var(--crema);border-radius:8px;padding:12px 16px;font-family:var(--fuente-ui);font-size:11px;font-weight:600;text-decoration:none;}
+  .modal .cta button{background:transparent;border:1px solid var(--linea);border-radius:8px;padding:12px 16px;font-family:var(--fuente-ui);font-size:11px;font-weight:600;color:var(--gris);cursor:pointer;}
+  .modal .lbl{font-family:var(--fuente-ui);font-size:11px;font-weight:600;color:var(--gris);margin-top:16px;}
   .modal details.guion{margin-top:12px;}
   .modal .cta a,.modal .cta button{flex:1;min-width:0;text-align:center;}
   /* ---- overlay drag&drop global (estilo WeTransfer) ---- */
-  #dragov{position:fixed;inset:0;background:rgba(20,19,26,.78);backdrop-filter:blur(3px);z-index:40;display:none;align-items:center;justify-content:center;padding:28px;}
+  #dragov{position:fixed;inset:0;background:var(--velo-fuerte);backdrop-filter:blur(3px);z-index:40;display:none;align-items:center;justify-content:center;padding:28px;}
   #dragov.on{display:flex;}
   #dragov .dz{border:2px dashed var(--crema);border-radius:18px;width:100%;max-width:560px;padding:44px 34px;text-align:center;color:var(--crema);}
   #dragov .dz .big{font-size:28px;font-weight:500;}
-  #dragov .dz .sm{font-family:Inter,Arial,sans-serif;font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--gris-suave);margin-top:10px;}
-  #dragov select{width:100%;margin-top:18px;padding:12px;border:1px solid rgba(250,248,243,.3);border-radius:8px;background:var(--elevado);color:var(--crema);font-size:14px;}
-  #dragov .progreso{margin-top:18px;height:6px;background:rgba(250,248,243,.2);border-radius:3px;overflow:hidden;display:none;}
-  #dragov .progreso i{display:block;height:100%;width:0;background:var(--crema);transition:width .2s;}
+  #dragov .dz .sm{font-family:var(--fuente-ui);font-size:11px;color:var(--gris-suave);margin-top:10px;}
+  #dragov select{width:100%;margin-top:18px;padding:12px;border:1px solid var(--crema-30);border-radius:8px;background:var(--elevado);color:var(--crema);font-size:14px;}
+  #dragov .progreso{margin-top:18px;height:6px;background:var(--crema-20);border-radius:3px;overflow:hidden;display:none;}
+  #dragov .progreso i{display:block;height:100%;width:100%;background:var(--crema);transform:scaleX(var(--p,0));transform-origin:left;transition:transform .2s;}
   /* ---- estudio ---- */
   .studio-grid{display:grid;grid-template-columns:1.2fr 1fr;gap:16px;margin-top:24px;}
-  .scard{border:1.5px solid var(--linea);border-radius:12px;background:#fff;padding:20px 22px;}
-  .scard .k{font-family:Inter,Arial,sans-serif;font-size:10px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--gris);}
+  .scard{border:1.5px solid var(--linea);border-radius:12px;background:var(--papel);padding:20px 22px;}
+  .scard .k{font-family:var(--fuente-ui);font-size:11px;font-weight:600;color:var(--gris);}
   .scard select{width:100%;padding:11px;border:1px solid var(--linea);border-radius:8px;background:var(--crema);font-size:14px;margin-top:8px;}
   .scard video{width:100%;border-radius:10px;background:var(--tinta);aspect-ratio:16/9;object-fit:cover;margin-top:12px;}
   .scard video.espejo{transform:scaleX(-1);}
   .filadev{display:flex;gap:10px;margin-top:10px;flex-wrap:wrap;}
   .filadev > div{flex:1;min-width:180px;}
-  .tgl{display:inline-flex;align-items:center;gap:8px;font-family:Inter,Arial,sans-serif;font-size:12px;color:var(--gris);margin-top:10px;cursor:pointer;}
-  .btnp{padding:13px 20px;border:none;border-radius:10px;background:var(--tinta);color:var(--crema);font-family:Inter,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;cursor:pointer;}
+  .tgl{display:inline-flex;align-items:center;gap:8px;font-family:var(--fuente-ui);font-size:12px;color:var(--gris);margin-top:10px;cursor:pointer;}
+  .btnp{padding:13px 20px;border:none;border-radius:10px;background:var(--tinta);color:var(--crema);font-family:var(--fuente-ui);font-size:11px;font-weight:600;cursor:pointer;}
   .btnp.sec{background:transparent;color:var(--tinta);border:1.5px solid var(--tinta);}
-  .btnp:disabled{opacity:.4;cursor:default;}
-  .pmax{font-family:Inter,Arial,sans-serif;font-size:12px;color:var(--gris);line-height:1.5;}
+  .btnp:disabled{opacity:.4;cursor:not-allowed;}
+  .pmax{font-family:var(--fuente-ui);font-size:12px;color:var(--gris);line-height:1.5;}
   /* teleprompter */
-  .tpbox{border:1.5px solid var(--tinta);border-radius:12px;background:var(--tpbg,#17161C);color:var(--tpfg,#F8F4E9);height:340px;position:relative;margin-top:14px;}
+  .tpbox{border:1.5px solid var(--tinta);border-radius:12px;background:var(--tpbg,var(--carbon));color:var(--tpfg,var(--crema));height:340px;position:relative;margin-top:14px;}
   .tpscroll{position:absolute;inset:0;overflow-y:auto;scrollbar-width:none;}
   .tpscroll::-webkit-scrollbar{display:none;}
   .tpinner{padding:40px 30px;}
   .tpline{font-size:var(--tpfs,28px);line-height:1.45;margin-bottom:22px;font-family:var(--display);}
-  .tpnote{font-size:14px;opacity:.75;border-left:2px solid var(--tpfg,#F8F4E9);padding-left:12px;margin:-10px 0 22px;line-height:1.5;}
-  .tpnote textarea{width:100%;background:transparent;color:inherit;border:1px solid rgba(128,128,128,.4);border-radius:6px;padding:8px;font-family:Inter,Arial,sans-serif;font-size:12.5px;resize:vertical;}
-  .tpctrl{display:flex;align-items:center;gap:14px;padding:12px 4px 0;flex-wrap:wrap;font-family:Inter,Arial,sans-serif;font-size:11px;color:var(--gris);}
+  .tpnote{font-size:14px;opacity:.75;border-left:2px solid var(--tpfg,var(--crema));padding-left:12px;margin:-10px 0 22px;line-height:1.5;}
+  .tpnote textarea{width:100%;background:transparent;color:inherit;border:1px solid var(--tp-borde);border-radius:6px;padding:8px;font-family:var(--fuente-ui);font-size:12.5px;resize:vertical;}
+  .tpctrl{display:flex;align-items:center;gap:14px;padding:12px 4px 0;flex-wrap:wrap;font-family:var(--fuente-ui);font-size:11px;color:var(--gris);}
   .tpctrl input[type=range]{flex:1;min-width:120px;}
   .srcswitch{display:flex;gap:0;border:1.5px solid var(--tinta);border-radius:8px;overflow:hidden;width:max-content;margin-top:14px;}
-  .srcswitch button{border:none;background:transparent;color:var(--tinta);padding:10px 16px;font-family:Inter,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;cursor:pointer;}
+  .srcswitch button{border:none;background:transparent;color:var(--tinta);padding:10px 16px;font-family:var(--fuente-ui);font-size:11px;font-weight:600;cursor:pointer;}
   .srcswitch button.on{background:var(--tinta);color:var(--crema);}
-  .guionedit textarea{width:100%;min-height:220px;border:1px solid var(--linea);border-radius:10px;background:var(--crema);padding:14px;font-size:15px;line-height:1.6;font-family:Inter,Arial,sans-serif;resize:vertical;}
+  .guionedit textarea{width:100%;min-height:220px;border:1px solid var(--linea);border-radius:10px;background:var(--crema);padding:14px;font-size:15px;line-height:1.6;font-family:var(--fuente-ui);resize:vertical;}
   /* overlay de grabación */
   .recov{position:fixed;inset:0;background:var(--tinta);z-index:50;display:none;flex-direction:column;}
   .recov.on{display:flex;}
   .recov .cam{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;}
   .recov .cam.espejo{transform:scaleX(-1);}
-  #recov #scrvideo{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;}
-  #recov .pip{position:absolute;right:24px;bottom:96px;width:22vw;max-width:340px;aspect-ratio:16/10;object-fit:cover;border-radius:14px;border:2px solid rgba(250,248,243,.45);z-index:3;background:#000;}
-  .recov .tplayer{position:absolute;left:50%;transform:translateX(-50%);top:52px;width:min(820px,92vw);height:76vh;background:rgba(20,19,26,.25);color:#FFFFFF;border:1.5px solid rgba(250,248,243,.2);border-radius:16px;backdrop-filter:none;}
+  #recov #scrvideo{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:var(--carbon);}
+  #recov .pip{position:absolute;right:24px;bottom:96px;width:22vw;max-width:340px;aspect-ratio:16/10;object-fit:cover;border-radius:14px;border:2px solid var(--crema-45);z-index:3;background:var(--carbon);}
+  .recov .tplayer{position:absolute;left:50%;transform:translateX(-50%);top:52px;width:min(820px,92vw);height:76vh;background:var(--velo-tenue);color:var(--papel);border:1.5px solid var(--crema-20);border-radius:16px;backdrop-filter:none;}
   .recov .tplayer .tpscroll{position:absolute;inset:0;overflow-y:auto;scrollbar-width:none;}
   .recov .tplayer .tpscroll::-webkit-scrollbar{display:none;}
-  .recov .tplayer .tpinner{padding:55% 40px 40px;font-family:Inter,Arial,sans-serif;font-weight:500;}
-  .recov .tplayer .tpline{font-size:calc(var(--tpfs,28px) * 1.3);line-height:1.6;margin-bottom:1.2em;text-shadow:0 2px 6px rgba(0,0,0,.95),0 0 3px rgba(0,0,0,.9);font-weight:500;}
-  .recov .tpbar{position:absolute;left:50%;transform:translateX(-50%);top:8px;width:min(820px,92vw);height:36px;background:rgba(20,19,26,.85);border-radius:10px;display:flex;align-items:center;gap:8px;padding:0 12px;color:var(--crema);font-family:Inter,Arial,sans-serif;font-size:11px;z-index:6;}
-  .recov .tpbar button{background:rgba(250,248,243,.12);border:1px solid rgba(250,248,243,.3);color:var(--crema);border-radius:6px;padding:6px 10px;font-family:inherit;font-size:11px;font-weight:600;cursor:pointer;}
-  .recov .tpbar button:hover{background:rgba(250,248,243,.25);}
+  .recov .tplayer .tpinner{padding:55% 40px 40px;font-family:var(--fuente-ui);font-weight:500;}
+  .recov .tplayer .tpline{font-size:calc(var(--tpfs,28px) * 1.3);line-height:1.6;margin-bottom:1.2em;text-shadow:0 2px 6px var(--tp-sombra-fuerte),0 0 3px var(--tp-sombra);font-weight:500;}
+  .recov .tpbar{position:absolute;left:50%;transform:translateX(-50%);top:8px;width:min(820px,92vw);height:36px;background:var(--velo-barra);border-radius:10px;display:flex;align-items:center;gap:8px;padding:0 12px;color:var(--crema);font-family:var(--fuente-ui);font-size:11px;z-index:6;}
+  .recov .tpbar button{background:var(--crema-12);border:1px solid var(--crema-30);color:var(--crema);border-radius:6px;padding:6px 10px;font-family:inherit;font-size:11px;font-weight:600;cursor:pointer;}
+  .recov .tpbar button:hover{background:var(--crema-25);}
   .recov .tpbar .sp{flex:1;}
   .recov .tpbar .rectime{font-weight:600;}
   .recov .recbar button.bigrec{background:var(--rojo);border-color:var(--rojo);font-size:12.5px;padding:14px 26px;}
-  .recov .recbar{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:16px;padding:16px 22px;background:rgba(20,19,26,.85);color:var(--crema);font-family:Inter,Arial,sans-serif;}
-  .recov .rectime{font-size:15px;font-weight:600;letter-spacing:.06em;}
+  .recov .recbar{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:16px;padding:16px 22px;background:var(--velo-barra);color:var(--crema);font-family:var(--fuente-ui);}
+  .recov .rectime{font-size:15px;font-weight:600;}
   .recov .recdot{width:12px;height:12px;border-radius:50%;background:var(--rojo);animation:blink 1s infinite;}
   @keyframes blink{50%{opacity:.25;}}
-  .recov .recbar button{background:rgba(250,248,243,.12);border:1px solid rgba(250,248,243,.3);color:var(--crema);border-radius:8px;padding:11px 16px;font-family:Inter,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;cursor:pointer;}
+  @media (prefers-reduced-motion: reduce){.recov .recdot{animation:none}.drop,.progreso i,.pcmas i{transition:none}}
+  .recov .recbar button{background:var(--crema-12);border:1px solid var(--crema-30);color:var(--crema);border-radius:8px;padding:11px 16px;font-family:var(--fuente-ui);font-size:11px;font-weight:600;cursor:pointer;}
   .recov .recbar button.stop{background:var(--rojo);border-color:var(--rojo);}
   .recov .recbar .sp{flex:1;}
   .recov .cuenta{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:120px;color:var(--crema);font-family:var(--display);z-index:5;}
-  .resultov{position:fixed;inset:0;background:rgba(20,19,26,.9);z-index:55;display:none;align-items:center;justify-content:center;padding:24px;}
+  .resultov{position:fixed;inset:0;background:var(--velo-total);z-index:55;display:none;align-items:center;justify-content:center;padding:24px;}
   .resultov.on{display:flex;}
   .resultov .box{background:var(--crema);border-radius:14px;padding:24px;max-width:640px;width:100%;}
   .resultov video{width:100%;border-radius:10px;background:var(--tinta);}
   /* ---- próximos vídeos + dropbox con selector (MIS VÍDEOS) ---- */
   .pgrid{display:grid;grid-template-columns:1fr;gap:14px;margin-top:18px;}
-  .pcard{border:1.5px solid var(--linea);border-radius:12px;background:#fff;display:flex;flex-direction:column;}
+  .pcard{border:1.5px solid var(--linea);border-radius:12px;background:var(--papel);display:flex;flex-direction:column;}
   .pchead{display:block;width:100%;background:none;border:none;text-align:left;padding:16px 16px 14px;cursor:pointer;color:inherit;font-family:inherit;}
   .pctit{font-size:19px;font-weight:500;line-height:1.3;margin-top:10px;}
   .pcchips{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px;}
-  .fchip{font-family:Inter,Arial,sans-serif;font-size:9.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;padding:5px 9px;border-radius:4px;}
+  .fchip{font-family:var(--fuente-ui);font-size:11px;font-weight:600;padding:5px 9px;border-radius:4px;}
   .pcwhy{margin-top:10px;font-size:14px;color:var(--gris);line-height:1.5;}
-  .pcmas{display:inline-block;margin-top:12px;font-family:Inter,Arial,sans-serif;font-size:10px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--gris);}
+  .pcmas{display:inline-block;margin-top:12px;font-family:var(--fuente-ui);font-size:11px;font-weight:600;color:var(--gris);}
   .pcmas i{display:inline-block;font-style:normal;transition:transform .15s;}
   .pchead:hover .pcmas{color:var(--tinta);}
   .pcard.abierta .pcmas i{transform:rotate(180deg);}
@@ -314,24 +361,24 @@ const APP_CSS = `
   .pcdet .bullets li{font-size:15px;}
   .pcdet .copiar{width:100%;margin-top:16px;}
   .proxcard{margin-top:14px;}
-  .proxcard select{width:100%;margin-top:14px;padding:13px 14px;border:1.5px solid var(--linea);border-radius:10px;background:#fff;font-family:Inter,Arial,sans-serif;font-size:16px;}
-  .proxaviso{margin-top:12px;padding:10px 12px;border:1px solid #EFD8CD;border-radius:8px;color:var(--rojo);font-family:Inter,Arial,sans-serif;font-size:13px;line-height:1.5;}
+  .proxcard select{width:100%;margin-top:14px;padding:13px 14px;border:1.5px solid var(--linea);border-radius:10px;background:var(--papel);font-family:var(--fuente-ui);font-size:16px;}
+  .proxaviso{margin-top:12px;padding:10px 12px;border:1px solid var(--rojo-borde);border-radius:8px;color:var(--rojo);font-family:var(--fuente-ui);font-size:13px;line-height:1.5;}
   .proxdropbloq{opacity:.45;pointer-events:none;}
   #proxup{scroll-margin-top:18px;}
   @media (min-width:760px){ .pgrid{grid-template-columns:repeat(2,1fr);} }
   @media (min-width:1200px){ .pgrid{grid-template-columns:repeat(4,1fr);} }
   /* responsive */
   @media (max-width:899px){
-    html,body{overflow-x:hidden;}
+    html,body{overflow-x:clip;}
     .rail{display:none;}
     main.contenido{margin-left:0;}
     .card,.titulo,.v{overflow-wrap:anywhere;max-width:100%;}
     .mhead{display:flex;align-items:center;justify-content:space-between;padding:18px 20px 0;}
     .mhead .brand{display:flex;align-items:center;gap:8px;color:var(--tinta);}
-    .mhead .brand span{font-family:Inter,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;}
-    .mhead a{font-family:Inter,Arial,sans-serif;font-size:11px;color:var(--gris);text-decoration:none;border-bottom:1px solid var(--linea);}
+    .mhead .brand span{font-family:var(--fuente-ui);font-size:11px;font-weight:600;}
+    .mhead a{font-family:var(--fuente-ui);font-size:11px;color:var(--gris);text-decoration:none;border-bottom:1px solid var(--linea);}
     .bottombar{display:flex;position:fixed;bottom:0;left:0;right:0;background:var(--tinta);z-index:15;padding-bottom:env(safe-area-inset-bottom);}
-    .bottombar button{flex:1;min-width:0;background:none;border:none;color:var(--gris-suave);font-family:Inter,Arial,sans-serif;font-size:9px;font-weight:600;letter-spacing:.06em;padding:19px 0 21px;text-transform:uppercase;}
+    .bottombar button{flex:1;min-width:0;background:none;border:none;color:var(--gris-suave);font-family:var(--fuente-ui);font-size:11px;font-weight:600;padding:19px 0 21px;}
     .bottombar button.on{color:var(--crema);border-top:2px solid var(--crema);}
     .fgrid{grid-template-columns:1fr;}
     .podio{grid-template-columns:1fr 1fr;gap:10px;}
@@ -346,14 +393,13 @@ const APP_CSS = `
     .titulo{font-size:28px;}
     .fasebanner{padding:13px 14px;gap:12px;}
     .cadena{gap:6px;}
-    .cadena .estado{padding:5px 9px;font-size:9px;letter-spacing:.08em;}
+    .cadena .estado{padding:5px 9px;font-size:11px;}
     .cadena .flecha{display:none;}
     .cadenacompleta{display:none;}
     .cal{gap:4px;grid-template-columns:repeat(7,minmax(0,1fr));}
-    .cal .dow{font-size:8px;letter-spacing:.06em;}
-    .cal .dia{min-height:58px;padding:5px;font-size:9.5px;}
-    .cal .pieza{font-size:10.5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
-    .cal .pieza .dot{width:6px;height:6px;margin-right:3px;}
+    .cal .dow{font-size:8px;}
+    .cal .dia{min-height:58px;padding:5px;font-size:11px;}
+    .cal .pieza{font-size:11px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
     .cal .pieza .st{display:none;}
     .podio video{max-height:210px;}
     .proxima{padding:16px;}
@@ -363,31 +409,31 @@ const APP_CSS = `
     /* overlay de grabación: la barra de acciones envuelve en dos filas */
     .recov .recbar{flex-wrap:wrap;gap:8px;padding:12px 14px calc(12px + env(safe-area-inset-bottom));}
     .recov .recbar .sp{display:none;}
-    .recov .recbar button{padding:11px 12px;font-size:9.5px;letter-spacing:.06em;}
+    .recov .recbar button{padding:11px 12px;font-size:11px;}
     .recov .recbar button.bigrec{padding:14px 18px;font-size:11.5px;}
     .recov .tpbar{width:min(820px,94vw);top:calc(8px + env(safe-area-inset-top));gap:6px;padding:0 8px;}
     .recov .tplayer .tpinner{padding:42% 20px 28px;}
   }
-`;
+`);
 
 const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const fmtK = (n) => n >= 1000 ? (n / 1000).toFixed(1).replace(".", ",") + "k" : String(n ?? 0);
 
 const TIER_ORDER = { plan: 0, produccion: 1, full: 2 };
-const TIER_LABEL = { plan: "PLAN", produccion: "PRODUCCIÓN", full: "FULL" };
+const TIER_LABEL = { plan: "Plan", produccion: "Producción", full: "Full" };
 const TIER_ANYADE = {
   produccion: ["Drop de vídeos + edición profesional", "Publicación automática en tus redes", "Sync con tu calendario (fase 2)"],
   full: ["Informe mensual narrado + sesión de feedback", "Optimization engine: multiplica lo que funciona", "Vigilancia de competidores de tu nicho", "Email flows y anuncios con tu material"],
 };
-const GARANTIA = "Garantía de 30 días: si el motor no está rodando —plan entregado y primeros vídeos publicados— te devuelvo la parte proporcional del primer mes.";
-const FMT = { reel: "REEL", story: "STORY", short: "SHORT", tiktok: "TIKTOK", linkedin: "LINKEDIN", carrusel: "CARRUSEL", yt_long: "YT LARGO" };
+const GARANTIA = "Garantía de 30 días: si el motor no está rodando (plan entregado y primeros vídeos publicados) te devuelvo la parte proporcional del primer mes.";
+const FMT = { reel: "Reel", story: "Story", short: "Short", tiktok: "TikTok", linkedin: "LinkedIn", carrusel: "Carrusel", yt_long: "YT largo" };
 const FEATURES = [
   { id: "hoy", nombre: "Tu pieza de hoy", desc: "Qué tocar grabar hoy: etapa del funnel, para quién es, bullets a tu manera o guión palabra por palabra.", tier: "plan", accion: "Abrir", vista: "hoy" },
   { id: "calendario", nombre: "Calendario del plan", desc: "El mes completo de un vistazo: qué toca cada día y en qué estado está.", tier: "plan", accion: "Abrir", vista: "calendario" },
   { id: "analisis", nombre: "Análisis y rendimiento", desc: "Top 3 por período y totales de vistas y alcance de tus publicaciones.", tier: "plan", accion: "Abrir", vista: "analisis" },
-  { id: "audiencia", nombre: "Qué pide tu audiencia", desc: "Leemos los comentarios de tu comunidad: qué te preguntan, qué te piden y qué les frena — y el plan se escribe con eso.", tier: "plan", accion: "Abrir", vista: "audiencia" },
+  { id: "audiencia", nombre: "Qué pide tu audiencia", desc: "Leemos los comentarios de tu comunidad: qué te preguntan, qué te piden y qué les frena, y el plan se escribe con eso.", tier: "plan", accion: "Abrir", vista: "audiencia" },
   { id: "drop", nombre: "Drop de vídeos", desc: "Suelta lo grabado y pasa a edición sin salir del portal. Tú solo grabas.", tier: "produccion", accion: "Abrir", vista: "hoy" },
-  { id: "publicacion", nombre: "Calendarización y publicación", desc: "Programamos y publicamos cada pieza en tus redes — Reels, TikTok, Shorts y LinkedIn — según tu estrategia. Conecta tus cuentas en Conexiones.", tier: "produccion", accion: "Abrir", vista: "calendario" },
+  { id: "publicacion", nombre: "Calendarización y publicación", desc: "Programamos y publicamos cada pieza en tus redes (Reels, TikTok, Shorts y LinkedIn) según tu estrategia. Conecta tus cuentas en Conexiones.", tier: "produccion", accion: "Abrir", vista: "calendario" },
   { id: "gcal", nombre: "Sync con tu calendario", desc: "Tu pieza del día, también en tu Google Calendar. Despierta, mira y graba.", tier: "produccion", accion: "Abrir", vista: "videos" },
   { id: "informe", nombre: "Informe mensual + sesión", desc: "Top 3 del mes narrado por tu equipo y sesión de feedback en llamada.", tier: "full", accion: "Ver", vista: "analisis" },
   { id: "optimization", nombre: "Optimization engine", desc: "Detecta el patrón que mejor te funciona y multiplica el plan siguiente.", tier: "full", accion: "Ver", vista: "analisis" },
@@ -398,17 +444,17 @@ const FEATURES = [
 ];
 
 export function loginPage() {
-  return `${head("Acceso · content.fuel", APP_CSS)}<body>
+  return `${clientHead("Acceso · content.fuel", APP_CSS)}<body>
   <main style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px;padding:24px;">
     <div style="color:var(--tinta)">${LOGO_SVG}</div>
     <h1 style="font-family:var(--display);font-weight:700;font-size:36px;letter-spacing:-.01em;">content.fuel</h1>
     <form id="f" style="display:flex;flex-direction:column;gap:14px;width:min(320px,100%);">
-      <input name="email" type="email" placeholder="Email" required style="padding:13px 14px;border:1px solid var(--linea);border-radius:8px;background:#fff;font-size:16px;">
-      <input name="code" placeholder="Código de acceso" required style="padding:13px 14px;border:1px solid var(--linea);border-radius:8px;background:#fff;font-size:16px;">
-      <button style="padding:13px;border:none;border-radius:8px;background:var(--tinta);color:var(--crema);font-family:Inter,Arial,sans-serif;font-size:12px;font-weight:600;letter-spacing:.16em;">ENTRAR</button>
+      <input name="email" type="email" placeholder="Email" required style="padding:13px 14px;border:1px solid var(--linea);border-radius:8px;background:var(--papel);font-size:16px;">
+      <input name="code" placeholder="Código de acceso" required style="padding:13px 14px;border:1px solid var(--linea);border-radius:8px;background:var(--papel);font-size:16px;">
+      <button style="padding:13px;border:none;border-radius:8px;background:var(--tinta);color:var(--crema);font-family:var(--fuente-ui);font-size:12px;font-weight:600;">Entrar</button>
       <p id="e" style="color:var(--rojo);font-size:14px;min-height:20px;text-align:center;"></p>
     </form>
-    <p style="font-family:Inter,Arial,sans-serif;font-size:10.5px;letter-spacing:.1em;color:var(--gris-suave);text-transform:uppercase;">Te llegó por email tras la llamada de onboarding</p>
+    <p style="font-family:var(--fuente-ui);font-size:11px;color:var(--gris-suave);">Te llegó por email tras la llamada de onboarding</p>
   </main>
   <script>
     f.addEventListener('submit', async (ev) => { ev.preventDefault();
@@ -421,20 +467,20 @@ export function loginPage() {
 }
 
 export function appPage() {
-  return `${head("content.fuel", APP_CSS)}<body>
+  return `${clientHead("content.fuel", APP_CSS)}<body>
   <aside class="rail">
     <div class="brand">${LOGO_SVG}<span>content.fuel</span></div>
     <nav>
-      <button data-tab="hoy" class="on">HOY</button>
-      <button data-tab="estudio">ESTUDIO</button>
-      <button data-tab="videos">MIS VÍDEOS</button>
-      <button data-tab="calendario">CALENDARIO</button>
-      <button data-tab="analisis">ANÁLISIS</button>
-      <button data-tab="audiencia">AUDIENCIA</button>
-      <button data-tab="funcionalidades">PRODUCTO</button>
+      <button data-tab="hoy" class="on">Hoy</button>
+      <button data-tab="estudio">Estudio</button>
+      <button data-tab="videos">Mis vídeos</button>
+      <button data-tab="calendario">Calendario</button>
+      <button data-tab="analisis">Análisis</button>
+      <button data-tab="audiencia">Audiencia</button>
+      <button data-tab="funcionalidades">Producto</button>
     </nav>
     <div class="bottom">
-      <button class="tierchip" id="tierchip"><span class="k">Tu producto</span><span class="m" style="margin-top:7px;">Todo lo que incluye — y el roadmap →</span></button>
+      <button class="tierchip" id="tierchip"><span class="k">Tu producto</span><span class="m" style="margin-top:7px;">Ver todo lo que incluye y el roadmap</span></button>
       <a class="pablo" id="contacto" href="#" target="_blank" rel="noopener">Hablar con Pablo</a>
       <a class="salir" href="#" id="salir">Salir</a>
     </div>
@@ -447,13 +493,13 @@ export function appPage() {
     <div class="wrap"><div id="view"></div></div>
   </main>
   <nav class="bottombar">
-    <button data-tab="hoy" class="on">HOY</button>
-    <button data-tab="estudio">ESTUDIO</button>
-    <button data-tab="videos">VÍDEOS</button>
-    <button data-tab="calendario">PLAN</button>
-    <button data-tab="analisis">ANÁLISIS</button>
-    <button data-tab="audiencia">AUDIENCIA</button>
-    <button data-tab="funcionalidades">PRODUCTO</button>
+    <button data-tab="hoy" class="on">Hoy</button>
+    <button data-tab="estudio">Estudio</button>
+    <button data-tab="videos">Vídeos</button>
+    <button data-tab="calendario">Plan</button>
+    <button data-tab="analisis">Análisis</button>
+    <button data-tab="audiencia">Audiencia</button>
+    <button data-tab="funcionalidades">Producto</button>
   </nav>
   <div class="overlay" id="overlay"><div class="modal" id="modal"></div></div>
   <div id="dragov"><div class="dz">
@@ -480,20 +526,20 @@ export function appPage() {
     <div class="recbar">
       <span class="recdot" id="recdot" style="display:none;"></span>
       <span class="rectime" id="rectime">00:00</span>
-      <button id="rcplay">▶ Scroll</button>
+      <button id="rcplay">Scroll</button>
       <button id="rcslower">−</button>
       <button id="rcfaster">+</button>
       <span id="rcspeed">40 px/s</span>
       <span class="sp"></span>
-      <button class="bigrec" id="rcrec">● GRABAR</button>
-      <button class="stop" id="rcstop" style="display:none;">■ PARAR</button>
+      <button class="bigrec" id="rcrec">Grabar</button>
+      <button class="stop" id="rcstop" style="display:none;">Parar</button>
       <span class="sp"></span>
       <button id="rcend">${ico('check')} Acabar sesión</button>
       <button id="rcexit">Salir</button>
     </div>
   </div>
   <div class="resultov" id="resultov"><div class="box">
-    <div style="font-family:Inter,Arial,sans-serif;font-size:10px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--gris);">Resultado de la grabación</div>
+    <div style="font-family:var(--fuente-ui);font-size:11px;font-weight:600;color:var(--gris);">Resultado de la grabación</div>
     <video id="resvideo" controls style="margin-top:14px;width:100%;border-radius:10px;background:var(--tinta);"></video>
     <div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap;">
       <button class="btnp" id="resguardar" style="flex:1;min-width:130px;">Guardar como toma</button>
@@ -518,7 +564,7 @@ export function appPage() {
     const TIER_ANYADE = ${JSON.stringify(TIER_ANYADE)};
     const GARANTIA = ${JSON.stringify(GARANTIA)};
     const FMT = ${JSON.stringify(FMT)};
-    const DOT = {educar:'#8A867D', entretener:'#C0392B', conectar:'#413326', convertir:'#B8860B'};
+    const DOT = {educar:'var(--gris)', entretener:'var(--rojo)', conectar:'var(--tinta)', convertir:'var(--oro)'};
     const MESES_C = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
     const fmtFecha = (day) => {
       if (!day) return '';
@@ -544,11 +590,11 @@ export function appPage() {
       // Numeración: regla única índice+1 (planned=PASO 1, grabado=2, editing=3, scheduled=4); published lleva fecha, no número.
       const pasos = ['planned','grabado','editing','scheduled','published'];
       const idx = pasos.indexOf(p.status);
-      const lectura = { planned:'TOCA GRABAR', grabado:'GRABADO', editing:'EN EDICIÓN', scheduled:'PROGRAMADO', published:'PUBLICADO' };
+      const lectura = { planned:'Toca grabar', grabado:'Grabado', editing:'En edición', scheduled:'Programado', published:'Publicado' };
       const cabeza = p.status === 'published'
-        ? 'PUBLICADO · ' + esc(fmtFecha(p.day))
-        : (lectura[p.status] || esc(p.status)) + ' · PASO ' + (idx + 1) + ' DE 5';
-      const nombres = ['PLANIFICADO','GRABADO','EN EDICIÓN','PROGRAMADO','PUBLICADO'];
+        ? 'Publicado: ' + esc(fmtFecha(p.day))
+        : (lectura[p.status] || esc(p.status)) + ' · Paso ' + (idx + 1) + ' de 5';
+      const nombres = ['Planificado','Grabado','En edición','Programado','Publicado'];
       const cadena = nombres.map((n,i) =>
         '<span class="estado' + (i === idx ? ' actual' : (idx > i ? ' done' : '')) + '">' + n + '</span>' +
         (i < 4 ? '<span class="flecha">→</span>' : '')
@@ -562,80 +608,80 @@ export function appPage() {
       const publicado = p.status === 'published';
       const esperandoVideo = (p.status === 'planned' && !p.asset);
       const puedeGrabar = !!(p.script || (p.bullets && p.bullets.length));
-      // Fila de acciones: FUERA del guard de p.script — también hay salida a ESTUDIO en piezas con bullets y sin guion.
+      // Fila de acciones: FUERA del guard de p.script: también hay salida a ESTUDIO en piezas con bullets y sin guion.
       // Va ENCIMA del texto del guion (cabecera de la caja): copiable/alcanzable sin recorrer el guion en móvil.
       const acciones = (p.script || puedeGrabar || publicado)
         ? '<div class="acciones" style="margin-top:12px;">' +
-          (p.script ? '<button class="copiar" type="button">COPIAR GUIÓN</button>' : '') +
-          (puedeGrabar ? '<button class="copiar primario" type="button" id="irestudio">GRABAR EN ESTUDIO →</button>' : '') +
-          (publicado ? '<a href="#" data-ir="analisis" class="copiar" style="text-decoration:none;">VER RESULTADOS →</a>' : '') +
+          (p.script ? '<button class="copiar" type="button">Copiar guión</button>' : '') +
+          (puedeGrabar ? '<button class="copiar primario" type="button" id="irestudio">Abrir el estudio</button>' : '') +
+          (publicado ? '<a href="#" data-ir="analisis" class="copiar" style="text-decoration:none;">Ver resultados</a>' : '') +
           '</div>'
         : '';
       const entrega = esperandoVideo
-        ? '<div class="drop protagonista" id="dropzone"><div class="d1">Toca aquí para elegir el vídeo</div>' +
+        ? '<div class="drop protagonista" id="dropzone" role="button" tabindex="0"><div class="d1">Toca aquí para elegir el vídeo</div>' +
           '<div class="d2">o arrástralo desde el ordenador</div>' +
           '<div class="progreso"><i id="pbar"></i></div></div>' +
           '<input type="file" id="fileinp" accept="video/*,.mp4,.mov" multiple style="display:none">'
-        : '<div class="drop compacta" id="dropzone"><div class="d1">+ Añadir otra toma</div>' +
+        : '<div class="drop compacta" id="dropzone" role="button" tabindex="0"><div class="d1">+ Añadir otra toma</div>' +
           '<div class="progreso"><i id="pbar"></i></div></div>' +
           '<input type="file" id="fileinp" accept="video/*,.mp4,.mov" multiple style="display:none">';
       return '<div class="card">' +
-        '<div class="metafila">' + (STAGE[p.stage] || esc(p.stage)) + ' · ' + esc(fmtFecha(p.day)) + ' · ' + (FMT[p.format] || esc(p.format || '')) + '</div>' +
+        '<div class="metafila">' + (STAGE[p.stage] ? STAGE[p.stage].toLowerCase() : "") + ' · ' + esc(fmtFecha(p.day)) + ' · ' + (FMT[p.format] || esc(p.format || '')) + '</div>' +
         chipEstado(p) +
         '<div class="titulo">' + esc(p.title) + '</div>' +
         (p.why ? '<div class="bloque"><div class="k">Para quién lo grabas</div><div class="v" style="font-size:19px;">' + esc(p.why) + '</div></div>' : '') +
         (p.staging ? '<div class="bloque"><div class="k">Puesta en escena</div><div class="v">' + esc(p.staging) + '</div></div>' : '') +
         (p.script
-          ? '<div class="bloque"><div class="k">GUIÓN</div>' + acciones +
+          ? '<div class="bloque"><div class="k">Guión</div>' + acciones +
             '<div class="scriptopen" id="scripttxt">' + esc(p.script) + '</div></div>'
           : (acciones ? '<div class="bloque">' + acciones + '</div>' : '')) +
-        (p.bullets && p.bullets.length ? '<details style="margin-top:18px;"><summary style="cursor:pointer;font-family:Inter,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--gris);">Si prefieres tus palabras (bullets)</summary>' +
+        (p.bullets && p.bullets.length ? '<details style="margin-top:18px;"><summary style="cursor:pointer;font-family:var(--fuente-ui);font-size:11px;font-weight:600;color:var(--gris);">Si prefieres tus palabras (bullets)</summary>' +
           '<ul class="bullets" style="margin-top:12px;">' +
           p.bullets.map((b) => '<li>' + esc(b) + '</li>').join('') + '</ul></details>' : '') +
         entrega +
-        (p.asset ? '<div class="bloque"><div class="k">Tus tomas</div><div class="v" style="font-size:13px;">' + esc(p.asset.filename) + ' — ' + esc(fmtFecha(String(p.asset.uploaded_at).slice(0, 10))) + ' · si sueltas otro vídeo, se añade como toma nueva</div></div>' : '') +
-        '<div style="margin-top:18px;"><a href="#" data-ir="calendario" class="verplan">Ver el resto del plan →</a></div></div>';
+        (p.asset ? '<div class="bloque"><div class="k">Tus tomas</div><div class="v" style="font-size:13px;">' + esc(p.asset.filename) + ': ' + esc(fmtFecha(String(p.asset.uploaded_at).slice(0, 10))) + ' · si sueltas otro vídeo, se añade como toma nueva</div></div>' : '') +
+        '<div style="margin-top:18px;"><a href="#" data-ir="calendario" class="verplan">Ver el resto del plan</a></div></div>';
     }
     function renderHoy() {
       const p = S.today, nx = S.next;
       const nombre = S.me.name.split(' ')[0];
       const q = S.plan.quincena;
-      let html = '<h1 class="saludo">Hola, <em>' + esc(nombre) + '</em> —</h1>';
+      let html = '<h1 class="saludo">Hola, <b>' + esc(nombre) + '</b></h1>';
       // Cabecera de una línea: fase de la quincena en la metafila. diaQuincena es escala 1-15 (worker quincenaInfo):
       // grabación = días 1-7, edición = días 8-14 (restamos 7), calendarización es 1 día y no lleva contador.
       if (q) {
-        const faseTxt = q.fase === 'grabacion' ? 'VENTANA DE GRABACIÓN · DÍA ' + q.diaQuincena + '/7'
-          : q.fase === 'edicion' ? 'SEMANA DE EDICIÓN · DÍA ' + (q.diaQuincena - 7) + '/7'
-          : 'CALENDARIZACIÓN';
+        const faseTxt = q.fase === 'grabacion' ? 'Ventana de grabación, día ' + q.diaQuincena + '/7'
+          : q.fase === 'edicion' ? 'Semana de edición, día ' + (q.diaQuincena - 7) + '/7'
+          : 'Calendarización';
         html += '<div class="metafila" style="margin-top:10px;">' + esc(faseTxt) + '</div>';
       }
       if (p) html += tarjetaPieza(p);
       else if (S.plan.pieces && S.plan.pieces.length === 0 && S.me.style_status === 'pending') {
         html += '<div class="card" style="margin-top:28px;border-width:2px;">' +
-          '<div class="chips"><span class="chip">ANTES DE LA LLAMADA</span></div>' +
+          '<div class="chips"><span class="chip">Antes de la llamada</span></div>' +
           '<div class="titulo" style="font-size:28px;">Sube un vídeo tuyo (en raw)</div>' +
-          '<div class="bloque"><div class="v" style="font-size:16px;color:var(--gris);">Para prepararte una propuesta de estilo a tu medida: suelta un vídeo grabado por ti — cualquiera que te represente. No tiene que ser perfecto, es nuestra referencia.</div></div>' +
-          '<div class="drop" id="styledrop"><div class="d1">Arrastra tu vídeo aquí</div><div class="d2">o haz clic para elegirlo</div><div class="progreso"><i id="stylebar"></i></div></div>' +
+          '<div class="bloque"><div class="v" style="font-size:16px;color:var(--gris);">Para prepararte una propuesta de estilo a tu medida: suelta un vídeo grabado por ti: cualquiera que te represente. No tiene que ser perfecto, es nuestra referencia.</div></div>' +
+          '<div class="drop" id="styledrop" role="button" tabindex="0"><div class="d1">Arrastra tu vídeo aquí</div><div class="d2">o haz clic para elegirlo</div><div class="progreso"><i id="stylebar"></i></div></div>' +
           '<input type="file" id="styleinp" accept="video/*,.mp4,.mov" style="display:none">' +
           '</div>';
       }
       else if (S.plan.pieces && S.plan.pieces.length === 0 && S.me.style_status === 'received') {
-        html += '<div class="card" style="margin-top:28px;background:#E1E9DB;border-color:#12855A;">' +
-          '<div class="bloque" style="margin-top:0;"><div class="k" style="color:#12855A;">' + ico('check') + ' Vídeo recibido</div>' +
+        html += '<div class="card" style="margin-top:28px;background:var(--esmeralda-fondo);border-color:var(--esmeralda);">' +
+          '<div class="bloque" style="margin-top:0;"><div class="k" style="color:var(--esmeralda);">' + ico('check') + ' Vídeo recibido</div>' +
           '<div class="v" style="font-size:16px;color:var(--gris);">Ya estamos preparando tu propuesta de estilo. La veremos juntos en la llamada de onboarding.</div></div></div>';
       }
-      else if (S.plan.pieces && S.plan.pieces.length === 0) html += '<div class="vacio" style="margin-top:28px;">Tu plan llega tras la llamada de onboarding — lo cargamos nosotros y aquí te aparece día a día.<br><span style="font-size:14px;">¿Ya la tuviste? <a href="' + esc(S.me.contact) + '" target="_blank" rel="noopener" style="color:var(--tinta);">Escríbeme</a> y te lo monto hoy.</span></div>';
+      else if (S.plan.pieces && S.plan.pieces.length === 0) html += '<div class="vacio" style="margin-top:28px;">Tu plan llega tras la llamada de onboarding: lo cargamos nosotros y aquí te aparece día a día.<br><span style="font-size:14px;">¿Ya la tuviste? <a href="' + esc(S.me.contact) + '" target="_blank" rel="noopener" style="color:var(--tinta);">Escríbeme</a> y te lo monto hoy.</span></div>';
       else {
-        // H12: el día vacío no deja al cliente a ciegas — le muestra en qué va su pieza (estado en curso).
+        // H12: el día vacío no deja al cliente a ciegas: le muestra en qué va su pieza (estado en curso).
         const enCurso = (S.plan.pieces || []).find((x) => x.status === 'editing');
-        html += '<div class="vacio" style="margin-top:28px;">Hoy no toca grabar. Disfruta el día — el plan sigue solo.' +
-          (enCurso ? '<div class="metafila" style="margin-top:14px;">TU PIEZA: EN EDICIÓN · PASO 3 DE 5</div>' : '') +
-          '<br><span style="font-size:14px;">¿Quieres adelantar contenido? <a href="#" id="irvideos" style="color:var(--tinta);">Súbelo en MIS VÍDEOS →</a></span></div>';
+        html += '<div class="vacio" style="margin-top:28px;">Hoy no toca grabar. Disfruta el día: el plan sigue solo.' +
+          (enCurso ? '<div class="metafila" style="margin-top:14px;">Tu pieza: en edición · paso 3 de 5</div>' : '') +
+          '<br><span style="font-size:14px;">¿Quieres adelantar contenido? <a href="#" id="irvideos" style="color:var(--tinta);">Súbelo en Mis vídeos</a></span></div>';
       }
       if (nx && !p) html += '<div class="proxima"><div class="k">Tu próxima pieza</div><div class="t">' + esc(fmtFecha(nx.day)) + ' · ' + esc(nx.title) + '</div>' +
         '<div style="display:flex;gap:20px;margin-top:12px;flex-wrap:wrap;">' +
-        '<button class="ir" id="proxdet">Ver detalle y subir →</button>' +
-        '<button class="ir" id="proxcal">Ver calendario →</button></div></div>';
+        '<button class="ir" id="proxdet">Ver detalle y subir</button>' +
+        '<button class="ir" id="proxcal">Ver calendario</button></div></div>';
       $('#view').innerHTML = html;
       // pre-onboarding: drop de vídeo de referencia
       const sdrop = $('#styledrop'), sinp = $('#styleinp');
@@ -646,14 +692,14 @@ export function appPage() {
           const fd = new FormData(); fd.append('file', file);
           const x = new XMLHttpRequest();
           x.open('POST', '/api/style-upload');
-          x.upload.onprogress = (e) => { if (e.lengthComputable) bar.style.width = Math.round(e.loaded / e.total * 100) + '%'; };
+          x.upload.onprogress = (e) => { if (e.lengthComputable) bar.style.setProperty('--p', e.loaded / e.total); };
           x.onload = () => {
             if (x.status === 200) { toast('¡Recibido! Preparamos tu propuesta de estilo'); recargar(); }
             else { let m = 'No se pudo subir'; try { m = JSON.parse(x.responseText).error || m; } catch(_){} toast(m); wrap.style.display = 'none'; }
           };
           x.send(fd);
         };
-        sdrop.onclick = () => sinp.click();
+        activarDrop(sdrop, () => sinp.click());
         sdrop.ondragover = (e) => { e.preventDefault(); sdrop.classList.add('over'); };
         sdrop.ondragleave = () => sdrop.classList.remove('over');
         sdrop.ondrop = (e) => { e.preventDefault(); e.stopPropagation(); dragDepth = 0; $('#dragov').classList.remove('on'); sdrop.classList.remove('over'); if (e.dataTransfer.files[0]) subirEstilo(e.dataTransfer.files[0]); }; // stopPropagation: mismo doble-fallo que bindDrop (comentario en bindDrop)
@@ -689,18 +735,23 @@ export function appPage() {
       if (!files.length || !pieceId) { if (!pieceId) toast('Elige primero a qué pieza pertenece'); return false; }
       let ok = 0;
       for (let i = 0; i < files.length; i++) {
-        if (bar) { bar.parentElement.style.display = 'block'; bar.style.width = Math.round(i / files.length * 100) + '%'; }
+        if (bar) { bar.parentElement.style.display = 'block'; bar.style.setProperty('--p', files.length ? i / files.length : 0); }
         try { await uploadOne(files[i], pieceId); ok++; }
         catch (e) { toast(typeof e === 'string' ? e : e.message || 'Error al subir'); }
       }
-      if (bar) { bar.style.width = '100%'; setTimeout(() => { bar.parentElement.style.display = 'none'; bar.style.width = '0'; }, 700); }
-      toast(typeof okMsg === 'function' ? okMsg(ok) : (ok === 1 ? 'Vídeo recibido — pasa a edición' : ok + ' tomas recibidas — pasan a edición'));
+      if (bar) { bar.style.setProperty('--p', 1); setTimeout(() => { bar.parentElement.style.display = 'none'; bar.style.setProperty('--p', 0); }, 700); }
+      toast(typeof okMsg === 'function' ? okMsg(ok) : (ok === 1 ? 'Vídeo recibido: pasa a edición' : ok + ' tomas recibidas: pasan a edición'));
       await recargar();
       return ok > 0;
     }
+    // zona de drop operable por teclado: clic, Enter y Espacio abren el selector de fichero
+    function activarDrop(zone, abrir) {
+      zone.onclick = abrir;
+      zone.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); abrir(); } };
+    }
     function bindDrop(zone, inp, getPiece, okMsg) {
       if (!zone || !inp) return;
-      zone.onclick = () => inp.click();
+      activarDrop(zone, () => inp.click());
       zone.ondragover = (e) => { e.preventDefault(); zone.classList.add('over'); };
       zone.ondragleave = () => zone.classList.remove('over');
       // stopPropagation: sin esto el drop burbujea al listener global de window, que re-subía
@@ -722,7 +773,7 @@ export function appPage() {
       const cal = S.calconn || {};
       const proveedores = Object.entries(cal).filter(([k, v]) => v.conectada);
       if (proveedores.length) {
-        sincBanner = '<div class="connline ok" style="margin-bottom:18px;">' + ico('check') + ' Sincronizado con ' + proveedores.map(([p, c2]) => (p === 'google' ? 'Google' : 'Outlook') + (c2.email ? ' (' + c2.email + ')' : '')).join(' y ') + ' — tus piezas aparecen solas en tu calendario.</div>';
+        sincBanner = '<div class="connline ok" style="margin-bottom:18px;">' + ico('check') + ' Sincronizado con ' + proveedores.map(([p, c2]) => (p === 'google' ? 'Google' : 'Outlook') + (c2.email ? ' (' + c2.email + ')' : '')).join(' y ') + ': tus piezas aparecen solas en tu calendario.</div>';
       } else if ((S.plan.pieces || []).length) {
         sincBanner = '<div class="card" style="margin:0 0 20px;display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;">' +
           '<div><div class="k">Conecta tu calendario</div><div style="font-size:14.5px;color:var(--gris);margin-top:4px;">Cada pieza te aparece sola en tu calendario, el día que toca grabar.</div></div>' +
@@ -738,7 +789,7 @@ export function appPage() {
       const piezas = S.plan.pieces || [];
       // Gating de quincena (decisión 30-09, vía render): el cliente solo VE la quincena en curso
       // (Q1 = días 1-15, Q2 = 16-fin de mes; motor quincenaInfo del worker). La otra quincena sigue
-      // viajando en el JSON de /api/plan — riesgo aceptado, documentado en worker.js — porque ESTUDIO
+      // viajando en el JSON de /api/plan: riesgo aceptado, documentado en worker.js: porque ESTUDIO
       // (select + teleprompter), el uploader y el detalle de MIS VÍDEOS resuelven contra el plan
       // completo y la ventana de grabación apunta a la quincena SIGUIENTE (no debe romperse).
       const [ty, tm, td] = S.plan.today.split('-').map(Number);
@@ -754,9 +805,9 @@ export function appPage() {
       let badges;
       if (esMesQ) {
         const desbloqueo = qActiva === 1 ? 'el 16 de ' + MESES[tm - 1] : 'el 1 de ' + MESES[tm % 12];
-        badges = '<div class="quincenas"><span class="qbadge">Quincena ' + qActiva + ' · en curso</span><span class="qnext">La siguiente quincena ya está preparada — se desbloquea ' + desbloqueo + '.</span></div>';
+        badges = '<div class="quincenas"><span class="qbadge">Quincena ' + qActiva + ' · en curso</span><span class="qnext">La siguiente quincena ya está preparada: se desbloquea ' + desbloqueo + '.</span></div>';
       } else {
-        badges = '<div class="quincenas"><span class="qnext">Solo se muestra la quincena en curso — tu plan activo está en ' + MESES[tm - 1] + ' ' + ty + '.</span></div>';
+        badges = '<div class="quincenas"><span class="qnext">Solo se muestra la quincena en curso: tu plan activo está en ' + MESES[tm - 1] + ' ' + ty + '.</span></div>';
       }
       let cells = ['L','M','X','J','V','S','D'].map((d) => '<div class="dow">' + d + '</div>').join('');
       for (let i = 0; i < offset; i++) cells += '<div class="dia out"></div>';
@@ -767,13 +818,13 @@ export function appPage() {
         // la mitad de quincena no activa (o cualquier mes ajeno a la Q en curso) se pinta vacía con el estilo «locked» de .dia.q2
         const quincena = (!esMesQ || !enQActiva(d)) ? ' q2' : '';
         cells += '<div class="dia' + quincena + (ds === hoy ? ' hoy' : '') + '"><span>' + d + '</span>' +
-          ps.map((p) => '<div class="pieza' + (p.status === 'scheduled' ? ' programada' : p.status === 'published' ? ' publicada' : '') + '" data-det="' + p.id + '" title="Ver detalle"><span class="dot" style="background:' + (DOT[p.stage] || '#999') + '"></span>' + esc(corto(p.title)) +
+          ps.map((p) => '<div class="pieza' + (p.status === 'scheduled' ? ' programada' : p.status === 'published' ? ' publicada' : '') + '" data-det="' + p.id + '" title="Ver detalle">' + (STAGE[p.stage] ? STAGE[p.stage].toLowerCase() + ': ' : '') + esc(corto(p.title)) +
             // T6.8: pieza forzada a «en edición» (hook /api/hooks/editing o lazy) marcada en el día
-            '<span class="st' + (p.status === 'editing' ? ' editando' : '') + '">' + (STATUS[p.status] || p.status) + '</span></div>').join('') + '</div>';
+            '<span class="st' + (p.status === 'editing' ? ' editando' : '') + '">' + ((STATUS[p.status] || p.status).toLowerCase()) + '</span></div>').join('') + '</div>';
       }
       $('#view').innerHTML = sincBanner + badges + '<div class="mesnav"><button id="pmes">←</button><div class="m">' + MESES[m-1] + ' ' + y + '</div><button id="nmes">→</button></div>' +
         '<div class="cal">' + cells + '</div>' +
-        '<div class="leyenda">' + Object.keys(STAGE).map((k) => '<span><span class="dot" style="background:' + DOT[k] + '"></span>' + STAGE[k] + '</span>').join('') + '</div>';
+        '<div class="leyenda">' + Object.keys(STAGE).filter((k) => piezas.some((p) => p.stage === k && p.day.slice(0, 7) === mesQ && enQActiva(Number(p.day.slice(8, 10))))).map((k) => '<span>' + STAGE[k].toLowerCase() + '</span>').join('') + '</div>';
       $('#pmes').onclick = () => { const d = new Date(Date.UTC(y, m - 2, 1)); S.mes = [d.getUTCFullYear(), d.getUTCMonth() + 1]; renderCal(); };
       $('#nmes').onclick = () => { const d = new Date(Date.UTC(y, m, 1)); S.mes = [d.getUTCFullYear(), d.getUTCMonth() + 1]; renderCal(); };
       document.querySelectorAll('[data-det]').forEach((el) => el.onclick = () => abrirDetallePieza(Number(el.dataset.det)));
@@ -800,23 +851,23 @@ export function appPage() {
     }
     // «Qué pide tu audiencia» (2026-10-08): la demanda destilada de los comentarios reales
     // (etapa «audiencia» del pipeline). Se pinta desde /api/audiencia.
-    const TIPOCHIP = { contenido: 'CONTENIDO', serie: 'SERIE', producto: 'PRODUCTO', respuesta: 'RESPUESTA' };
+    const TIPOCHIP = { contenido: 'Contenido', serie: 'Serie', producto: 'Producto', respuesta: 'Respuesta' };
     async function renderAudiencia() {
       const v = $('#view');
-      v.innerHTML = '<h1 class="saludo">Lo que <em>pide tu audiencia</em> —</h1><div style="height:6px;"></div><div class="vacio">Leyendo a tu comunidad…</div>';
+      v.innerHTML = '<h1 class="saludo">Lo que <b>pide tu audiencia</b></h1><div style="height:6px;"></div><div class="vacio">Leyendo a tu comunidad…</div>';
       let d = null;
       try { d = await api('/api/audiencia'); } catch (e) {}
-      if (!d) { v.innerHTML = '<h1 class="saludo">Lo que <em>pide tu audiencia</em> —</h1><div style="height:6px;"></div><div class="vacio">No se pudo cargar ahora mismo. Prueba en un momento.</div>'; return; }
+      if (!d) { v.innerHTML = '<h1 class="saludo">Lo que <b>pide tu audiencia</b></h1><div style="height:6px;"></div><div class="vacio">No se pudo cargar ahora mismo. Prueba en un momento.</div>'; return; }
       const dem = d.demanda || null;
       const senales = (dem && Array.isArray(dem.senales)) ? dem.senales : [];
       const findSenal = (ref) => senales.find((x) => x.ref === ref) || null;
-      let html = '<h1 class="saludo">Lo que <em>pide tu audiencia</em> —</h1><div style="height:6px;"></div>' +
+      let html = '<h1 class="saludo">Lo que <b>pide tu audiencia</b></h1><div style="height:6px;"></div>' +
         '<p class="estrategia">Leemos los comentarios de tu comunidad y el plan se escribe con lo que ellos piden.</p>';
       const demanda = (dem && Array.isArray(dem.demanda)) ? dem.demanda : [];
       const objeciones = (dem && Array.isArray(dem.objeciones)) ? dem.objeciones : [];
       const emergentes = (dem && Array.isArray(dem.temas_emergentes)) ? dem.temas_emergentes : [];
       if (!demanda.length && !objeciones.length) {
-        html += '<div class="vacio">Aún no tenemos señales de tu comunidad.<br><span style="font-size:14px;">Con tu cuenta de Instagram conectada y comentarios nuevos, aquí verás qué te están pidiendo — y eso entra directo al plan.</span></div>';
+        html += '<div class="vacio">Aún no tenemos señales de tu comunidad.<br><span style="font-size:14px;">Con tu cuenta de Instagram conectada y comentarios nuevos, aquí verás qué te están pidiendo: y eso entra directo al plan.</span></div>';
       } else {
         html += '<div class="totales">' +
           '<div class="t"><div class="n">' + (d.total || 0) + '</div><div class="k">comentarios leídos</div></div>' +
@@ -863,7 +914,7 @@ export function appPage() {
       con.sort((a, b) => (b.metrics.views || 0) - (a.metrics.views || 0));
       const top = con.slice(0, 3);
       const sum = (k) => con.reduce((a, p) => a + (p.metrics[k] || 0), 0);
-      let html = '<h1 class="saludo">Tu <em>rendimiento</em> —</h1><div style="height:18px;"></div><div class="periodos">' + ['SEMANA','MES','TRIMESTRE','SEMESTRE','AÑO'].map((p) =>
+      let html = '<h1 class="saludo">Tu <b>rendimiento</b></h1><div style="height:18px;"></div><div class="periodos">' + ['SEMANA','MES','TRIMESTRE','SEMESTRE','AÑO'].map((p) =>
         '<button data-p="' + p + '" class="' + (S.periodo === p ? 'on' : '') + '">' + p + '</button>').join('') + '</div>';
       if (!top.length) {
         html += '<div class="vacio">Aún no hay publicaciones con datos en este período.<br><span style="font-size:14px;">Se irá rellenando con el paso del tiempo.</span></div>';
@@ -871,7 +922,7 @@ export function appPage() {
         const tarjetaVid = (p, pos) =>
           '<div class="p' + (pos ? ' p' + pos : '') + '">' +
           (p.takeId ? '<video controls preload="metadata" src="/api/take/' + p.takeId + '"></video>' : '<div class="novid">Sin vídeo adjunto</div>') +
-          '<div class="pos">' + (pos ? pos + 'º · ' : '') + esc(fmtFecha(p.day)) + ' · ' + (FMT[p.format] || esc(p.format || '')) + '</div>' +
+          '<div class="pos">' + (pos ? pos + 'º, ' : '') + esc(fmtFecha(p.day)) + ', ' + (FMT[p.format] || esc(p.format || '')) + '</div>' +
           '<div class="tt">' + esc(p.title) + '</div>' +
           '<div class="stats">' +
           '<div class="s"><div class="n">' + fmtK(p.metrics.views) + '</div><div class="k">vistas</div></div>' +
@@ -891,7 +942,7 @@ export function appPage() {
           '<div class="t"><div class="n">' + fmtK(sum('likes')) + '</div><div class="k">likes</div></div>' +
           '<div class="t"><div class="n">' + fmtK(sum('shares')) + '</div><div class="k">compartidos</div></div></div>' +
           deltasMes(con) +
-          '<div class="nota">Cada mes hacemos más de lo que funciona y menos de lo que no — esta es la brújula.</div>';
+          '<div class="nota">Cada mes hacemos más de lo que funciona y menos de lo que no: esta es la brújula.</div>';
       }
       html += '<div style="margin-top:34px;"><button class="btnp" id="infobtn">Ver mi informe del mes</button></div>';
       $('#view').innerHTML = html;
@@ -919,18 +970,18 @@ export function appPage() {
       pub.forEach((p) => { if (p.vote === 'mas') etapaMas[p.stage] = (etapaMas[p.stage] || 0) + 1; });
       const etapaWin = Object.entries(etapaMas).sort((a, b) => b[1] - a[1])[0];
       let narr = 'En ' + mesNombre + ' publicaste ' + pub.length + ' vídeos con ' + fmtK(vistas) + ' vistas y ' + fmtK(alcance) + ' de alcance';
-      narr += delta !== null ? (delta >= 0 ? ' — un ' + delta + '% más que el mes anterior. La rueda gira.' : ' — un ' + Math.abs(delta) + '% menos que el mes anterior: ajustamos el plan.') : '.';
+      narr += delta !== null ? (delta >= 0 ? ': un ' + delta + '% más que el mes anterior. La rueda gira.' : ': un ' + Math.abs(delta) + '% menos que el mes anterior: ajustamos el plan.') : '.';
       if (top[0]) narr += ' Tu ganador: «' + top[0].title + '» con ' + fmtK(top[0].metrics.views) + ' vistas.';
-      if (etapaWin) narr += ' Lo que mejor te funciona: las piezas de ' + (STAGE[etapaWin[0]] || etapaWin[0]).toLowerCase() + ' — el mes que viene multiplicamos ese patrón.';
-      let html = '<h1 class="saludo">Tu informe de <em>' + mesNombre + '</em> —</h1>' +
+      if (etapaWin) narr += ' Lo que mejor te funciona: las piezas de ' + (STAGE[etapaWin[0]] || etapaWin[0]).toLowerCase() + ': el mes que viene multiplicamos ese patrón.';
+      let html = '<h1 class="saludo">Tu informe de <b>' + mesNombre + '</b></h1>' +
         '<div class="card" style="margin-top:24px;"><p style="font-size:19px;line-height:1.6;">' + esc(narr) + '</p></div>';
       if (top.length) {
         html += '<div class="lblmid" style="margin-top:26px;">Tus 3 mejores</div><div class="podio">' + top.map((p, i) =>
           '<div class="p' + (i === 0 ? ' p1' : '') + '">' +
           (p.takeId ? '<video controls preload="metadata" src="/api/take/' + p.takeId + '"></video>' : '') +
-          '<div class="pos">' + (i + 1) + 'º · ' + esc(fmtFecha(p.day)) + '</div>' +
+          '<div class="pos">' + (i + 1) + 'º, ' + esc(fmtFecha(p.day)) + '</div>' +
           '<div class="tt">' + esc(p.title) + '</div>' +
-          '<div class="mm">' + fmtK(p.metrics.views) + ' vistas · ' + fmtK(p.metrics.likes) + ' likes · ' + fmtK(p.metrics.reach) + ' alcance</div></div>').join('') + '</div>';
+          '<div class="mm">' + fmtK(p.metrics.views) + ' vistas, ' + fmtK(p.metrics.likes) + ' likes y ' + fmtK(p.metrics.reach) + ' de alcance</div></div>').join('') + '</div>';
       }
       if (mas.length) html += '<div class="card" style="margin-top:20px;"><div class="k">Lo que marcaste como "más así"</div><ul class="bullets">' + mas.map((p) => '<li>' + esc(p.title) + '</li>').join('') + '</ul></div>';
       html += '<div class="card" style="margin-top:20px;display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap;">' +
@@ -946,7 +997,7 @@ export function appPage() {
         try {
           await api('/api/requests', {method:'POST', headers:{'content-type':'application/json'},
             body: JSON.stringify({tipo: 'sesion', nota: 'Sesión mensual: revisar informe de ' + mesNombre})});
-          toast('Pedido — Pablo te propone hora hoy mismo');
+          toast('Pedido: Pablo te propone hora hoy mismo');
           rs.disabled = true; rs.textContent = 'Sesión pedida';
         } catch (e) { toast(e.message); }
       };
@@ -982,7 +1033,7 @@ export function appPage() {
         try {
           await api('/api/requests', {method:'POST', headers:{'content-type':'application/json'},
             body: JSON.stringify({tipo: 'gancho', nota: 'Reutilizar el gancho de la pieza: ' + b.dataset.t})});
-          toast('Anotado — Pablo lo verá esta semana');
+          toast('Anotado: Pablo lo verá esta semana');
         } catch (e) { toast(e.message); }
       });
     }
@@ -1004,7 +1055,7 @@ export function appPage() {
       const cal = S.calconn || {};
       const connEstado = (ok, detalle) => ok
         ? '<span class="connline ok">' + ico('check') + ' ' + esc(detalle) + '</span>'
-        : '<span class="connline">No conectada aún — se activa contigo en un WhatsApp.</span>';
+        : '<span class="connline">No conectada aún: se activa contigo en un WhatsApp.</span>';
       const tarjetaConexion = (nombre, estadoHtml, botones) =>
         '<div class="fcard"><div class="head"><div class="nombre">' + nombre + '</div>' +
         (estadoHtml ? '' : '<span class="badge pronto">No conectada</span>') + '</div>' +
@@ -1014,7 +1065,7 @@ export function appPage() {
         const n = votos[f.id] || 0;
         const yaVoto = votadas.includes(f.id);
         return '<div class="fcard' + (esRoadmap ? '' : ' disponible') + '"><div class="head"><div class="nombre">' + esc(f.nombre) + '</div>' +
-          (esRoadmap ? '<span class="badge soon">' + esc(f.fase.toUpperCase()) + '</span>' : '<span class="badge">En tu servicio</span>') + '</div>' +
+          (esRoadmap ? '<span class="badge soon">' + esc(f.fase) + '</span>' : '<span class="badge">En tu servicio</span>') + '</div>' +
           '<div class="desc">' + esc(f.desc) + (esRoadmap && n > 1 ? ' <span class="votos">· a ' + n + ' clientes les interesa</span>' : '') + '</div>' +
           '<div class="acc">' +
           (esRoadmap
@@ -1024,13 +1075,13 @@ export function appPage() {
           '</div></div>';
       };
       $('#view').innerHTML =
-        '<h1 class="saludo">Tu <em>producto</em> —</h1>' +
+        '<h1 class="saludo">Tu <b>producto</b></h1>' +
         '<p class="introf">Todo lo que incluye tu servicio, y por dónde crece. Esto es un producto vivo: lo que ves en el roadmap llegará, y tú decides qué pesa más con tus votos.</p>' +
         '<div class="lblmid">Conexiones</div><div class="fgrid">' +
         tarjetaConexion('Instagram', con.conectada ? '<span class="connline ok">' + ico('check') + ' Conectada como @' + esc(con.username || '') + ' · caduca el ' + esc(con.caduca || '?') + '</span>' : '', '<button class="go" data-conex="instagram">' + (con.conectada ? 'Renovar conexión' : 'Conectar Instagram') + '</button>' + (con.conectada ? '<button class="go sec" data-conex="igdis">Desconectar</button>' : '')) +
         tarjetaConexion('TikTok',
           (S.ttconn || {}).conectada ? '<span class="connline ok">' + ico('check') + ' Conectada como ' + esc(S.ttconn.username || 'tu cuenta') + ' · caduca el ' + esc(S.ttconn.caduca || '?') + '</span>'
-            : ((S.ttconn || {}).disponible ? '' : '<span class="connline">En preparación — llegamos antes de que arranquen tus shorts</span>'),
+            : ((S.ttconn || {}).disponible ? '' : '<span class="connline">En preparación: llegamos antes de que arranquen tus shorts</span>'),
           (S.ttconn || {}).disponible
             ? ((S.ttconn || {}).conectada ? '<button class="go" data-conex="tt">Renovar conexión</button><button class="go sec" data-conex="ttdis">Desconectar</button>' : '<button class="go" data-conex="tt">Conectar TikTok</button>')
             : '<span class="connline" style="color:var(--gris);">Conexión disponible en pocos días</span>') +
@@ -1044,8 +1095,8 @@ export function appPage() {
         '<div class="bloque" style="margin-top:0;"><div class="k">Pide una funcionalidad</div><div class="v" style="font-size:15px;color:var(--gris);">¿Qué te haría la vida más fácil? Si encaja con el servicio, al roadmap.</div></div>' +
         '<textarea id="feareq" rows="2" placeholder="Cuéntame qué necesitas…" style="width:100%;border:1px solid var(--linea);border-radius:8px;padding:11px;font-family:inherit;font-size:15px;background:var(--crema);"></textarea>' +
         '<div style="display:flex;gap:12px;margin-top:12px;align-items:center;">' +
-        '<button id="feareqsend" style="border:none;border-radius:8px;background:var(--tinta);color:var(--crema);padding:12px 18px;font-family:Inter,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;">Enviar propuesta</button>' +
-        '<span id="feareqfb" style="font-family:Inter,Arial,sans-serif;font-size:11.5px;color:#12855A;"></span></div></div>';
+        '<button id="feareqsend" style="border:none;border-radius:8px;background:var(--tinta);color:var(--crema);padding:12px 18px;font-family:var(--fuente-ui);font-size:11px;font-weight:600;">Enviar propuesta</button>' +
+        '<span id="feareqfb" style="font-family:var(--fuente-ui);font-size:11.5px;color:var(--esmeralda);"></span></div></div>';
       document.querySelectorAll('[data-open]').forEach((b) => b.onclick = () => abrirTab(b.dataset.open));
       document.querySelectorAll('[data-vote]').forEach((b) => b.onclick = async () => {
         try {
@@ -1110,7 +1161,7 @@ export function appPage() {
         try {
           await api('/api/report', {method:'POST', headers:{'content-type':'application/json'},
             body: JSON.stringify({tipo: 'conexion', nota: 'El cliente pide conectar su cuenta de ' + k.charAt(0).toUpperCase() + k.slice(1)})});
-          toast('Petición enviada — Pablo te guía para conectarla');
+          toast('Petición enviada: Pablo te guía para conectarla');
         } catch (e) { toast(e.message); }
       });
       const fs = $('#feareqsend');
@@ -1119,8 +1170,8 @@ export function appPage() {
         try {
           await api('/api/report', {method:'POST', headers:{'content-type':'application/json'},
             body: JSON.stringify({tipo: 'feature', nota: $('#feareq').value, donde: 'roadmap'})});
-          $('#feareqfb').style.color = '#12855A';
-          $('#feareqfb').textContent = 'Propuesta enviada — Pablo la revisa esta semana.';
+          $('#feareqfb').style.color = 'var(--esmeralda)';
+          $('#feareqfb').textContent = 'Propuesta enviada: Pablo la revisa esta semana.';
           $('#feareq').value = '';
         } catch (e) { $('#feareqfb').style.color = 'var(--rojo)'; $('#feareqfb').textContent = e.message; }
       };
@@ -1135,12 +1186,12 @@ export function appPage() {
         '<button class="sostipo' + (tipoPre === 'bug' ? ' on' : '') + '" data-st="bug">Esto no funciona</button>' +
         '<button class="sostipo' + (tipoPre === 'feature' ? ' on' : '') + '" data-st="feature">Quiero proponer algo</button>' +
         '<button class="sostipo' + (tipoPre === 'otro' ? ' on' : '') + '" data-st="otro">Otra cosa</button></div>' +
-        '<textarea id="sosnota" rows="3" placeholder="Cuéntamelo — dónde estabas y qué pasó">' + (prefijo ? esc(prefijo) : '') + '</textarea>' +
+        '<textarea id="sosnota" rows="3" placeholder="Cuéntamelo: dónde estabas y qué pasó">' + (prefijo ? esc(prefijo) : '') + '</textarea>' +
         '<p class="sosctx">Se adjunta automáticamente: ' + nombresTab[S.tab] + (pieza ? ' · ' + esc(pieza.title) : '') + '</p>' +
         '<div class="cta"><button id="sossend">Enviar a Pablo</button>' +
-        '<a href="' + esc(S.me.contact) + '" target="_blank" rel="noopener">Es urgente → WhatsApp</a>' +
+        '<a href="' + esc(S.me.contact) + '" target="_blank" rel="noopener">WhatsApp si es urgente</a>' +
         '<button id="sosclose">Cerrar</button></div>' +
-        '<p id="sosfb" style="font-family:Inter,Arial,sans-serif;font-size:12px;color:#12855A;min-height:16px;margin-top:10px;"></p>';
+        '<p id="sosfb" style="font-family:var(--fuente-ui);font-size:12px;color:var(--esmeralda);min-height:16px;margin-top:10px;"></p>';
       $('#sosov').classList.add('on');
       let tipo = tipoPre || 'bug';
       document.querySelectorAll('.sostipo').forEach((b) => b.onclick = () => {
@@ -1154,8 +1205,8 @@ export function appPage() {
         try {
           await api('/api/report', {method:'POST', headers:{'content-type':'application/json'},
             body: JSON.stringify({tipo, nota: $('#sosnota').value, donde: nombresTab[S.tab] || S.tab, contexto: ctx})});
-          $('#sosfb').style.color = '#12855A';
-          $('#sosfb').textContent = 'Anotado — Pablo lo ve ahora mismo. Gracias.';
+          $('#sosfb').style.color = 'var(--esmeralda)';
+          $('#sosfb').textContent = 'Anotado: Pablo lo ve ahora mismo. Gracias.';
           $('#sosnota').value = '';
           setTimeout(() => $('#sosov').classList.remove('on'), 1600);
         } catch (e) { $('#sosfb').style.color = 'var(--rojo)'; $('#sosfb').textContent = e.message; }
@@ -1181,11 +1232,11 @@ export function appPage() {
       const a = (S.assets || []).find((x) => String(x.id) === String(id));
       return a && a.takes ? a.takes.length : 0;
     }
-    const FCHIP_BG = { educar:'#ECE9E2', entretener:'#F4E9DD', conectar:'#EAE4DC', convertir:'#E4E0D8' };
+    const FCHIP_BG = { educar:'var(--chip-educar)', entretener:'var(--chip-entretener)', conectar:'var(--chip-conectar)', convertir:'var(--linea)' };
     function tarjetaProx(p, esHoy) {
       const n = tomaCount(p.id);
-      const estTxt = (p.status === 'editing' || p.status === 'scheduled') ? 'EN EDICIÓN'
-        : (n > 0 ? 'TOMAS SUBIDAS (' + n + ')' : 'SIN TOMAS');
+      const estTxt = (p.status === 'editing' || p.status === 'scheduled') ? 'En edición'
+        : (n > 0 ? 'Tomas subidas (' + n + ')' : 'Sin tomas');
       let why = p.why || '';
       if (why.length > 96) why = why.slice(0, 94).replace(/\s+\S*$/, '') + '…';
       const hayGuion = !!(p.script || (p.bullets && p.bullets.length));
@@ -1194,9 +1245,9 @@ export function appPage() {
           '<div class="metafila">' + esc(fmtFecha(p.day)) + ' · ' + (FMT[p.format] || esc(p.format || '')) + '</div>' +
           '<div class="pctit">' + esc(p.title) + '</div>' +
           '<div class="pcchips">' +
-            '<span class="fchip" style="color:' + (DOT[p.stage] || '#8A867D') + ';background:' + (FCHIP_BG[p.stage] || '#ECE9E2') + ';">' + (STAGE[p.stage] || esc(p.stage || '')) + '</span>' +
+            '<span class="fchip" style="color:' + (DOT[p.stage] || 'var(--gris)') + ';background:' + (FCHIP_BG[p.stage] || 'var(--chip-educar)') + ';">' + (STAGE[p.stage] ? STAGE[p.stage].toLowerCase() : "") + '</span>' +
             '<span class="chip ghost">' + estTxt + '</span>' +
-            (esHoy ? '<span class="chip">HOY</span>' : '') +
+            (esHoy ? '<span class="chip">Hoy</span>' : '') +
           '</div>' +
           (why ? '<p class="pcwhy">' + esc(why) + '</p>' : '') +
           '<span class="pcmas">' + (hayGuion ? 'Ver guion y detalle ' : 'Ver detalle ') + '<i>▾</i></span>' +
@@ -1207,7 +1258,7 @@ export function appPage() {
           (p.script ? '<div class="bloque"><div class="k">Guión palabra por palabra</div><div class="scriptopen">' + esc(p.script) + '</div></div>' : '') +
           (p.bullets && p.bullets.length ? '<div class="bloque"><div class="k">Si prefieres tus palabras</div><ul class="bullets">' + p.bullets.map((b) => '<li>' + esc(b) + '</li>').join('') + '</ul></div>' : '') +
           (p.caption ? '<div class="bloque"><div class="k">Caption</div><div class="v">' + esc(p.caption) + '</div></div>' : '') +
-          '<button type="button" class="copiar primario" data-grabar="' + p.id + '" data-ptitle="' + esc(p.title) + '">Grabar y subir tomas de este vídeo →</button>' +
+          '<button type="button" class="copiar primario" data-grabar="' + p.id + '" data-ptitle="' + esc(p.title) + '">Grabar y subir tomas de este vídeo</button>' +
         '</div></div>';
     }
     function htmlProxDropbox(prox) {
@@ -1217,7 +1268,7 @@ export function appPage() {
       for (const p of prox) if (!hoy || String(p.id) !== String(hoy.id)) opciones.push({ id: p.id, title: p.title, day: p.day, hoy: false });
       if (!opciones.length) return '';
       const elegido = opciones.some((o) => String(o.id) === String(S.proxSel || S.upPiece)) ? String(S.proxSel || S.upPiece) : String(hoy ? hoy.id : opciones[0].id);
-      const opt = (o) => '<option value="' + o.id + '"' + (String(o.id) === elegido ? ' selected' : '') + '>' + (o.hoy ? 'Hoy — ' + esc(o.title) : esc(fmtFecha(o.day)) + ' — ' + esc(o.title)) + '</option>';
+      const opt = (o) => '<option value="' + o.id + '"' + (String(o.id) === elegido ? ' selected' : '') + '>' + (o.hoy ? 'Hoy: ' + esc(o.title) : esc(fmtFecha(o.day)) + ': ' + esc(o.title)) + '</option>';
       const hoyOpts = opciones.filter((o) => o.hoy);
       const proxOpts = opciones.filter((o) => !o.hoy);
       let opts = '';
@@ -1228,7 +1279,7 @@ export function appPage() {
         '<div class="v" style="font-size:15px;color:var(--gris);">Elige a qué vídeo pertenecen, suéltalas aquí y quedan con el equipo de edición.</div></div>' +
         '<select id="proxdia" aria-label="Elige el vídeo">' + opts + '</select>' +
         '<div id="proxaviso" class="proxaviso" hidden></div>' +
-        '<div class="drop" id="proxdrop"><div class="d1">Arrastra las tomas aquí</div><div class="d2">o toca para elegirlas</div><div class="progreso"><i id="proxbar"></i></div></div>' +
+        '<div class="drop" id="proxdrop" role="button" tabindex="0"><div class="d1">Arrastra las tomas aquí</div><div class="d2">o toca para elegirlas</div><div class="progreso"><i id="proxbar"></i></div></div>' +
         '<input type="file" id="proxinp" accept="video/*,.mp4,.mov" multiple style="display:none">' +
         '</div>';
     }
@@ -1238,7 +1289,7 @@ export function appPage() {
       const aplicar = () => {
         const p = (S.plan.pieces || []).find((x) => String(x.id) === String(sel.value));
         const bloq = !!(p && (p.status === 'editing' || p.status === 'scheduled'));
-        if (av) { av.hidden = !bloq; if (bloq) av.textContent = '«' + p.title + '» ya está en edición — el equipo la está preparando. Si crees que falta algo, escríbenos.'; }
+        if (av) { av.hidden = !bloq; if (bloq) av.textContent = '«' + p.title + '» ya está en edición: el equipo la está preparando. Si crees que falta algo, escríbenos.'; }
         drop.classList.toggle('proxdropbloq', bloq);
       };
       // setUploadPiece SOLO en acción del usuario (change/botón de tarjeta): el primer render
@@ -1249,7 +1300,7 @@ export function appPage() {
       bindDrop(drop, inp, () => Number(sel.value), (n) => {
         const p = (S.plan.pieces || []).find((x) => String(x.id) === String(sel.value));
         const t = p ? p.title : 'tu vídeo';
-        return n === 1 ? 'Toma subida a «' + t + '» — el equipo la editará' : n + ' tomas subidas a «' + t + '» — el equipo las editará';
+        return n === 1 ? 'Toma subida a «' + t + '»: el equipo la editará' : n + ' tomas subidas a «' + t + '»: el equipo las editará';
       });
     }
 
@@ -1257,7 +1308,7 @@ export function appPage() {
     function renderGaleria() {
       const piezas = (S.assets || []).filter((p) => p.takes && p.takes.length);
       const q = S.plan.quincena;
-      let html = '<h1 class="saludo">Mis <em>vídeos</em> —</h1>';
+      let html = '<h1 class="saludo">Mis <b>vídeos</b></h1>';
       // fasebanner con countdown de la ventana activa
       if (q) {
         const hoyStr = S.plan.today || new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Madrid' });
@@ -1266,9 +1317,9 @@ export function appPage() {
         const icono = faseSVG(q.fase === 'calendarizacion' ? 'full' : 'medio', q.fase === 'calendarizacion' ? '#B8860B' : '#413326', 34);
         const nombreQ = 'quincena ' + q.quincenaActual + ' de ' + MESES_C[Number(hoyStr.slice(5, 7)) - 1];
         const detalle = q.fase === 'grabacion'
-          ? 'Ventana de grabación abierta — suelta tus tomas en HOY (' + q.piezasGrabadas + '/' + q.piezasVentana + ')'
+          ? 'Ventana de grabación abierta: suelta tus tomas en HOY (' + q.piezasGrabadas + '/' + q.piezasVentana + ')'
           : q.fase === 'edicion'
-            ? 'Semana de edición — tu contenido pasa a calendarizarse'
+            ? 'Semana de edición: tu contenido pasa a calendarizarse'
             : 'Calendarización en curso';
         html += '<div class="fasebanner fase-' + q.fase + '"><span class="fase-icon">' + icono + '</span><div><div class="fase-t">' + esc(detalle) + '</div>' +
           '<div class="fase-d">' + esc(nombreQ) + ' · quedan ' + restan + ' días de esta fase</div></div></div>';
@@ -1278,7 +1329,7 @@ export function appPage() {
       const hoyId = S.today ? String(S.today.id) : null;
       if (prox.length) {
         html += '<div class="bloque" style="margin-top:28px;"><div class="k">Mis próximos vídeos</div>' +
-          '<div class="v" style="font-size:15px;color:var(--gris);max-width:640px;">Lo que toca grabar de aquí en adelante — toca una tarjeta para ver el guion y subir las tomas.</div></div>' +
+          '<div class="v" style="font-size:15px;color:var(--gris);max-width:640px;">Lo que toca grabar de aquí en adelante: toca una tarjeta para ver el guion y subir las tomas.</div></div>' +
           '<div class="pgrid">' + prox.map((p) => tarjetaProx(p, String(p.id) === hoyId)).join('') + '</div>';
       }
       // --- dropbox con selector de pieza (reutiliza el flujo de subida de HOY: /api/upload) ---
@@ -1287,7 +1338,7 @@ export function appPage() {
         html += '<div class="vacio" style="margin-top:28px;">Todavía no has soltado ningún vídeo.<br><span style="font-size:14px;">Cuando grabes la pieza del día, suéltala aquí (o graba directo en ESTUDIO) y aparecerá con su estado.</span></div>';
       } else {
         // T6.8 (fase F): MIS VÍDEOS agrupado por quincena (Q1 = días 1-15, Q2 = 16-fin de mes). Aquí
-        // AMBAS quincenas son visibles — el gating de la Fase E es del PLAN (calendario), no de las
+        // AMBAS quincenas son visibles: el gating de la Fase E es del PLAN (calendario), no de las
         // tomas ya subidas. Abierta por defecto: la quincena en curso; si no tiene tomas, la última.
         // Pieza en edición (hook /api/hooks/editing o lazy) → candado «Bloqueado en edición» y las
         // acciones de tomas (Reemplazar/Eliminar/Añadir) cerradas mientras el editor la tiene:
@@ -1320,10 +1371,10 @@ export function appPage() {
                 '<button class="fbb' + (p.vote === 'menos' ? ' on' : '') + '" data-fbp="' + p.id + '" data-v="menos">▼ Menos así</button></div>' : '';
             html += '<div class="vcard">' +
               '<div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap;">' +
-              '<div class="mono" style="font-size:10px;letter-spacing:.14em;color:var(--gris);text-transform:uppercase;">' + esc(fmtFecha(p.day)) + ' · ' + (FMT[p.format] || esc(p.format || '')) + '</div>' +
+              '<div class="mono" style="font-size:11px;color:var(--gris);">' + esc(fmtFecha(p.day)) + ' · ' + (FMT[p.format] || esc(p.format || '')) + '</div>' +
               (enEdicion
                 ? '<span class="qlock">' + ico('candado') + ' Bloqueado en edición</span>'
-                : '<span class="chip ghost">' + (STATUS[p.status] || esc(p.status)) + '</span>') + '</div>' +
+                : '<span class="chip ghost">' + ((STATUS[p.status] || esc(p.status)).toLowerCase()) + '</span>') + '</div>' +
               '<div style="font-size:18px;font-weight:500;line-height:1.3;" data-det="' + p.id + '" title="Ver detalle" class="titlink">' + esc(p.title) + '</div>' +
               p.takes.map((t, i) => {
                 const nombre = p.takes.length > 1 ? 'Toma ' + (i + 1) + ' · ' : '';
@@ -1344,9 +1395,9 @@ export function appPage() {
         '<div class="bloque" style="margin-top:0;"><div class="k">Necesito una pieza</div><div class="v" style="font-size:15px;color:var(--gris);">¿Tienes un evento, un lanzamiento, una noticia? Pídemela y la encajo en tu plan.</div></div>' +
         '<textarea id="reqnota" rows="2" placeholder="Cuéntame qué necesitas: p. ej. una pieza anunciando mi webinar del jueves" style="width:100%;border:1px solid var(--linea);border-radius:8px;padding:11px;font-family:inherit;font-size:15px;background:var(--crema);"></textarea>' +
         '<div style="display:flex;gap:12px;margin-top:12px;align-items:center;flex-wrap:wrap;">' +
-        '<input type="date" id="reqpara" style="padding:10px;border:1px solid var(--linea);border-radius:8px;background:var(--crema);font-family:Inter,Arial,sans-serif;font-size:12px;">' +
-        '<button id="reqsend" style="border:none;border-radius:8px;background:var(--tinta);color:var(--crema);padding:12px 18px;font-family:Inter,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;">Pedir pieza</button>' +
-        '<span id="reqfb" style="font-family:Inter,Arial,sans-serif;font-size:11.5px;color:#12855A;"></span></div></div>';
+        '<input type="date" id="reqpara" style="padding:10px;border:1px solid var(--linea);border-radius:8px;background:var(--crema);font-family:var(--fuente-ui);font-size:12px;">' +
+        '<button id="reqsend" style="border:none;border-radius:8px;background:var(--tinta);color:var(--crema);padding:12px 18px;font-family:var(--fuente-ui);font-size:11px;font-weight:600;">Pedir pieza</button>' +
+        '<span id="reqfb" style="font-family:var(--fuente-ui);font-size:11.5px;color:var(--esmeralda);"></span></div></div>';
       $('#view').innerHTML = html;
       if (S.preselect) {
         const pre = (S.plan.pieces || []).find((x) => String(x.id) === String(S.preselect));
@@ -1380,7 +1431,7 @@ export function appPage() {
         if (!v.dataset.errbound) {
           v.dataset.errbound = '1';
           v.addEventListener('error', () => {
-            v.replaceWith(Object.assign(document.createElement('div'), { className: 'meta', textContent: 'Este formato no se reproduce en el navegador — usa Descargar' }));
+            v.replaceWith(Object.assign(document.createElement('div'), { className: 'meta', textContent: 'Este formato no se reproduce en el navegador: usa Descargar' }));
           });
         }
       });
@@ -1401,8 +1452,8 @@ export function appPage() {
         try {
           await api('/api/requests', {method:'POST', headers:{'content-type':'application/json'},
             body: JSON.stringify({tipo: 'pieza', nota: $('#reqnota').value, para: $('#reqpara').value})});
-          $('#reqfb').style.color = '#12855A';
-          $('#reqfb').textContent = 'Petición enviada — Pablo la revisa hoy.';
+          $('#reqfb').style.color = 'var(--esmeralda)';
+          $('#reqfb').textContent = 'Petición enviada: Pablo la revisa hoy.';
           $('#reqnota').value = ''; $('#reqpara').value = '';
         } catch (e) { $('#reqfb').style.color = 'var(--rojo)'; $('#reqfb').textContent = e.message; }
       };
@@ -1423,14 +1474,14 @@ export function appPage() {
       const esWa = (S.me.contact || '').indexOf('https://wa.me') === 0;
       const msg = 'Oye Pablo, sobre mi pieza del ' + fmtFecha(p.day) + ' («' + p.title + '»)';
       const linkPablo = esWa ? S.me.contact + '?text=' + encodeURIComponent(msg) : (S.me.contact || '#');
-      let html = '<div class="metafila">' + (STAGE[p.stage] || esc(p.stage)) + ' · ' + esc(fmtFecha(p.day)) + ' · ' + (FMT[p.format] || esc(p.format || '')) + '</div>' +
+      let html = '<div class="metafila">' + (STAGE[p.stage] ? STAGE[p.stage].toLowerCase() : "") + ' · ' + esc(fmtFecha(p.day)) + ' · ' + (FMT[p.format] || esc(p.format || '')) + '</div>' +
         chipEstado(p) +
         '<h3 style="margin-top:12px;">' + esc(p.title) + '</h3>' +
         (p.why ? '<div class="lbl" style="margin-top:14px;">Para quién lo grabas</div><p style="margin-top:6px;font-size:17px;line-height:1.5;">' + esc(p.why) + '</p>' : '') +
         (p.script ? '<div class="lbl" style="margin-top:14px;">Guión palabra por palabra</div><div style="margin-top:10px;"><button class="copiar" id="dcopiar" type="button">Copiar guión</button></div><div class="scriptopen" id="dscript" style="margin-top:10px;">' + esc(p.script) + '</div>' : '') +
         (p.staging ? '<div class="lbl" style="margin-top:14px;">Puesta en escena</div><p style="margin-top:6px;">' + esc(p.staging) + '</p>' : '') +
         (p.bullets && p.bullets.length ? '<div class="lbl" style="margin-top:14px;">Si prefieres tus palabras</div><ul>' + p.bullets.map((b) => '<li>' + esc(b) + '</li>').join('') + '</ul>' : '') +
-        (met ? '<p style="margin-top:14px;font-family:Inter,Arial,sans-serif;font-size:12px;color:var(--gris);">' + fmtK(met.views) + ' vistas · ' + fmtK(met.likes) + ' likes · ' + fmtK(met.reach) + ' alcance</p>' +
+        (met ? '<p style="margin-top:14px;font-family:var(--fuente-ui);font-size:12px;color:var(--gris);">' + fmtK(met.views) + ' vistas · ' + fmtK(met.likes) + ' likes · ' + fmtK(met.reach) + ' alcance</p>' +
           '<div class="pacc"><button class="pbtn' + (vote === 'mas' ? ' on' : '') + '" data-fbp="' + p.id + '" data-v="mas">▲ Más así</button>' +
           '<button class="pbtn' + (vote === 'menos' ? ' on' : '') + '" data-fbp="' + p.id + '" data-v="menos">▼ Menos así</button></div>' : '');
       $('#modal').innerHTML = html +
@@ -1487,7 +1538,7 @@ export function appPage() {
     }
     function stApplyTpVars(el) {
       el.style.setProperty('--tpfs', ST.fontSize + 'px');
-      el.style.setProperty('--tpbg', ST.dark ? 'var(--elevado)' : '#FFFFFF');
+      el.style.setProperty('--tpbg', ST.dark ? 'var(--elevado)' : 'var(--crema)');
       el.style.setProperty('--tpfg', ST.dark ? 'var(--crema)' : 'var(--tinta)');
     }
     function stRenderTp() {
@@ -1505,10 +1556,10 @@ export function appPage() {
         ? '<div class="lblmid" style="margin:14px 0 0;">Teleprompter</div>' +
           '<div class="tpbox" id="tpbox"><div class="tpscroll" id="tpscroll"><div class="tpinner" id="tpinner">' + stTpInner(false) + '</div></div></div>' +
           '<div class="tpctrl">' +
-          '<button class="btnp sec" id="tpplay" style="padding:9px 14px;">▶ Previsualizar</button>' +
+          '<button class="btnp sec" id="tpplay" style="padding:9px 14px;">Previsualizar</button>' +
           '<span>Velocidad</span><input type="range" id="stspeed" min="10" max="160" step="5" value="' + ST.speed + '"><span id="stspeedv">' + ST.speed + ' px/s</span></div>' +
           '<div class="tpctrl"><span>Tamaño</span><input type="range" id="stfont" min="18" max="44" step="2" value="' + ST.fontSize + '"><span id="stfontv">' + ST.fontSize + ' px</span>' +
-          '<button class="btnp sec" id="stcolors" style="padding:8px 12px;font-size:9.5px;">Fondo ' + (ST.dark ? 'claro' : 'oscuro') + '</button>' +
+          '<button class="btnp sec" id="stcolors" style="padding:8px 12px;font-size:11px;">Fondo ' + (ST.dark ? 'claro' : 'oscuro') + '</button>' +
           '<span class="pmax">Rueda del ratón para desplazar</span></div>'
         : '<p class="pmax" style="margin-top:14px;">Elige una pieza arriba: aquí verás sus bullets y tu guión para leer mientras grabas.</p>';
       if (p) {
@@ -1527,7 +1578,7 @@ export function appPage() {
           if (playing) {
             const dt = (ts - last) / 1000; last = ts;
             sc.scrollTop += ST.speed * dt;
-            if (sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2) { playing = false; $('#tpplay').textContent = '▶ Previsualizar'; }
+            if (sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2) { playing = false; $('#tpplay').textContent = 'Previsualizar'; }
           } else last = ts;
           ST.raf = requestAnimationFrame(loop);
         };
@@ -1535,8 +1586,8 @@ export function appPage() {
         $('#tpplay').onclick = () => {
           const sc = $('#tpscroll');
           playing = !playing;
-          if (playing) { sc.scrollTop = 0; last = performance.now(); $('#tpplay').textContent = '⏸ Pausa'; }
-          else $('#tpplay').textContent = '▶ Previsualizar';
+          if (playing) { sc.scrollTop = 0; last = performance.now(); $('#tpplay').textContent = 'Pausa'; }
+          else $('#tpplay').textContent = 'Previsualizar';
         };
         $('#stspeed').oninput = (e) => { ST.speed = Number(e.target.value); $('#stspeedv').textContent = ST.speed + ' px/s'; };
         $('#stfont').oninput = (e) => { ST.fontSize = Number(e.target.value); $('#stfontv').textContent = ST.fontSize + ' px'; stRenderTp(); };
@@ -1550,10 +1601,10 @@ export function appPage() {
         '<button id="srcscr" class="' + (ST.source === 'guion' ? 'on' : '') + '">Guión palabra por palabra</button></div>' +
         (ST.source === 'guion'
           ? '<div class="guionedit" style="margin-top:14px;">' +
-            '<textarea id="scedit" placeholder="Escribe o pega aquí tu guión — se ve al instante en el teleprompter">' + esc(ST.scriptOverride || (p.script || '')) + '</textarea>' +
+            '<textarea id="scedit" placeholder="Escribe o pega aquí tu guión: se ve al instante en el teleprompter">' + esc(ST.scriptOverride || (p.script || '')) + '</textarea>' +
             '<div style="display:flex;gap:10px;margin-top:10px;align-items:center;flex-wrap:wrap;">' +
-            '<span class="pmax">Editable — lo que escribas aparece al instante en el teleprompter. El original del plan no se toca.</span>' +
-            (ST.scriptOverride ? '<button class="btnp sec" id="screstore" style="padding:8px 12px;font-size:9.5px;">Restaurar original</button>' : '') +
+            '<span class="pmax">Editable: lo que escribas aparece al instante en el teleprompter. El original del plan no se toca.</span>' +
+            (ST.scriptOverride ? '<button class="btnp sec" id="screstore" style="padding:8px 12px;font-size:11px;">Restaurar original</button>' : '') +
             '</div></div>'
           : '<p class="pmax" style="margin-top:12px;">En el teleprompter, cada bullet lleva tu nota debajo para desarrollarlo a tu manera.</p>')
       ) : '';
@@ -1592,7 +1643,7 @@ export function appPage() {
         if (!v.dataset.errbound) {
           v.dataset.errbound = '1';
           v.addEventListener('error', () => {
-            v.replaceWith(Object.assign(document.createElement('div'), { className: 'meta', textContent: 'Esta toma no se reproduce en el navegador — usa Descargar en MIS VÍDEOS' }));
+            v.replaceWith(Object.assign(document.createElement('div'), { className: 'meta', textContent: 'Esta toma no se reproduce en el navegador: usa Descargar en MIS VÍDEOS' }));
           });
         }
       });
@@ -1666,7 +1717,7 @@ export function appPage() {
           const sc = $('#recov .tpscroll');
           if (sc) {
             sc.scrollTop += ST.speed * dt;
-            if (sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2) { ST.playing = false; $('#rcplay').textContent = '▶ Scroll'; }
+            if (sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2) { ST.playing = false; $('#rcplay').textContent = 'Scroll'; }
           }
         } else last = ts;
         ST.raf = requestAnimationFrame(loop);
@@ -1679,8 +1730,8 @@ export function appPage() {
       ST.mode = mode; ST.sessionOpen = true; ST.recording = false;
       $('#recov').classList.add('on');
       // fondo semi-transparente: se ve la cara detrás del texto
-      $('#recov').style.setProperty('--tpbg', 'rgba(20,19,26,.45)');
-      $('#recov').style.setProperty('--tpfg', '#FFFFFF');
+      $('#recov').style.setProperty('--tpbg', 'var(--velo-piel)');
+      $('#recov').style.setProperty('--tpfg', 'var(--crema)');
       const fs = Math.max(30, Math.round(ST.fontSize * 1.15));
       $('#recov').style.setProperty('--tpfs', fs + 'px');
       ST.fontSizeOverlay = fs;
@@ -1713,14 +1764,14 @@ export function appPage() {
       $('#rcdark').onclick = () => {
         ST.overlayDark = !ST.overlayDark;
         const tp = $('#recov .tplayer');
-        tp.style.background = ST.overlayDark ? 'rgba(20,19,26,.92)' : 'rgba(20,19,26,.25)';
+        tp.style.background = ST.overlayDark ? 'var(--velo-solido)' : 'var(--velo-tenue)';
         tp.style.backdropFilter = 'none';
       };
       $('#rcrec').style.display = '';
       $('#rcstop').style.display = 'none';
       $('#recdot').style.display = 'none';
       $('#rectime').textContent = '00:00';
-      $('#rcplay').textContent = '▶ Scroll';
+      $('#rcplay').textContent = 'Scroll';
     }
     function stPickMime() {
       return ['video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
@@ -1734,7 +1785,7 @@ export function appPage() {
       if (!ST.sessionOpen) return;
       let input;
       if (ST.mode === 'pantalla') {
-        // composite: pantalla + cámara PiP en canvas — el mini controlador (DOM) no entra en la grabación
+        // composite: pantalla + cámara PiP en canvas: el mini controlador (DOM) no entra en la grabación
         const scr = $('#scrvideo');
         const W = scr.videoWidth || 1280, H = scr.videoHeight || 720;
         const cv = document.createElement('canvas');
@@ -1819,12 +1870,12 @@ export function appPage() {
         const def = S.today ? S.today.id : (S.next ? S.next.id : (planList[0] ? planList[0].id : ''));
         ST.pieceId = def ? Number(def) : null;
       }
-      let html = '<h1 class="saludo">Tu <em>estudio</em> —</h1>' +
+      let html = '<h1 class="saludo">Tu <b>estudio</b></h1>' +
         '<p class="introf" style="margin-top:10px;">Elige la pieza, prepara tus notas, y graba con el teleprompter. La grabación se guarda como toma de esa pieza.</p>' +
         '<div class="studio-grid">' +
         '<div class="scard"><div class="k">Pieza a grabar</div>' +
         (planList.length
-          ? '<select id="stpiece">' + planList.map((p) => '<option value="' + p.id + '"' + (p.id === ST.pieceId ? ' selected' : '') + '>' + esc(fmtFecha(p.day)) + ' — ' + esc(p.title) + ' · ' + (STATUS[p.status] || esc(p.status)) + '</option>').join('') + '</select>' +
+          ? '<select id="stpiece">' + planList.map((p) => '<option value="' + p.id + '"' + (p.id === ST.pieceId ? ' selected' : '') + '>' + esc(fmtFecha(p.day)) + ': ' + esc(p.title) + ' · ' + ((STATUS[p.status] || esc(p.status)).toLowerCase()) + '</option>').join('') + '</select>' +
             '<div class="srcswitch" id="stsrc">' +
             '<button data-src="bullets" class="' + (ST.source === 'bullets' ? 'on' : '') + '">Bullets</button>' +
             '<button data-src="guion" class="' + (ST.source === 'guion' ? 'on' : '') + '">Guión</button></div>' +
@@ -1872,8 +1923,8 @@ export function appPage() {
       // controles del overlay
       $('#rcrec').onclick = () => stStartRec();
       $('#rcplay').onclick = () => {
-        if (ST.playing) { stRecScrollStop(); $('#rcplay').textContent = '▶ Scroll'; }
-        else { stRecScrollStart(); $('#rcplay').textContent = '⏸ Pausa'; }
+        if (ST.playing) { stRecScrollStop(); $('#rcplay').textContent = 'Scroll'; }
+        else { stRecScrollStart(); $('#rcplay').textContent = 'Pausa'; }
       };
       $('#rcslower').onclick = () => { ST.speed = Math.max(10, ST.speed - 10); $('#rcspeed').textContent = ST.speed + ' px/s'; };
       $('#rcfaster').onclick = () => { ST.speed = Math.min(200, ST.speed + 10); $('#rcspeed').textContent = ST.speed + ' px/s'; };
@@ -1942,7 +1993,7 @@ export function appPage() {
       const sel = $('#ovsel');
       const list = (S.plan.pieces || []).slice().sort((a, b) => a.day.localeCompare(b.day));
       const def = getUploadPiece();
-      sel.innerHTML = list.map((p) => '<option value="' + p.id + '"' + (String(p.id) === String(def) ? ' selected' : '') + '>' + esc(fmtFecha(p.day)) + ' — ' + esc(p.title) + '</option>').join('');
+      sel.innerHTML = list.map((p) => '<option value="' + p.id + '"' + (String(p.id) === String(def) ? ' selected' : '') + '>' + esc(fmtFecha(p.day)) + ': ' + esc(p.title) + '</option>').join('');
     }
     $('#ovsel').onchange = () => setUploadPiece($('#ovsel').value);
     window.addEventListener('dragenter', (e) => {
@@ -1997,66 +2048,55 @@ export function appPage() {
 }
 
 // ---------- LANDING PÚBLICA (GET /) ----------
-const LP_CSS = `
+const LP_CSS = sellar(`
   .lp{max-width:1060px;margin:0 auto;padding:0 28px;}
   header.lpnav{display:flex;align-items:center;gap:14px;padding:26px 0;}
   header.lpnav .brand{display:flex;align-items:center;gap:10px;color:var(--tinta);}
-  header.lpnav .brand span{font-family:Inter,Arial,sans-serif;font-size:11.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;}
+  header.lpnav .brand span{font-family:var(--fuente-ui);font-size:11.5px;font-weight:600;}
   header.lpnav .sp{flex:1;}
-  header.lpnav a{font-family:Inter,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;text-decoration:none;color:var(--gris);}
+  header.lpnav a{font-family:var(--fuente-ui);font-size:11px;font-weight:600;text-decoration:none;color:var(--gris);}
   header.lpnav a.cta{color:var(--crema);background:var(--tinta);padding:11px 16px;border-radius:8px;}
   .hero{padding:64px 0 70px;}
-  .lp .caps{font-family:'HelveticaNeue-CondensedBlack','Helvetica Neue Condensed Black',Anton,'Arial Narrow',sans-serif;font-weight:400;text-transform:uppercase;letter-spacing:0;}
-  .hero h1{font-size:64px;font-weight:400;line-height:.98;letter-spacing:0;max-width:940px;font-family:'HelveticaNeue-CondensedBlack','Helvetica Neue Condensed Black',Anton,'Arial Narrow',sans-serif;text-transform:uppercase;}
+  .hero h1{font-size:64px;font-weight:400;line-height:1.02;letter-spacing:0;max-width:940px;font-family:var(--fuente-cond);text-transform:uppercase;}
   .hero h1 em{font-style:normal;}
   .hero .sub{margin-top:26px;font-size:21px;color:var(--gris);max-width:720px;line-height:1.5;}
   .hero .ctas{margin-top:34px;display:flex;gap:14px;flex-wrap:wrap;}
-  .hero .ctas a{text-decoration:none;border-radius:10px;padding:15px 22px;font-family:Inter,Arial,sans-serif;font-size:12px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;}
+  .hero .ctas a{text-decoration:none;border-radius:10px;padding:15px 22px;font-family:var(--fuente-ui);font-size:12px;font-weight:600;}
   .hero .ctas a.p{background:var(--tinta);color:var(--crema);}
   .hero .ctas a.s{background:transparent;color:var(--tinta);border:1.5px solid var(--tinta);}
   .lpsec{padding:56px 0;border-top:1px solid var(--linea);}
-  .lpsec .k{font-family:Inter,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.2em;text-transform:uppercase;color:var(--gris);}
-  .lpsec h2{font-size:42px;font-weight:400;margin-top:16px;line-height:1.02;font-family:'HelveticaNeue-CondensedBlack','Helvetica Neue Condensed Black',Anton,'Arial Narrow',sans-serif;text-transform:uppercase;letter-spacing:0;}
+  .lpsec h2{font-size:42px;font-weight:400;margin-top:16px;line-height:1.02;font-family:var(--fuente-cond);text-transform:uppercase;letter-spacing:0;}
   .lpsec h2 em{font-style:normal;}
   .pasos{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;margin-top:36px;}
   .paso{border-top:2px solid var(--tinta);padding-top:16px;}
-  .paso .n{font-family:Inter,Arial,sans-serif;font-size:12px;font-weight:600;color:var(--gris);}
+  .paso .n{font-family:var(--fuente-ui);font-size:12px;font-weight:600;color:var(--gris);}
   .paso .t{font-size:22px;font-weight:500;margin-top:8px;}
   .paso .d{margin-top:8px;font-size:15px;line-height:1.5;color:var(--gris);}
-  .precios{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:36px;}
-  .plan{border:1.5px solid var(--linea);border-radius:14px;background:#fff;padding:26px 24px;display:flex;flex-direction:column;}
-  .plan.star{border-color:var(--tinta);border-width:2px;box-shadow:0 18px 40px rgba(20,19,26,.08);}
-  .plan .nm{font-family:Inter,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;color:var(--gris);}
-  .plan .pr{font-size:38px;font-weight:500;margin-top:10px;}
-  .plan .pr small{font-size:15px;color:var(--gris);font-weight:400;}
-  .plan ul{margin:16px 0 0;padding-left:18px;flex:1;}
-  .plan ul li{margin:7px 0;font-size:14.5px;line-height:1.45;}
-  .plan .cta{margin-top:20px;text-align:center;background:var(--tinta);color:var(--crema);border-radius:8px;padding:13px;font-family:Inter,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;text-decoration:none;}
   .oferta-sub{margin-top:14px;font-size:19px;color:var(--gris);max-width:760px;line-height:1.5;}
   .ofertagrid{display:grid;grid-template-columns:1fr 1fr;gap:0 46px;margin-top:30px;}
   .oitem{font-size:16.5px;line-height:1.55;padding:12px 0;border-bottom:1px solid var(--linea);}
   .oitem b{font-weight:600;}
   .ofertaprecio{margin-top:26px;border:2.5px solid var(--tinta);border-radius:16px;background:var(--tinta);color:var(--crema);padding:28px 34px;display:flex;gap:36px;align-items:center;flex-wrap:wrap;}
   .ofertaprecio .op{font-size:54px;font-weight:400;white-space:nowrap;}
-  .ofertaprecio .op small{font-size:19px;color:rgba(248,244,233,.72);}
-  .ofertaprecio .od{font-family:Inter,Arial,sans-serif;font-size:13px;line-height:1.6;color:rgba(248,244,233,.78);flex:1;min-width:220px;}
-  .ofertaprecio .operma{font-family:Inter,Arial,sans-serif;font-size:13.5px;line-height:1.7;border-left:1px solid rgba(248,244,233,.25);padding-left:26px;}
+  .ofertaprecio .op small{font-size:19px;color:var(--crema-72);}
+  .ofertaprecio .od{font-family:var(--fuente-ui);font-size:13px;line-height:1.6;color:var(--crema-78);flex:1;min-width:220px;}
+  .ofertaprecio .operma{font-family:var(--fuente-ui);font-size:13.5px;line-height:1.7;border-left:1px solid var(--crema-25);padding-left:26px;}
   .ofertaprecio .operma b{color:var(--crema);font-weight:600;}
-  .ofertaprecio .pt{font-family:Inter,Arial,sans-serif;font-size:10px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:rgba(248,244,233,.72);margin-bottom:4px;}
-  .garantia{margin-top:26px;border:1.5px dashed var(--tinta);border-radius:12px;padding:20px 24px;font-size:17px;line-height:1.5;background:#fff;}
+  .ofertaprecio .pt{font-family:var(--fuente-ui);font-size:11px;font-weight:600;color:var(--crema-72);margin-bottom:4px;}
+  .garantia{margin-top:26px;border:1.5px dashed var(--tinta);border-radius:12px;padding:20px 24px;font-size:17px;line-height:1.5;background:var(--papel);}
   .garantia b{font-weight:600;}
   .faq{margin-top:30px;}
   .faq details{border-bottom:1px solid var(--linea);padding:16px 0;}
   .faq summary{cursor:pointer;font-size:18px;font-weight:500;list-style:none;}
   .faq summary::marker{display:none;}
   .faq p{margin-top:10px;font-size:15.5px;line-height:1.55;color:var(--gris);}
-  footer.lp{padding:40px 0 60px;border-top:1px solid var(--linea);display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;font-family:Inter,Arial,sans-serif;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--gris);}
+  footer.lp{padding:40px 0 60px;border-top:1px solid var(--linea);display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;font-family:var(--fuente-ui);font-size:11px;color:var(--gris);}
   footer.lp a{color:var(--gris);}
   @media (max-width:800px){
-    .pasos,.precios{grid-template-columns:1fr;}
+    .pasos{grid-template-columns:1fr;}
     .lp{padding:0 18px;}
     header.lpnav{flex-wrap:wrap;row-gap:8px;padding:20px 0;}
-    header.lpnav a.cta{padding:10px 14px;font-size:10px;}
+    header.lpnav a.cta{padding:10px 14px;font-size:11px;}
     .hero{padding:44px 0 48px;}
     .hero h1{font-size:42px;}
     .hero .sub{font-size:18px;margin-top:18px;}
@@ -2065,29 +2105,29 @@ const LP_CSS = `
     .ofertagrid{grid-template-columns:1fr;}
     .ofertaprecio{padding:22px 20px;gap:20px;}
     .ofertaprecio .op{font-size:44px;}
-    .ofertaprecio .operma{border-left:none;border-top:1px solid rgba(248,244,233,.25);padding-left:0;padding-top:14px;width:100%;}
+    .ofertaprecio .operma{border-left:none;border-top:1px solid var(--crema-25);padding-left:0;padding-top:14px;width:100%;}
     .garantia{padding:16px 18px;font-size:15.5px;}
     .faq summary{font-size:16.5px;}
     footer.lp{flex-direction:column;align-items:flex-start;gap:10px;}
   }
-`;
+`);
 
-const LEGAL_CSS = `
+const LEGAL_CSS = sellar(`
   .legal-hero{padding:56px 0 30px;}
-  .legal-hero h1{font-size:44px;font-weight:400;line-height:1.08;letter-spacing:-.015em;}
+  .legal-hero h1{font-size:44px;font-weight:400;line-height:1.08;letter-spacing:-.015em;overflow-wrap:break-word;min-width:0;}
   .legal-hero .lead{margin-top:16px;font-size:19px;color:var(--gris);max-width:680px;line-height:1.5;}
-  .legal-hero .fecha{margin-top:16px;font-family:Inter,Arial,sans-serif;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--gris-suave);}
+  .legal-hero .fecha{margin-top:16px;font-family:var(--fuente-ui);font-size:11px;color:var(--gris-suave);}
   .legal-body{padding:10px 0 50px;max-width:780px;}
   .prose{font-size:16.5px;line-height:1.65;}
-  .prose h2{font-size:25px;font-weight:500;margin:38px 0 12px;line-height:1.2;}
+  .prose h2{font-size:25px;font-weight:500;margin:38px 0 12px;line-height:1.2;overflow-wrap:break-word;min-width:0;}
   .prose p{margin:12px 0;}
   .prose ul{margin:12px 0 14px 20px;}
   .prose li{margin:8px 0;}
   .prose a{color:var(--tinta);text-underline-offset:3px;}
   table.legal{width:100%;border-collapse:collapse;margin:16px 0 20px;font-size:15px;}
   table.legal th,table.legal td{border:1px solid var(--linea);padding:10px 13px;text-align:left;vertical-align:top;line-height:1.45;}
-  table.legal th{font-family:Inter,Arial,sans-serif;font-size:10px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;background:#fff;color:var(--gris);}
-  footer.legalfoot{padding:28px 0 54px;border-top:1px solid var(--linea);font-family:Inter,Arial,sans-serif;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--gris);display:flex;gap:20px;flex-wrap:wrap;}
+  table.legal th{font-family:var(--fuente-ui);font-size:11px;font-weight:600;background:var(--papel);color:var(--gris);}
+  footer.legalfoot{padding:28px 0 54px;border-top:1px solid var(--linea);font-family:var(--fuente-ui);font-size:11px;color:var(--gris);display:flex;gap:20px;flex-wrap:wrap;}
   footer.legalfoot a{color:var(--gris);}
   footer.legalfoot a:hover{color:var(--tinta);}
   @media (max-width:800px){
@@ -2100,29 +2140,29 @@ const LEGAL_CSS = `
     table.legal th,table.legal td{padding:8px 10px;font-size:13.5px;}
     footer.legalfoot{gap:12px;row-gap:8px;}
   }
-`;
+`);
 
-const SOLICITUD_CSS = `
+const SOLICITUD_CSS = sellar(`
   .formgrid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:26px;max-width:780px;}
-  .formgrid input,.formgrid textarea{padding:13px 14px;border:1px solid var(--linea);border-radius:8px;background:#fff;font-size:15px;font-family:inherit;color:inherit;width:100%;}
-  .formgrid input:focus,.formgrid textarea:focus{outline:none;border-color:var(--tinta);}
+  .formgrid input,.formgrid textarea{padding:13px 14px;border:1px solid var(--linea);border-radius:8px;background:var(--papel);font-size:15px;font-family:inherit;color:inherit;width:100%;}
+  .formgrid input:focus,.formgrid textarea:focus{border-color:var(--tinta);outline:2px solid var(--oro);outline-offset:2px;}
   .formgrid .full{grid-column:1/-1;}
   .formgrid .hp{position:absolute;left:-9999px;height:0;width:0;opacity:0;}
-  .pcta{padding:15px 22px;border:none;border-radius:10px;background:var(--tinta);color:var(--crema);font-family:Inter,Arial,sans-serif;font-size:12px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;cursor:pointer;}
-  .pcta:hover{background:#000;}
+  .pcta{padding:15px 22px;border:none;border-radius:10px;background:var(--tinta);color:var(--crema);font-family:var(--fuente-ui);font-size:12px;font-weight:600;cursor:pointer;}
+  .pcta:hover{background:var(--carbon);}
   .fmsg{font-size:15.5px;margin-top:14px;min-height:24px;}
-  .fmsg.ok{color:#12855A;font-weight:500;}
+  .fmsg.ok{color:var(--esmeralda);font-weight:500;}
   .fmsg.bad{color:var(--rojo);}
   @media (max-width:640px){
     .formgrid{grid-template-columns:1fr;}
     .formgrid input,.formgrid textarea{font-size:16px;}
     .pcta{width:100%;}
   }
-`;
+`);
 
 function legalPage(opts) {
   const { title, meta, h1, lead, fecha, body } = opts;
-  return `${head(title, LP_CSS + LEGAL_CSS, meta)}<body>
+  return `${clientHead(title, LP_CSS + LEGAL_CSS, meta)}<body>
   <div class="lp">
     <header class="lpnav">
       <div class="brand">${LOGO_SVG}<span>content.fuel</span></div>
@@ -2257,12 +2297,12 @@ export function termsPage() {
       <p>Estos términos complementan la <a href="/privacidad">política de privacidad</a>, que forma parte de ellos.</p>
 
       <h2>El servicio</h2>
-      <p>content.fuel es un servicio de contenido para marcas personales: análisis de tu nicho y competencia, guionización de tus piezas, edición de tus vídeos, y calendarización y publicación en tus redes (Instagram, TikTok, YouTube Shorts y LinkedIn). El método es el mismo en todos los casos: tú grabas —entre 10 y 20 minutos al día en las ventanas de grabación— y del resto nos encargamos nosotros, con un motor que arranca el primer mes y se optimiza con datos reales mes a mes.</p>
+      <p>content.fuel es un servicio de contenido para marcas personales: análisis de tu nicho y competencia, guionización de tus piezas, edición de tus vídeos, y calendarización y publicación en tus redes (Instagram, TikTok, YouTube Shorts y LinkedIn). El método es el mismo en todos los casos: tú grabas (entre 10 y 20 minutos al día, en las ventanas de grabación) y del resto nos encargamos nosotros, con un motor que arranca el primer mes y se optimiza con datos reales mes a mes.</p>
       <p>Lo concreto de cada encargo (alcance, redes, volumen de piezas, precio y condiciones de pago) queda definido en la propuesta que aceptes. Esa propuesta es el contrato.</p>
 
       <h2>Precios y pagos</h2>
       <p>El servicio se contrata por suscripción de <b>3.330 €/trimestre</b> (IVA aparte) con un compromiso mínimo de <b>tres meses</b>. El mínimo existe por estrategia, no por capricho: el mes 1 arrancamos el motor (análisis, plan y primeros vídeos), el mes 2 optimizamos con datos reales y el mes 3 escalamos lo que funciona. Antes de eso no hay resultados que juzgar.</p>
-      <p>Si te comprometes a más plazo, el precio baja con pronto pago: <b>seis meses → 5.661 € (−15 %)</b> y <b>doce meses → 10.656 € (−20 %)</b>. Pueden existir condiciones especiales de precio pactadas en cada caso según la vía de captación — se reflejan en el momento del pago. Los extras — atribución (set-up 790 € y mantenimiento 270 €/trimestre) y YouTube (pack 8: 2.670 €/trimestre, pack 4: 1.470 €/trimestre, vídeo suelto 150 €) — se facturan según lo pactado en cada caso.</p>
+      <p>Si te comprometes a más plazo, el precio baja con pronto pago: <b>seis meses: 5.661 € (−15 %)</b> y <b>doce meses: 10.656 € (−20 %)</b>. Pueden existir condiciones especiales de precio pactadas en cada caso según la vía de captación (se reflejan en el momento del pago). Los extras (atribución con set-up de 790 € y mantenimiento de 270 €/trimestre; YouTube con pack 8 de 2.670 €/trimestre, pack 4 de 1.470 €/trimestre y vídeo suelto de 150 €) se facturan según lo pactado en cada caso.</p>
       <p>El retraso sostenido en un pago permite suspender los servicios en curso hasta regularizarlo, sin perjuicio de los importes devengados hasta esa fecha.</p>
 
       <h2>Lo que aporta cada parte</h2>
@@ -2304,7 +2344,7 @@ export function termsPage() {
 }
 
 export function landingPage() {
-  return `${head("content.fuel — dirección de contenido para marcas personales", LP_CSS + SOLICITUD_CSS, '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&display=swap">')}<body>
+  return `${clientHead("content.fuel: dirección de contenido para marcas personales", LP_CSS + SOLICITUD_CSS, '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&display=swap">')}<body>
   <div class="lp">
     <header class="lpnav">
       <div class="brand">${LOGO_SVG}<span>content.fuel</span></div>
@@ -2314,14 +2354,13 @@ export function landingPage() {
     </header>
     <section class="hero">
       <h1>content.fuel: tu equipo de contenido para tu <em>marca personal</em>.</h1>
-      <p class="sub">Nosotros analizamos tu nicho, escribimos tus guiones con tu voz, editamos tus vídeos y los publicamos en tus redes. Tú solo apareces y grabas — 20 minutos al día.</p>
+      <p class="sub">Analizamos tu nicho, escribimos tus guiones con tu voz, editamos tus vídeos y los publicamos en tus redes. Tú apareces y grabas 20 minutos al día.</p>
       <div class="ctas">
         <a class="p" href="#solicitud">Solicitar llamada de cualificación</a>
         <a class="s" href="#como">Cómo funciona</a>
       </div>
     </section>
     <section class="lpsec">
-      <div class="k">El problema</div>
       <h2>Hacer contenido en vídeo, cada día, no escala.</h2>
       <div class="pasos">
         <div class="paso"><div class="n">01</div><div class="t">No sabes qué grabar</div><div class="d">Con nosotros cada día tienes tu pieza lista: el tema, el ángulo y el guion con tu voz.</div></div>
@@ -2332,7 +2371,6 @@ export function landingPage() {
     </section>
 
     <section class="lpsec" id="como">
-      <div class="k">Cómo funciona</div>
       <h2>Un motor de contenido en 4 fases.</h2>
       <div class="pasos">
         <div class="paso"><div class="n">01</div><div class="t">Investigamos</div><div class="d">A ti y a tu nicho: qué funciona ahora mismo en tu mercado, antes de escribir nada.</div></div>
@@ -2343,50 +2381,47 @@ export function landingPage() {
     </section>
 
     <section class="lpsec">
-      <div class="k">La oferta</div>
       <h2>Un solo servicio. <em>Lo tomas o lo dejas.</em></h2>
       <p class="oferta-sub"><b>Investigación, redacción, edición, calendarización, análisis y optimización.</b> Esto es lo que funciona, completo: tú grabas 20 minutos al día y de los 20 vídeos al mes nos encargamos nosotros, de principio a fin.</p>
       <div class="ofertagrid">
         <div class="ofcol">
-          <div class="oitem"><b>Analizamos tu nicho</b> — tus 5 referentes, sus videos top y sus anuncios activos, cada mes.</div>
-          <div class="oitem"><b>Guionizamos 20 piezas</b> — día a día, con tu voz: bullets a tu manera o palabra por palabra.</div>
-          <div class="oitem"><b>Editamos y publicamos</b> — sueltas las tomas en tu portal y tus vídeos salen en Instagram, TikTok, Shorts y LinkedIn.</div>
+          <div class="oitem"><b>Analizamos tu nicho</b>: tus 5 referentes, sus videos top y sus anuncios activos, cada mes.</div>
+          <div class="oitem"><b>Guionizamos 20 piezas</b>: día a día, con tu voz: bullets a tu manera o palabra por palabra.</div>
+          <div class="oitem"><b>Editamos y publicamos</b>: sueltas las tomas en tu portal y tus vídeos salen en Instagram, TikTok, Shorts y LinkedIn.</div>
         </div>
         <div class="ofcol">
-          <div class="oitem"><b>Analizamos</b> — cada vídeo con su rendimiento en tu portal, top 3 y comparativa mensual.</div>
-          <div class="oitem"><b>Optimizamos</b> — sesión mensual: el patrón que te funciona vuelve al plan siguiente, amplificado.</div>
-          <div class="oitem"><b>Vigilamos tu nicho</b> — tendencias y anuncios de tu mercado. Tú no miras hacia fuera.</div>
+          <div class="oitem"><b>Analizamos</b>: cada vídeo con su rendimiento en tu portal, top 3 y comparativa mensual.</div>
+          <div class="oitem"><b>Optimizamos</b>: sesión mensual: el patrón que te funciona vuelve al plan siguiente, amplificado.</div>
+          <div class="oitem"><b>Vigilamos tu nicho</b>: tendencias y anuncios de tu mercado. Tú no miras hacia fuera.</div>
         </div>
       </div>
-      <div class="garantia"><b>Garantía de arranque — 7 días:</b> si tú entregas tus tomas en los primeros 7 días y nosotros no te tenemos el plan de contenido hecho, contenido de la segunda quincena editado y listo para publicar, <b>te devolvemos el trimestre íntegro</b>. Sin letra pequeña: el primer paso lo pones tú, todo lo demás corre de nuestra cuenta.</div>
+      <div class="garantia"><b>Garantía de arranque, 7 días:</b> si tú entregas tus tomas en los primeros 7 días y nosotros no te tenemos el plan de contenido hecho, contenido de la segunda quincena editado y listo para publicar, <b>te devolvemos el trimestre íntegro</b>. Sin letra pequeña: el primer paso lo pones tú, todo lo demás corre de nuestra cuenta.</div>
     </section>
 
     <section class="lpsec">
-      <div class="k">Preguntas</div>
       <h2>Lo que todo el mundo pregunta.</h2>
       <div class="faq">
-        <details><summary>¿Me obligáis a leer un guión robótico?</summary><p>No. Cada pieza viene con la información justa para mentalizarte y unos bullets para hacerlo con tus palabras. El guión palabra por palabra es opcional — para los días que no quieres pensar.</p></details>
-        <details><summary>¿En qué redes publicáis?</summary><p>Instagram (Reels), TikTok, YouTube Shorts y LinkedIn. En el onboarding acordamos dónde vive tu audiencia y qué frecuencia quieres.</p></details>
-        <details><summary>¿Por qué mínimo 3 meses?</summary><p>Porque el mes 1 arrancamos el motor (investigación, plan, primeros vídeos), el mes 2 optimizamos con datos reales y el mes 3 escalamos lo que funciona. No es un experimento de dos semanas.</p></details>
-        <details><summary>¿Cuánto tiempo necesito yo al día?</summary><p>Entre 10 y 20 minutos de grabación. Del resto nos encargamos nosotros.</p></details>
+        <details name="faq"><summary>¿Me obligáis a leer un guión robótico?</summary><p>No. Cada pieza viene con la información justa para mentalizarte y unos bullets para hacerlo con tus palabras. El guión palabra por palabra es opcional, para los días que no quieres pensar.</p></details>
+        <details name="faq"><summary>¿En qué redes publicáis?</summary><p>Instagram (Reels), TikTok, YouTube Shorts y LinkedIn. En el onboarding acordamos dónde vive tu audiencia y qué frecuencia quieres.</p></details>
+        <details name="faq"><summary>¿Por qué mínimo 3 meses?</summary><p>Porque el mes 1 arrancamos el motor (investigación, plan, primeros vídeos), el mes 2 optimizamos con datos reales y el mes 3 escalamos lo que funciona. No es un experimento de dos semanas.</p></details>
+        <details name="faq"><summary>¿Cuánto tiempo necesito yo al día?</summary><p>Entre 10 y 20 minutos de grabación. Del resto nos encargamos nosotros.</p></details>
       </div>
     </section>
 
     <section class="lpsec" id="solicitud">
-      <div class="k">Empieza</div>
       <h2>Solicita tu llamada de cualificación.</h2>
       <p class="oferta-sub">Cuéntame qué marca estás construyendo y te llamo para ver si content.fuel encaja contigo. Sin compromiso y sin discurso: 20 minutos y una respuesta clara, sí o no.</p>
       <form id="sform" class="formgrid" autocomplete="on">
-        <input name="nombre" placeholder="Tu nombre" required maxlength="80">
-        <input name="email" type="email" placeholder="Tu email" required maxlength="120">
-        <input name="telefono" placeholder="WhatsApp o teléfono (opcional)" maxlength="40">
+        <input name="nombre" placeholder="Tu nombre" required maxlength="80" autocomplete="name">
+        <input name="email" type="email" placeholder="Tu email" required maxlength="120" autocomplete="email">
+        <input name="telefono" placeholder="WhatsApp o teléfono (opcional)" maxlength="40" inputmode="tel" autocomplete="tel">
         <input name="instagram" placeholder="Instagram (opcional)" maxlength="60">
         <input name="marca" class="full" placeholder="Tu marca personal y tu nicho" required maxlength="120">
         <textarea name="mensaje" class="full" rows="3" placeholder="Algo que deba saber antes de la llamada (opcional)" maxlength="1000"></textarea>
         <input name="web" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
         <div class="full"><button class="pcta" type="submit">Solicitar llamada de cualificación</button></div>
       </form>
-      <p class="fmsg" id="fmsg"></p>
+      <p class="fmsg" id="fmsg" aria-live="polite"></p>
     </section>
 
       <footer class="lp">
@@ -2408,7 +2443,7 @@ export function landingPage() {
         if (r.ok) {
           f.style.display = 'none';
           msg.className = 'fmsg ok';
-          msg.textContent = 'Recibido. Te escribo hoy mismo para cerrar día y hora de la llamada. — Pablo';
+          msg.textContent = 'Recibido. Te escribo hoy mismo para cerrar día y hora de la llamada.: Pablo';
         } else {
           const d = await r.json().catch(() => ({}));
           msg.className = 'fmsg bad';
@@ -2423,50 +2458,48 @@ export function landingPage() {
 </body></html>`;
 }
 
-// magnetPage — landing pública del lead magnet (/m/{slug}, PLAN-CAMPANAS-DM 2026-11-05).
+// magnetPage: landing pública del lead magnet (/m/{slug}, PLAN-CAMPANAS-DM 2026-11-05).
 // Aterrizaje del DM: pide email obligatorio (la lista de mailing) y entrega el recurso. El Meta
 // Pixel y GA4 (si están configurados en app_config) cuentan la página y la descarga como Lead —
 // las UTMs del /l/ de la campaña viajan en la query y GA4 las lee solo; el form las reenvía al
 // POST para asignar la descarga a su campaña.
-const MAGNET_CSS = `
+const MAGNET_CSS = sellar(`
   body{display:flex;min-height:100vh;align-items:center;justify-content:center;padding:28px 18px;}
-  .mp{width:100%;max-width:560px;background:#fff;border:1.5px solid var(--linea);border-radius:16px;padding:40px 36px 34px;}
+  .mp{width:100%;max-width:560px;background:var(--papel);border:1.5px solid var(--linea);border-radius:16px;padding:40px 36px 34px;}
   .mp .brand{display:flex;align-items:center;gap:10px;margin-bottom:26px;}
-  .mp .brand span{font-family:Inter,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--gris);}
-  .mp .k{font-family:Inter,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;color:var(--oro);}
+  .mp .brand span{font-family:var(--fuente-ui);font-size:11px;font-weight:600;color:var(--gris);}
   .mp h1{font-size:31px;line-height:1.15;margin-top:10px;}
   .mp .desc{margin-top:14px;font-size:15px;line-height:1.6;color:var(--gris);}
-  .mp .file{display:inline-flex;align-items:center;gap:8px;margin-top:16px;font-family:Inter,Arial,sans-serif;font-size:12px;font-weight:600;color:var(--tinta);border:1px solid var(--linea);border-radius:8px;padding:8px 12px;}
+  .mp .file{display:inline-flex;align-items:center;gap:8px;margin-top:16px;font-family:var(--fuente-ui);font-size:12px;font-weight:600;color:var(--tinta);border:1px solid var(--linea);border-radius:8px;padding:8px 12px;}
   .mp form{margin-top:26px;display:flex;flex-direction:column;gap:12px;}
   .mp input{font-size:16px;border:1.5px solid var(--linea);border-radius:10px;padding:14px 16px;background:var(--crema);}
-  .mp input:focus{border-color:var(--tinta);outline:none;}
-  .mp button{border:none;border-radius:10px;padding:16px;background:var(--tinta);color:var(--crema);font-family:Inter,Arial,sans-serif;font-size:12px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;cursor:pointer;}
-  .mp button:disabled{opacity:.55;cursor:default;}
+  .mp input:focus{border-color:var(--tinta);outline:2px solid var(--oro);outline-offset:2px;}
+  .mp button{border:none;border-radius:10px;padding:16px;background:var(--tinta);color:var(--crema);font-family:var(--fuente-ui);font-size:12px;font-weight:600;cursor:pointer;}
+  .mp button:disabled{opacity:.55;cursor:not-allowed;}
   .mp .msg{margin-top:14px;font-size:14px;line-height:1.5;min-height:20px;}
   .mp .msg.ok{color:var(--esmeralda);font-weight:600;}
   .mp .msg.bad{color:var(--rojo);}
   .mp .legal{margin-top:22px;font-size:11.5px;line-height:1.5;color:var(--gris);border-top:1px solid var(--linea);padding-top:16px;}
   .mp .legal a{color:inherit;}
   @media (max-width:520px){.mp{padding:32px 22px 26px;}.mp h1{font-size:26px;}}
-`;
+`);
 const MAG_TIPO_LBL = { pdf: "PDF", doc: "Documento", xls: "Hoja de cálculo", img: "Imagen", link: "Enlace", video: "Vídeo", audio: "Audio", file: "Fichero" };
 export function magnetPage({ slug, nombre, descripcion, tipo, filename, client_name, pixel_id, ga4_id }) {
   const pixel = pixel_id ? `<script>!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init','${pixel_id}');fbq('track','PageView');</script>` : "";
   const ga4 = ga4_id ? `<script async src="https://www.googletagmanager.com/gtag/js?id=${ga4_id}"></script><script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','${ga4_id}');</script>` : "";
-  return `${head("content.fuel — " + String(nombre || "Recurso").slice(0, 60), MAGNET_CSS)}${pixel}${ga4}<body>
+  return `${clientHead("content.fuel: " + String(nombre || "Recurso").slice(0, 60), MAGNET_CSS)}${pixel}${ga4}<body>
   <div class="mp">
     <div class="brand">${LOGO_SVG}<span>content.fuel</span></div>
-    <div class="k">Recurso gratuito</div>
     <h1>${esc(String(nombre || "Tu recurso está listo"))}</h1>
     ${descripcion ? `<p class="desc">${esc(descripcion)}</p>` : ""}
     <span class="file">${esc(MAG_TIPO_LBL[tipo] || "Fichero")}${filename ? " · " + esc(filename) : ""}</span>
     <form id="mform" data-slug="${esc(String(slug || ""))}">
       <input name="nombre" placeholder="Tu nombre" maxlength="80" autocomplete="name">
-      <input name="email" type="email" placeholder="Tu email (aquí te llega el recurso)" required maxlength="160" autocomplete="email">
+      <input name="email" type="email" placeholder="Tu email (aquí te llega el recurso)" required maxlength="160" autocomplete="email" autocapitalize="none">
       <button type="submit" id="mbtn">Enviármelo ahora</button>
     </form>
-    <p class="msg" id="mmsg"></p>
-    <p class="legal">Te enviaremos este recurso y, si encaja, cómo ${esc(client_name || "content.fuel")} puede ayudarte con tu contenido. Nada de spam — <a href="/privacidad">cómo tratamos tus datos</a>.</p>
+    <p class="msg" id="mmsg" aria-live="polite"></p>
+    <p class="legal">Te enviaremos este recurso y, si encaja, cómo ${esc(client_name || "content.fuel")} puede ayudarte con tu contenido. Nada de spam. <a href="/privacidad">cómo tratamos tus datos</a>.</p>
   </div>
   <script>
     (function () {
@@ -2491,13 +2524,13 @@ export function magnetPage({ slug, nombre, descripcion, tipo, filename, client_n
           if (window.fbq) fbq('track', 'Lead');
           if (window.gtag) gtag('event', 'magnet_download', { campaign: qs.get('utm_campaign') || '', content: qs.get('utm_content') || '' });
           msg.className = 'msg ok';
-          msg.textContent = d.ya_registrado ? 'Ya lo tenías pedido — aquí va otra vez.' : '¡Listo! Tu descarga empieza ahora.';
+          msg.textContent = d.ya_registrado ? 'Ya lo tenías pedido: aquí va otra vez.' : '¡Listo! Tu descarga empieza ahora.';
           form.style.display = 'none';
           setTimeout(function () { location.href = d.url; }, 900);
         } catch (e) {
           btn.disabled = false;
           msg.className = 'msg bad';
-          msg.textContent = e.message || 'No se pudo enviar — inténtalo de nuevo.';
+          msg.textContent = e.message || 'No se pudo enviar: inténtalo de nuevo.';
         }
       });
     })();

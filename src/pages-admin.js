@@ -1,86 +1,116 @@
 // pages-admin.js — Panel interno: clientes · ficha editable · plan mensual en tabla editable · métricas · drops
 //                    · atribución (form crear link con UTM del vídeo + tablas LINKS/WINNERS)
-import { head, LOGO_SVG, STAGE_LABELS, STATUS_LABELS, ico, ICO_RUNTIME } from "./brand.js";
+import { BRAND_CSS, LOGO_SVG, STAGE_LABELS, STATUS_LABELS, ico, ICO_RUNTIME } from "./brand.js";
+
+// Sello Hallmark local: la regla 20 exige que abra el <style>, antes de BRAND_CSS.
+// Se copia el esqueleto de head() de brand.js (brand.js no se toca). La copia de BRAND_CSS pasa sus
+// tres font-family literales a var(--fuente), declarada aquí (regla 48), y añade el overflow-x: clip de
+// html y body (regla 34) en la regla que ya los toca, para que también cubra la página de login.
+const ADMIN_BRAND_CSS = BRAND_CSS
+  .replace(/:root\{/, ":root{--fuente:Inter,Arial,sans-serif;")
+  .replace("html,body{background:", "html,body{overflow-x:clip;background:")
+  .replaceAll("font-family:Inter,Arial,sans-serif;", "font-family:var(--fuente);");
+const ADMIN_STAMP = `/* Hallmark · app screen admin · tokens de marca compartidos (brand.js) intactos · posture: restrained */
+/* Crítica: el chrome hereda Inter y la paleta del canon; el papel de página, los estados y la columna sticky son lo propio de esta pantalla. */
+`;
+function adminHead(title, extraCss = "", meta = "") {
+  return `<!doctype html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F8F4E9">
+<title>${title}</title>
+${meta}
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,400;0,6..96,500;0,6..96,700;1,6..96,500;1,6..96,700&family=Inter:wght@400;500;600;700;800&display=swap">
+
+<style>${ADMIN_STAMP}${ADMIN_BRAND_CSS}${extraCss}</style>
+</head>`;
+}
 
 const ADMIN_CSS = `
+  :root{--papel:#FFFCF5;--fila-nueva:#E1E9DB;--fondo-error:#F4E9DD;--naranja:#C2622A;--pond-fuerte:#1D4ED8;--pond-medio-fuerte:#60A5FA;--pond-medio:#22C55E;--pond-flojo:#F97316;--pond-tinta:#0F172A;}
   body{min-height:100vh;}
   .wrap{max-width:1460px;margin:0 auto;padding:36px 24px 90px;}
   header.top{max-width:1460px;margin:0 auto;padding:22px 24px 0;display:flex;align-items:center;gap:12px;}
   header.top .brand{display:flex;align-items:center;gap:10px;color:var(--tinta);}
-  header.top .brand span{font-family:Inter,Arial,sans-serif;font-size:12px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;}
-  header.top a{margin-left:auto;font-family:Inter,Arial,sans-serif;font-size:12px;color:var(--gris);text-decoration:none;border-bottom:1px solid var(--linea);}
+  header.top .brand span{font-size:12px;font-weight:600;}
+  header.top a{margin-left:auto;font-size:12px;color:var(--gris);text-decoration:none;border-bottom:1px solid var(--linea);}
   h1{font-size:30px;font-weight:400;margin:18px 0 6px;}
-  .sub{font-family:Inter,Arial,sans-serif;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--gris);}
-  section{border:1.5px solid var(--tinta);border-radius:12px;background:#fff;padding:24px 26px;margin-top:24px;}
-  section h2{font-family:Inter,Arial,sans-serif;font-size:12px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;margin-bottom:16px;}
+  .sub{font-size:11px;color:var(--gris);}
+  section{border:1.5px solid var(--tinta);border-radius:12px;background:var(--papel);padding:24px 26px;margin-top:24px;}
+  section h2{font-size:13px;font-weight:600;margin-bottom:16px;}
   table{width:100%;border-collapse:collapse;font-size:14.5px;}
-  th{font-family:Inter,Arial,sans-serif;font-size:9.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--gris);text-align:left;padding:0 10px 8px 0;border-bottom:1px solid var(--linea);white-space:nowrap;}
+  th{font-size:9.5px;font-weight:600;color:var(--gris);text-align:left;padding:0 10px 8px 0;border-bottom:1px solid var(--linea);white-space:nowrap;}
   td{padding:9px 10px 9px 0;border-bottom:1px solid var(--linea);vertical-align:top;}
   tr:last-child td{border-bottom:none;}
-  label{display:block;font-family:Inter,Arial,sans-serif;font-size:9.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--gris);margin:0 0 5px;}
+  label{display:block;font-size:9.5px;font-weight:600;color:var(--gris);margin:0 0 5px;}
   input,select,textarea{width:100%;padding:10px 12px;border:1px solid var(--linea);border-radius:8px;background:var(--crema);font-size:14.5px;}
-  textarea{font-family:Inter,Arial,sans-serif;font-size:12.5px;line-height:1.55;min-height:190px;resize:vertical;}
-  textarea.f{min-height:40px;font-family:Inter,Arial,sans-serif;font-weight:400;font-size:14.5px;line-height:1.5;}
+  textarea{font-size:12.5px;line-height:1.55;min-height:190px;resize:vertical;}
+  textarea.f{min-height:40px;font-weight:400;font-size:14.5px;line-height:1.5;}
   .row{display:grid;gap:12px;}
   .row.c4{grid-template-columns:1fr 1fr 1fr 1.4fr;}
   .row.c3{grid-template-columns:1fr 1fr 1fr;}
   .fichagrid{display:grid;grid-template-columns:1fr 1fr;gap:14px;}
-  .btn{padding:11px 18px;border:none;border-radius:8px;background:var(--tinta);color:var(--crema);font-family:Inter,Arial,sans-serif;font-size:11.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;}
-  .btn:disabled{opacity:.4;cursor:default;}
+  .btn{padding:11px 18px;border:none;border-radius:8px;background:var(--tinta);color:var(--crema);font-size:13px;font-weight:600;}
+  .btn:disabled{opacity:.55;cursor:not-allowed;background:var(--piedra);}
   .btn.sec{background:transparent;color:var(--tinta);border:1px solid var(--tinta);}
   .btn.mini{padding:6px 10px;font-size:9.5px;border-radius:6px;}
   .linkbtn{background:none;border:none;padding:0;font-family:inherit;font-size:inherit;color:var(--tinta);text-decoration:underline;text-underline-offset:3px;cursor:pointer;text-align:left;}
-  .fb{font-family:Inter,Arial,sans-serif;font-size:12px;margin-top:10px;min-height:16px;}
-  .fb.ok{color:#12855A;} .fb.bad{color:var(--rojo);}
-  .hint{font-family:Inter,Arial,sans-serif;font-size:10.5px;color:var(--gris-suave);margin-top:8px;letter-spacing:.04em;}
+  .fb{font-size:12px;margin-top:10px;min-height:16px;}
+  .fb.ok{color:var(--esmeralda);} .fb.bad{color:var(--rojo);}
+  .hint{font-size:10.5px;color:var(--gris-suave);margin-top:8px;}
   .mb{margin-bottom:14px;}
-  .tipochip{display:inline-block;font-family:Inter,Arial,sans-serif;font-size:9px;font-weight:700;letter-spacing:.12em;border:1.5px solid;border-radius:4px;padding:3px 7px;}
+  .tipochip{display:inline-block;font-size:9px;font-weight:700;border:1.5px solid;border-radius:4px;padding:3px 7px;}
   /* dropzone de ficheros (biblioteca de lead magnets + transcript del onboarding): contenedor VISIBLE
-     con estado hover/over — sin esto el drag&drop se suelta «a la nada» (bug 05-11) */
-  .drop{margin-top:6px;border:1.5px dashed var(--gris);border-radius:12px;padding:30px 20px;text-align:center;color:var(--gris);background:var(--crema);transition:all .15s;cursor:pointer;min-height:110px;display:flex;flex-direction:column;justify-content:center;gap:6px;}
+     con estado hover/over, sin esto el drag&drop se suelta «a la nada» (bug 05-11) */
+  .drop{margin-top:6px;border:1.5px dashed var(--gris);border-radius:12px;padding:30px 20px;text-align:center;color:var(--gris);background:var(--crema);transition:border-color .15s,color .15s,background-color .15s;cursor:pointer;min-height:110px;display:flex;flex-direction:column;justify-content:center;gap:6px;}
   .drop:hover{border-color:var(--tinta);color:var(--tinta);}
-  .drop.over{border-color:var(--tinta);color:var(--tinta);background:#fff;border-style:solid;}
-  .drop.filled{border-style:solid;border-color:#12855A;color:#12855A;background:#fff;}
-  .drop .d1{font-family:Inter,Arial,sans-serif;font-size:15px;font-weight:500;display:flex;align-items:center;justify-content:center;gap:8px;}
-  .drop .d2{font-family:Inter,Arial,sans-serif;font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--gris);}
-  .votoagg{display:inline-block;background:#fff;border:1px solid var(--linea);border-radius:999px;padding:5px 12px;margin:0 6px 6px 0;font-family:Inter,Arial,sans-serif;font-size:11.5px;}
-  .volver{display:inline-flex;align-items:center;gap:8px;background:none;border:none;font-family:Inter,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--gris);cursor:pointer;padding:0;}
+  .drop.over{border-color:var(--tinta);color:var(--tinta);background:var(--papel);border-style:solid;}
+  .drop.filled{border-style:solid;border-color:var(--esmeralda);color:var(--esmeralda);background:var(--papel);}
+  .drop .d1{font-size:15px;font-weight:500;display:flex;align-items:center;justify-content:center;gap:8px;}
+  .drop .d2{font-size:10px;color:var(--gris);}
+  .votoagg{display:inline-block;background:var(--papel);border:1px solid var(--linea);border-radius:999px;padding:5px 12px;margin:0 6px 6px 0;font-size:11.5px;}
+  .volver{display:inline-flex;align-items:center;gap:8px;background:none;border:none;font-size:11px;font-weight:600;color:var(--gris);cursor:pointer;padding:0;}
   .volver:hover{color:var(--tinta);}
   .cabeceracliente{display:flex;align-items:baseline;gap:16px;flex-wrap:wrap;margin-top:14px;}
   .cabeceracliente .n{font-size:34px;font-weight:500;}
-  .cabeceracliente .m{font-family:Inter,Arial,sans-serif;font-size:11px;color:var(--gris);letter-spacing:.08em;}
+  .cabeceracliente .m{font-size:11px;color:var(--gris);}
   /* Ficha por áreas (2026-10-09): cabecera con estado real + tabs accionables */
   .fichahead{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-top:14px;}
   .fichahead .n{font-size:30px;font-weight:500;}
-  .fichahead .m{font-family:Inter,Arial,sans-serif;font-size:11px;color:var(--gris);letter-spacing:.08em;}
+  .fichahead .m{font-size:11px;color:var(--gris);}
   .fichahead .fh-right{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
   .tabsficha{display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--linea);margin:16px 0 20px;}
-  .tabf{font-family:Inter,Arial,sans-serif;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;background:none;border:none;border-bottom:2px solid transparent;color:var(--gris);padding:10px 14px 12px;cursor:pointer;margin-bottom:-1px;}
+  .tabf{font-size:11px;font-weight:700;background:none;border:none;border-bottom:2px solid transparent;color:var(--gris);padding:10px 14px 12px;cursor:pointer;margin-bottom:-1px;}
   .tabf:hover{color:var(--tinta);}
   .tabf.active{color:var(--tinta);border-bottom-color:var(--tinta);}
   .tabf .badge{margin-left:7px;}
-  .badge{display:inline-block;font-family:Inter,Arial,sans-serif;font-size:9px;font-weight:700;letter-spacing:.08em;border:1.5px solid var(--gris);border-radius:9px;padding:2px 8px;color:var(--gris);vertical-align:1px;}
-  .badge.ok{border-color:#12855A;color:#12855A;}
-  .badge.warn{border-color:#B8860B;color:#B8860B;}
+  .badge{display:inline-block;font-size:9px;font-weight:700;border:1.5px solid var(--gris);border-radius:9px;padding:2px 8px;color:var(--gris);vertical-align:1px;}
+  .badge.ok{border-color:var(--esmeralda);color:var(--esmeralda);}
+  .badge.warn{border-color:var(--oro);color:var(--oro);}
   .badge.err{border-color:var(--rojo);color:var(--rojo);}
   .tabpane{display:none;}
   .tabpane.active{display:block;}
   details{margin-top:5px;}
-  details summary{cursor:pointer;font-family:Inter,Arial,sans-serif;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--gris);padding:3px 0;}
+  details summary{cursor:pointer;font-size:10.5px;color:var(--gris);padding:3px 0;}
   details summary:hover{color:var(--tinta);}
   tr.fsub td{padding:0 0 10px;border-bottom:1px solid var(--linea);}
   tr.fsub .razgrid{margin-top:4px;}
   .totales{display:flex;gap:30px;flex-wrap:wrap;}
   .totales .t .n{font-size:28px;font-weight:500;}
-  .totales .t .k{font-family:Inter,Arial,sans-serif;font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--gris);margin-top:2px;}
+  .totales .t .k{font-size:9.5px;color:var(--gris);margin-top:2px;}
   .top3{margin-top:16px;border-top:1px solid var(--linea);padding-top:12px;font-size:14px;}
-  .top3 .i{font-family:Inter,Arial,sans-serif;font-size:10px;color:var(--gris);letter-spacing:.1em;margin-right:8px;}
-  .rend{font-family:Inter,Arial,sans-serif;font-size:11px;color:var(--gris);white-space:nowrap;}
-  select.mini{width:auto;padding:6px 8px;font-size:12px;font-family:Inter,Arial,sans-serif;}
+  .top3 .i{font-size:10px;color:var(--gris);margin-right:8px;}
+  .rend{font-size:11px;color:var(--gris);white-space:nowrap;}
+  select.mini{width:auto;padding:6px 8px;font-size:12px;}
   .accionesplan{display:flex;gap:10px;align-items:center;margin-bottom:12px;}
-  .accionesplan .spacer{margin-left:auto;font-family:Inter,Arial,sans-serif;font-size:10px;letter-spacing:.1em;color:var(--gris-suave);text-transform:uppercase;}
+  .accionesplan .spacer{margin-left:auto;font-size:10px;color:var(--gris-suave);}
   /* ---- referentes del nicho (T3.1/T3.2: propuesta del agente → validación humana) ---- */
-  .refbadge{display:inline-block;background:#E4E0D8;border:1px solid var(--tinta);border-radius:4px;padding:2px 6px;font-family:Inter,Arial,sans-serif;font-size:9px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;margin-left:8px;white-space:nowrap;}
+  .refbadge{display:inline-block;background:var(--hueso);border:1px solid var(--tinta);border-radius:4px;padding:2px 6px;font-size:9px;font-weight:700;margin-left:8px;white-space:nowrap;}
   .refcard{display:grid;grid-template-columns:auto minmax(140px,1fr) minmax(140px,1fr) auto;gap:8px;align-items:center;margin-bottom:8px;}
   .refcard input{padding:8px 10px;}
   .refrazon{grid-column:1 / -1;}
@@ -91,59 +121,62 @@ const ADMIN_CSS = `
   /* ---- tabla editable del plan ---- */
   .scrollx{overflow-x:auto;border:1px solid var(--linea);border-radius:10px;}
   .tabla-c{table-layout:fixed;width:100%;min-width:1180px;}
-  .tabla-c th{background:#fff;padding:10px 6px 8px 0;}
+  .tabla-c th{background:var(--papel);padding:10px 6px 8px 0;}
   .tabla-c td{padding:3px 5px;border-bottom:1px solid var(--linea);vertical-align:top;}
+  .tabla-c th:first-child,.tabla-c td:first-child{position:sticky;left:0;background:var(--papel);z-index:1;}
+  .tabla-c tr.dirty td:first-child{background:var(--hueso);}
+  .tabla-c tr.nueva td:first-child{background:var(--fila-nueva);}
   .tabla-c tr:last-child td{border-bottom:none;}
   .tabla-c input,.tabla-c textarea,.tabla-c select{width:100%;border:1px solid transparent;background:transparent;padding:7px 6px;border-radius:6px;font-size:13.5px;}
-  .tabla-c input:focus,.tabla-c textarea:focus,.tabla-c select:focus{background:#fff;border-color:var(--tinta);outline:none;}
-  .tabla-c textarea{font-family:Inter,Arial,sans-serif;font-size:12px;line-height:1.5;}
-  .tabla-c .c-tit input{font-family:Inter,Arial,sans-serif;font-weight:400;font-size:14px;}
-  .tabla-c .c-why textarea{font-family:Inter,Arial,sans-serif;font-weight:400;font-size:13.5px;line-height:1.45;}
-  .tabla-c select{font-family:Inter,Arial,sans-serif;font-size:11px;}
-  .tabla-c tr.dirty{background:#E4E0D8;}
-  .tabla-c tr.nueva{background:#E1E9DB;}
+  .tabla-c input:focus,.tabla-c textarea:focus,.tabla-c select:focus{background:var(--papel);border-color:var(--tinta);outline:2px solid var(--oro);outline-offset:-1px;}
+  .tabla-c textarea{font-size:12px;line-height:1.5;}
+  .tabla-c .c-tit input{font-weight:400;font-size:14px;}
+  .tabla-c .c-why textarea{font-weight:400;font-size:13.5px;line-height:1.45;}
+  .tabla-c select{font-size:11px;}
+  .tabla-c tr.dirty{background:var(--hueso);box-shadow:inset 3px 0 0 var(--oro);}
+  .tabla-c tr.nueva{background:var(--fila-nueva);box-shadow:inset 3px 0 0 var(--esmeralda);}
   .tabla-c td.vacia{padding:16px;color:var(--gris);text-align:center;font-style:italic;}
   /* ---- forense: fichas por pieza publicada ---- */
-  .fcard{border:1px solid var(--linea);border-radius:10px;padding:16px;margin-bottom:14px;background:#fff;}
-  .fcard.aprobada{border-color:#12855A;background:#FFFFFF;}
+  .fcard{border:1px solid var(--linea);border-radius:10px;padding:16px;margin-bottom:14px;background:var(--papel);}
+  .fcard.aprobada{border-color:var(--esmeralda);background:var(--papel);}
   .razgrid{display:grid;grid-template-columns:138px minmax(0,1fr) auto;gap:12px;align-items:start;padding:6px 0;border-bottom:1px solid var(--linea);}
   .razgrid:last-of-type{border-bottom:none;}
-  .razgrid .rlbl{font-family:Inter,Arial,sans-serif;font-size:9.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--gris);}
-  .vsel{width:auto;padding:5px 8px;font-size:12px;font-family:Inter,Arial,sans-serif;border:1px solid var(--linea);border-radius:6px;background:var(--crema);}
-  .metaline{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-family:Inter,Arial,sans-serif;font-size:12.5px;color:var(--gris);}
+  .razgrid .rlbl{font-size:9.5px;font-weight:600;color:var(--gris);}
+  .vsel{width:auto;padding:5px 8px;font-size:12px;border:1px solid var(--linea);border-radius:6px;background:var(--crema);}
+  .metaline{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12.5px;color:var(--gris);}
   .metaline .sep{color:var(--linea);margin:0 4px;}
   /* ---- centro de mandos: journey de etapas ---- */
   .journey{display:grid;grid-template-columns:repeat(auto-fit,minmax(148px,1fr));gap:8px;margin-top:14px;}
-  .etapa{border:1px solid var(--linea);border-radius:10px;padding:9px 11px;background:#fff;}
-  .etapa.hecha{border-color:#12855A;}
-  .etapa.en_curso{border-color:#B8860B;}
+  .etapa{border:1px solid var(--linea);border-radius:10px;padding:9px 11px;background:var(--papel);}
+  .etapa.hecha{border-color:var(--esmeralda);}
+  .etapa.en_curso{border-color:var(--oro);}
   .etapa.bloqueada{border-style:dashed;border-color:var(--gris);}
-  .etapa.error{border-color:var(--rojo);background:#F4E9DD;}
+  .etapa.error{border-color:var(--rojo);background:var(--fondo-error);}
   .etapa .et-top{display:flex;align-items:center;gap:7px;}
-  .etapa .et-dot{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;color:#fff;flex:none;}
+  .etapa .et-dot{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;color:var(--crema);flex:none;}
   .etapa .et-dot:empty{width:7px;height:7px;}
-  .etapa .et-lbl{font-family:Inter,Arial,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--tinta);}
+  .etapa .et-lbl{font-size:10.5px;font-weight:600;color:var(--tinta);}
   .etapa.pendiente .et-lbl{color:var(--gris);}
-  .etapa .et-note{font-family:Inter,Arial,sans-serif;font-size:10.5px;color:var(--gris);margin-top:5px;line-height:1.35;}
+  .etapa .et-note{font-size:10.5px;color:var(--gris);margin-top:5px;line-height:1.35;}
   .mesaline{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;}
-  .mesaline .resumen{display:inline-flex;align-items:center;gap:7px;background:#fff;border:1px solid var(--linea);border-radius:999px;padding:6px 13px;font-family:Inter,Arial,sans-serif;font-size:11.5px;color:var(--tinta);}
+  .mesaline .resumen{display:inline-flex;align-items:center;gap:7px;background:var(--papel);border:1px solid var(--linea);border-radius:999px;padding:6px 13px;font-size:11.5px;color:var(--tinta);}
   .mesaline .resumen b{font-weight:700;}
   /* ---- mesa de guiones: calendario quincenal (espejo del del cliente) ---- */
   .mesnav{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;}
-  .mesnav .m{font-family:Inter,Arial,sans-serif;font-size:13px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;}
-  .mesnav button{background:none;border:1px solid var(--linea);border-radius:8px;padding:10px 16px;font-family:Inter,Arial,sans-serif;font-size:13px;cursor:pointer;}
+  .mesnav .m{font-size:13px;font-weight:600;}
+  .mesnav button{background:none;border:1px solid var(--linea);border-radius:8px;padding:10px 16px;font-size:13px;cursor:pointer;}
   .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:7px;}
-  .cal .dow{font-family:Inter,Arial,sans-serif;font-size:9.5px;letter-spacing:.12em;color:var(--gris);text-transform:uppercase;text-align:center;padding-bottom:2px;}
-  .cal .dia{min-height:96px;border:1px solid var(--linea);border-radius:8px;padding:8px;background:#fff;font-family:Inter,Arial,sans-serif;font-size:11px;color:var(--gris);}
+  .cal .dow{font-size:9.5px;color:var(--gris);text-align:center;padding-bottom:2px;}
+  .cal .dia{min-height:96px;border:1px solid var(--linea);border-radius:8px;padding:8px;background:var(--papel);font-size:11px;color:var(--gris);}
   .cal .dia.q2{background:transparent;border-style:dashed;opacity:.75;}
   .cal .dia.out{background:transparent;border-style:dashed;color:var(--gris-suave);}
   .cal .dia.hoy{border:1.5px solid var(--rojo);}
   .cal .pieza{margin-top:6px;font-size:12px;line-height:1.35;color:var(--tinta);border-top:2px solid var(--linea);padding-top:5px;cursor:pointer;}
   .cal .pieza:hover{background:var(--crema);}
-  .cal .pieza.sel{background:#E4E0D8;outline:1.5px solid var(--tinta);outline-offset:1px;}
+  .cal .pieza.sel{background:var(--hueso);outline:1.5px solid var(--tinta);outline-offset:1px;}
   .cal .pieza .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:1px;}
-  .cal .pieza .st{display:block;font-family:Inter,Arial,sans-serif;font-size:8.5px;letter-spacing:.1em;margin-top:3px;text-transform:uppercase;}
-  .leyenda{display:flex;gap:18px;flex-wrap:wrap;margin-top:16px;font-family:Inter,Arial,sans-serif;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--gris);}
+  .cal .pieza .st{display:block;font-size:8.5px;margin-top:3px;}
+  .leyenda{display:flex;gap:18px;flex-wrap:wrap;margin-top:16px;font-size:10px;color:var(--gris);}
   .leyenda .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;}
   /* ---- ponderaciones (SPEC-PONDERACIONES-ADMIN · F3): matriz de nicho, pesos y fórmula final ---- */
   /* Colores de la clasificación del contrato §1.1: azul oscuro=fuerte · azul claro=medio-fuerte
@@ -152,12 +185,13 @@ const ADMIN_CSS = `
   .pondtable{min-width:880px;}
   .pondtable th{padding:10px 10px 8px 0;}
   .pondtable td{padding:8px 10px 8px 0;}
-  .pondcel{display:block;font-family:Inter,Arial,sans-serif;font-size:12px;line-height:1.45;border-radius:8px;padding:7px 9px;max-width:360px;}
+  .pondcel{display:block;font-size:12px;line-height:1.45;border-radius:8px;padding:7px 9px;max-width:360px;}
   .pondcel b{font-weight:600;}
   .ponddot{display:inline-block;width:10px;height:10px;border-radius:3px;flex:none;}
-  .pondleyenda{display:flex;gap:16px;flex-wrap:wrap;margin:2px 0 10px;font-family:Inter,Arial,sans-serif;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--gris);}
+  .pondleyenda{display:flex;gap:16px;flex-wrap:wrap;margin:2px 0 10px;font-size:10px;color:var(--gris);}
   .pondpeso{width:86px;padding:7px 8px;font-size:13px;}
   .pondmz{width:110px;padding:8px 10px;font-size:14px;}
+  @media (prefers-reduced-motion:reduce){.drop{transition:none;}}
   /* ---- móvil: una columna, secciones con scroll-x para tablas anchas, inputs 16px (sin zoom iOS) ---- */
   @media (max-width:720px){
     .fichagrid{grid-template-columns:1fr;}
@@ -201,20 +235,20 @@ const FICHA = [
   ["historia", "Historia única", true],
   ["preferencias", "Preferencias de contenido y formatos", true],
   ["experiencia", "Experiencia personal: qué le ha funcionado", true],
-  ["canales", "Sus redes (IG / YouTube) — de aquí sale el análisis de SU contenido", false],
+  ["canales", "Sus redes (IG / YouTube), de aquí sale el análisis de SU contenido", false],
   ["strategy", "Estrategia del mes", true],
   ["contacto", "Contacto (wa.me / mailto)", false],
   ["notas", "Notas internas", true],
 ];
 
 export function adminLoginPage() {
-  return `${head("Admin · content.fuel")}<body>
+  return `${adminHead("Admin · content.fuel")}<body>
   <main style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;padding:24px;">
     <div style="color:var(--tinta)">${LOGO_SVG}</div>
     <h1 style="font-weight:400;font-size:30px;">Panel interno</h1>
     <form id="f" style="display:flex;gap:10px;width:min(320px,100%);">
       <input name="code" placeholder="Código de acceso" required autocomplete="off" style="flex:1;min-width:0;padding:12px;border:1px solid var(--linea);border-radius:8px;font-size:16px;">
-      <button style="padding:12px 16px;border:none;border-radius:8px;background:var(--tinta);color:var(--crema);font-family:Inter,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:.14em;">ENTRAR</button>
+      <button style="padding:12px 16px;border:none;border-radius:8px;background:var(--tinta);color:var(--crema);font-size:13px;font-weight:600;">Entrar</button>
     </form>
     <p id="e" style="color:var(--rojo);font-size:14px;min-height:18px;"></p>
   </main>
@@ -227,9 +261,9 @@ export function adminLoginPage() {
 }
 
 export function adminPage() {
-  return `${head("Admin · content.fuel", ADMIN_CSS)}<body>
+  return `${adminHead("Admin · content.fuel", ADMIN_CSS)}<body>
   <header class="top">
-    <div class="brand">${LOGO_SVG}<span>content.fuel — panel</span></div>
+    <div class="brand">${LOGO_SVG}<span>content.fuel (panel)</span></div>
     <a href="#" id="salir">Salir</a>
   </header>
   <div class="wrap">
@@ -247,13 +281,13 @@ export function adminPage() {
     const FORMATOS = { reel: 'REEL', story: 'STORY', short: 'SHORT', tiktok: 'TIKTOK', linkedin: 'LINKEDIN', carrusel: 'CARRUSEL', yt_long: 'YT LARGO' };
     // P2 pipeline de análisis: etiqueta legible por estado (máquina de estados en clients.pipeline_status)
     // Rama YouTube largo (F1/F2): yt_recoleccion → yt_redaccion → plan_propuesto (mismo runner).
-    const PIPELINE = { '': 'sin iniciar', ficha: 'completando ficha (agente)', referentes: 'buscando referentes (agente)', recoleccion: 'recolectando material', informe: 'informando nicho', forense_cliente: 'desglosando sus vídeos (forense de cliente)', perfil: 'analizando perfil', playbook: 'playbook', estrategia: 'estrategia', ponderaciones: 'ponderando (propuesta por confirmar)', redaccion: 'redactando', yt_recoleccion: 'investigando YouTube (playbook YT)', yt_redaccion: 'redactando YouTube largo', plan_propuesto: 'plan propuesto — revisar en Plan mensual' };
+    const PIPELINE = { '': 'sin iniciar', ficha: 'completando ficha (agente)', referentes: 'buscando referentes (agente)', recoleccion: 'recolectando material', informe: 'informando nicho', forense_cliente: 'desglosando sus vídeos (forense de cliente)', perfil: 'analizando perfil', playbook: 'playbook', estrategia: 'estrategia', ponderaciones: 'ponderando (propuesta por confirmar)', redaccion: 'redactando', yt_recoleccion: 'investigando YouTube (playbook YT)', yt_redaccion: 'redactando YouTube largo', plan_propuesto: 'plan propuesto, revisar en Plan mensual' };
     const PIPE_ACTIVO = ['ficha', 'referentes', 'recoleccion', 'informe', 'forense_cliente', 'perfil', 'playbook', 'estrategia', 'ponderaciones', 'redaccion', 'yt_recoleccion', 'yt_redaccion'];
     const MEDIOS_BASE = ['Instagram', 'TikTok', 'YouTube', 'LinkedIn'];
     const FICHA = ${JSON.stringify(FICHA)};
     // P2 Stripe: planes del catálogo (orden de presentación) y etiqueta legible
     const PLAN_ORDEN = ['3m', '6m', '12m', 'monthly'];
-    const PLAN_LBL = { '3m': 'Trimestral — 2.997 €', '6m': 'Semestral — 5.390 €', '12m': 'Anual — 10.190 €', monthly: 'Mensual — 999 €/mes' };
+    const PLAN_LBL = { '3m': 'Trimestral, 2.997 €', '6m': 'Semestral, 5.390 €', '12m': 'Anual, 10.190 €', monthly: 'Mensual, 999 €/mes' };
     const fmtK = (n) => n >= 1000 ? (n/1000).toFixed(1).replace('.', ',') + 'k' : String(n ?? 0);
     const mb = (b) => b ? (b / 1048576).toFixed(1) + ' MB' : '—';
     const S = { view: 'panel', cid: null, D: null, clients: [], drops: [], dirty: {}, newRows: [], nid: 0, lid: null, lead: null, verConvertidas: false, attr: null, stripe: null, mesa: null, mandos: null, forense: null };
@@ -279,11 +313,11 @@ export function adminPage() {
       $('#view').innerHTML =
         '<h1>Operación diaria</h1><div class="sub">clientes · fichas · planes · estados · métricas · drops</div>' +
         '<div class="sub" style="margin-top:12px;">' +
-        '<button class="linkbtn" id="navmesa" style="font-size:11px;letter-spacing:.12em;margin-right:18px;">' + ico('check') + ' Mesa de guiones — la quincena propuesta, pieza a pieza</button>' +
-        '<button class="linkbtn" id="navcamp" style="font-size:11px;letter-spacing:.12em;margin-right:18px;">' + ico('grafico') + ' Campañas — keywords IG · lead magnets</button>' +
-        '<button class="linkbtn" id="navattr" style="font-size:11px;letter-spacing:.12em;margin-right:18px;">' + ico('rayo') + ' Atribución — links con UTM · winners</button>' +
-        '<button class="linkbtn" id="navforense" style="font-size:11px;letter-spacing:.12em;margin-right:18px;">' + ico('ojo') + ' Forense — top performers y loop de aprendizaje</button>' +
-        '<button class="linkbtn" id="navstripe" style="font-size:11px;letter-spacing:.12em;">' + ico('tarjeta') + ' Stripe — ejecutar setup / ver links</button></div>' +
+        '<button class="linkbtn" id="navmesa" style="font-size:13px;margin-right:18px;">' + ico('check') + ' Mesa de guiones, la quincena propuesta pieza a pieza</button>' +
+        '<button class="linkbtn" id="navcamp" style="font-size:13px;margin-right:18px;">' + ico('grafico') + ' Campañas, keywords IG y lead magnets</button>' +
+        '<button class="linkbtn" id="navattr" style="font-size:13px;margin-right:18px;">' + ico('rayo') + ' Atribución, links con UTM y winners</button>' +
+        '<button class="linkbtn" id="navforense" style="font-size:13px;margin-right:18px;">' + ico('ojo') + ' Forense, top performers y loop de aprendizaje</button>' +
+        '<button class="linkbtn" id="navstripe" style="font-size:13px;">' + ico('tarjeta') + ' Stripe, ejecutar setup y ver links</button></div>' +
         '<section><h2>Buzón de feedback</h2><div id="tbuzon"></div></section>' +
         '<section><h2>Solicitudes de llamada (formulario + manual)</h2>' +
           '<div style="margin-bottom:14px;"><button class="btn sec mini" id="l_new">+ Nueva solicitud (manual)</button>' +
@@ -308,10 +342,10 @@ export function adminPage() {
           '<p style="margin-top:12px;"><button class="btn" id="c_add">Dar de alta</button></p><div class="fb" id="c_fb"></div></section>' +
         '<section><h2>2 · Carga masiva de plan (JSON opcional)</h2>' +
           '<div class="row c3 mb"><div><label>Cliente</label><select id="p_client"></select></div>' +
-          '<div style="grid-column:span 2;"><label>&nbsp;</label><button class="btn sec" id="p_example" type="button">Insertar ejemplo de estructura</button></div></div>' +
+          '<div style="grid-column:span 2;align-self:end;"><button class="btn sec" id="p_example" type="button">Insertar ejemplo de estructura</button></div></div>' +
           '<textarea id="p_json"></textarea>' +
           '<p style="margin-top:12px;"><button class="btn" id="p_load">Cargar plan</button></p><div class="fb" id="p_fb"></div>' +
-          '<p class="hint">Para escribir y editar día a día usa la TABLA dentro de la ficha de cada cliente — es lo cómodo. Este JSON es solo para cargas masivas.</p></section>' +
+          '<p class="hint">Para escribir y editar día a día usa la TABLA dentro de la ficha de cada cliente, es lo cómodo. Este JSON es solo para cargas masivas.</p></section>' +
         '<section><h2>3 · Drops recientes (a producción)</h2><div id="tdrops"></div></section>';
       $('#tclientes').innerHTML = S.clients.length ? '<table><tr><th>Cliente</th><th>Tier</th><th>Email</th><th>Estrategia</th><th>Piezas</th><th>A editar</th><th></th></tr>' +
         S.clients.map((c) => '<tr><td><button class="linkbtn" data-cid="' + c.id + '">' + esc(c.name) + '</button>' + (c.referentes_estado === 'propuesta' ? '<span class="refbadge">referentes por revisar</span>' : '') + (c.ficha_estado === 'propuesta' ? '<span class="refbadge">ficha propuesta</span>' : '') + (PIPE_ACTIVO.indexOf(c.pipeline_status) !== -1 ? '<span class="refbadge">● ' + esc(PIPELINE[c.pipeline_status] || c.pipeline_status) + '</span>' : '') + '</td><td class="rend">' + (TIERS[c.tier] || 'PLAN') + '</td><td>' + esc(c.email) + '</td><td>' + esc(c.strategy) + '</td><td>' + c.pieces_total + '</td><td>' + (c.waiting_edit ? '<b style="color:var(--rojo)">' + c.waiting_edit + '</b>' : '0') + '</td><td><button class="btn sec mini" data-cid="' + c.id + '">Abrir ficha</button></td></tr>').join('') + '</table>'
@@ -334,7 +368,7 @@ export function adminPage() {
         return '<span class="votoagg">' + esc(f) + ' — <b>' + v.n + '</b></span>';
       }).join(' ');
       $('#tbuzon').innerHTML =
-        (votosAgg ? '<p style="font-family:Inter,Arial,sans-serif;font-size:12px;color:var(--gris);margin-bottom:12px;">VOTOS AL ROADMAP: ' + votosAgg + '</p>' : '') +
+        (votosAgg ? '<p style="font-size:12px;color:var(--gris);margin-bottom:12px;">Votos al roadmap: ' + votosAgg + '</p>' : '') +
         (rep.length
           ? '<table><tr><th></th><th>Cliente</th><th>Dónde</th><th>Qué</th><th>Fecha</th><th></th></tr>' + rep.map((r) => {
               const [lbl, col] = TIPO_LBL[r.tipo] || ['?', 'var(--gris)'];
@@ -344,7 +378,7 @@ export function adminPage() {
               nota = nota.split(String.fromCharCode(10))[0];
               return '<tr><td><span class="tipochip" style="border-color:' + col + ';color:' + col + ';">' + lbl + '</span></td>' +
                 '<td><b>' + esc(r.client_name) + '</b></td><td class="rend">' + esc(donde || '—') + '</td>' +
-                '<td>' + esc(nota.slice(0, 90)) + (r.status === 'hecho' ? ' <span style="color:#12855A;">' + ico('check') + '</span>' : '') + '</td>' +
+                '<td>' + esc(nota.slice(0, 90)) + (r.status === 'hecho' ? ' <span style="color:var(--esmeralda);">' + ico('check') + '</span>' : '') + '</td>' +
                 '<td class="rend">' + esc(String(r.created_at).slice(5, 10)) + '</td>' +
                 '<td>' + (r.status === 'nuevo' ? '<button class="btn sec mini" data-visto="' + r.id + '">Visto ' + ico('check') + '</button>' : '') + '</td></tr>';
             }).join('') + '</table>'
@@ -356,9 +390,9 @@ export function adminPage() {
       const abiertas = todas.filter((l) => l.status !== 'cliente'); // las convertidas viven en «1 · Clientes y fichas»
       const nConv = todas.length - abiertas.length;
       const leads = S.verConvertidas ? todas : abiertas;
-      const chipLead = { recibida: 'var(--gris)', atendida: 'var(--tinta)', call_venta: '#B8860B', confirmado: '#12855A', cliente: '#12855A' };
+      const chipLead = { recibida: 'var(--gris)', atendida: 'var(--tinta)', call_venta: 'var(--oro)', confirmado: 'var(--esmeralda)', cliente: 'var(--esmeralda)' };
       $('#tleads').innerHTML =
-        (nConv ? '<p style="font-family:Inter,Arial,sans-serif;font-size:12px;color:var(--gris);margin-bottom:12px;"><button class="linkbtn" id="verconv">' + (S.verConvertidas ? 'Ocultar convertidas' : 'Ver también convertidas (' + nConv + ')') + '</button> — los confirmados se gestionan en «1 · Clientes y fichas».</p>' : '') +
+        (nConv ? '<p style="font-size:12px;color:var(--gris);margin-bottom:12px;"><button class="linkbtn" id="verconv">' + (S.verConvertidas ? 'Ocultar convertidas' : 'Ver también convertidas (' + nConv + ')') + '</button>. Los confirmados se gestionan en «1 · Clientes y fichas».</p>' : '') +
         (leads.length
         ? '<table><tr><th>Fecha</th><th>Nombre</th><th>Estado</th><th>Contacto</th><th>Marca / nicho</th><th>Mensaje</th><th></th></tr>' + leads.map((l) =>
             '<tr><td class="rend">' + esc(String(l.created_at).slice(5, 10)) + '</td>' +
@@ -367,7 +401,7 @@ export function adminPage() {
             '<td>' + esc(l.email) + (l.telefono ? '<br><span class="rend">' + esc(l.telefono) + '</span>' : '') + '</td>' +
             '<td>' + esc(l.marca) + (l.instagram ? '<br><span class="rend">' + esc(l.instagram) + '</span>' : '') + '</td>' +
             '<td>' + esc((l.mensaje || '—').slice(0, 80)) + '</td>' +
-            '<td>' + (l.status === 'confirmado' ? '<button class="btn mini" data-conv="' + l.id + '">Crear cliente →</button>' : (l.status === 'cliente' ? '<button class="btn sec mini" data-conv="' + l.id + '">Abrir ficha →</button>' : '')) + '</td></tr>').join('') + '</table>'
+            '<td>' + (l.status === 'confirmado' ? '<button class="btn mini" data-conv="' + l.id + '">Crear cliente</button>' : (l.status === 'cliente' ? '<button class="btn sec mini" data-conv="' + l.id + '">Abrir ficha</button>' : '')) + '</td></tr>').join('') + '</table>'
         : '<p style="color:var(--gris);">Sin solicitudes de llamada aún. Cada una llega también a contact@content-fuel.com (si el envío por email está activado).</p>');
       document.querySelectorAll('[data-lid]').forEach((b) => b.onclick = () => abrirLead(Number(b.dataset.lid)));
       document.querySelectorAll('[data-conv]').forEach((b) => b.onclick = () => convertirLead(Number(b.dataset.conv)));
@@ -425,13 +459,13 @@ export function adminPage() {
           const row = S.inbox.leads.find((x) => x.id === id);
           if (row) row.status = 'cliente';
         }
-        if (r.existed) { fb('#l_fb', 'Ya existía un cliente con ese email — lead marcado como cliente.', true); await abrirLead(id); }
+        if (r.existed) { fb('#l_fb', 'Ya existía un cliente con ese email, lead marcado como cliente.', true); await abrirLead(id); }
         else { await abrirFicha(r.client_id, 'Cliente creado desde la solicitud. Código de acceso para el cliente: ' + r.code); }
       } catch (e) { fb('#l_fb', e.message, false); }
     }
     function renderLead() {
       const l = S.lead;
-      const chipCol = { recibida: 'var(--gris)', atendida: 'var(--tinta)', call_venta: '#B8860B', confirmado: '#12855A', cliente: '#12855A' };
+      const chipCol = { recibida: 'var(--gris)', atendida: 'var(--tinta)', call_venta: 'var(--oro)', confirmado: 'var(--esmeralda)', cliente: 'var(--esmeralda)' };
       const estados = [['recibida', 'Recibida'], ['atendida', 'Atendida'], ['call_venta', 'Call de venta'], ['confirmado', 'Confirmado']];
       const dato = (k, v) => '<div><label>' + k + '</label><div style="padding:10px 0;font-size:15px;">' + esc(v || '—') + '</div></div>';
       $('#view').innerHTML =
@@ -444,8 +478,8 @@ export function adminPage() {
             '<select class="mini" id="lestado" style="width:auto;min-width:170px;">' +
               estados.map(([k, v]) => '<option value="' + k + '"' + (l.status === k ? ' selected' : '') + '>' + v + '</option>').join('') + '</select>' +
             '<span class="tipochip" style="border-color:' + (chipCol[l.status] || 'var(--gris)') + ';color:' + (chipCol[l.status] || 'var(--gris)') + ';">' + esc(LEAD_EST[l.status] || l.status) + (l.status === 'cliente' ? ' ' + ico('check') : '') + '</span>' +
-            (l.status === 'confirmado' ? '<button class="btn" id="convertir">Crear cliente e iniciar onboarding →</button>' : '') +
-            (l.status === 'cliente' ? '<button class="btn sec" id="irficha">Abrir ficha del cliente →</button>' : '') +
+            (l.status === 'confirmado' ? '<button class="btn" id="convertir">Crear cliente e iniciar onboarding</button>' : '') +
+            (l.status === 'cliente' ? '<button class="btn sec" id="irficha">Abrir ficha del cliente</button>' : '') +
           '</div><div class="fb" id="l_fb"></div>' +
           (l.status === 'cliente' && l.client_id ? '<p class="hint">Esta solicitud ya es cliente. El onboarding vive en su ficha: llamada, dossier de Ana, investigación y plan.</p>' : '') +
         '</section>' +
@@ -549,7 +583,7 @@ export function adminPage() {
           '<div><label>Email de acceso</label><input id="f_email" value="' + esc(S.D.client.email || '') + '">' +
             '<p class="hint" style="margin-top:6px;">Con este email y su código entra el cliente en /login.</p></div>' +
           '<div><label>Código de acceso</label><input id="f_codigo" placeholder="nuevo código a mano (o usa Generar)" autocomplete="off">' +
-            '<p class="hint" style="margin-top:6px;">Se guarda como hash — el actual no se puede volver a mostrar; el nuevo se muestra solo al guardar.</p></div>' +
+            '<p class="hint" style="margin-top:6px;">Se guarda como hash, el actual no se puede volver a mostrar; el nuevo se muestra solo al guardar.</p></div>' +
           '<div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;">' +
             '<button class="btn" id="f_accsave">Guardar contacto y acceso</button>' +
             '<button class="btn sec" id="f_accgen">Generar código</button></div>' +
@@ -584,7 +618,7 @@ export function adminPage() {
       const id = esc(String(p.id));
       let shorts = [];
       try { shorts = JSON.parse(p.shorts || '[]'); } catch (_) {}
-      return '<tr data-row="' + id + '" class="ytsub"><td colspan="9" style="background:#F8F4E9;">' +
+      return '<tr data-row="' + id + '" class="ytsub"><td colspan="9" style="background:var(--crema);">' +
         '<div class="fichagrid" style="grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;">' +
         '<div><label>Título B · A/B (se publica el de arriba)</label><input data-id="' + id + '" data-f="titulo_b" value="' + esc(p.titulo_b || '') + '"></div>' +
         '<div><label>Tags (una por línea · van al snippet)</label><textarea data-id="' + id + '" data-f="tags" rows="2">' + esc((p.tags || []).join('\\n')) + '</textarea></div>' +
@@ -593,7 +627,7 @@ export function adminPage() {
           '<div style="margin-top:6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">' +
             '<input type="file" id="th_' + id + '" accept=".jpg,.jpeg,.png,.webp" style="font-size:12px;max-width:180px;">' +
             '<button class="btn sec mini" data-thumb="' + id + '">Subir diseño</button>' +
-            '<span class="rend" id="thfb_' + id + '">' + (p.thumb_key ? ico('check') + ' diseño subido' : 'sin diseño — se sube sin thumbnail propia') + '</span>' +
+            '<span class="rend" id="thfb_' + id + '">' + (p.thumb_key ? ico('check') + ' diseño subido' : 'sin diseño, se sube sin thumbnail propia') + '</span>' +
           '</div></div>' +
         (shorts.length
           ? '<div><label>Plan de recycling (shorts)</label><div class="rend">' + shorts.map((s) => esc('[' + ((s && s.n) || '?') + '] ' + ((s && s.rango) || '') + ' — ' + ((s && s.titulo) || ''))).join('<br>') + '</div></div>'
@@ -657,7 +691,7 @@ export function adminPage() {
         '</nav>' +
         '<div class="tabpane" id="tab-resumen">' +
         (c.ficha_estado === 'propuesta' && c.ficha_propuesta
-          ? '<section style="border-color:#B8860B;"><h2>Propuesta del agente (revisar)</h2><div id="fpropbox"><p style="color:var(--gris);">Cargando…</p></div></section>'
+          ? '<section style="border-color:var(--oro);"><h2>Propuesta del agente (revisar)</h2><div id="fpropbox"><p style="color:var(--gris);">Cargando…</p></div></section>'
           : '') +
         '<section><h2>Centro de mandos · pipeline y acción del momento</h2><div id="mandosbox"><p style="color:var(--gris);">Cargando…</p></div></section>' +
         '</div>' +
@@ -677,7 +711,7 @@ export function adminPage() {
           '<div class="t"><div class="n">' + fmtK(S.D.totales.alcance) + '</div><div class="k">alcance</div></div>' +
           '<div class="t"><div class="n">' + fmtK(S.D.totales.likes) + '</div><div class="k">likes</div></div>' +
           '<div class="t"><div class="n">' + fmtK(S.D.totales.compartidos) + '</div><div class="k">compartidos</div></div></div>' +
-          '<div class="top3"><b style="font-family:Inter,Arial,sans-serif;font-size:10px;letter-spacing:.14em;color:var(--gris);">TOP 3</b><br>' +
+          '<div class="top3"><b style="font-size:10px;color:var(--gris);">Top 3</b><br>' +
           (S.D.top.length ? S.D.top.map((p, i) => '<span class="i">' + (i + 1) + 'º</span>' + esc(p.day) + ' — ' + esc(p.title) + ' <span style="color:var(--gris);">(' + fmtK(p.views) + ' vistas)</span>').join('<br>') : '<span style="color:var(--gris);">Sin publicaciones con datos aún.</span>') + '</div></section>' +
         '<section><h2>Plan mensual · redacción en tabla</h2>' + contenido + '</section>' +
         '</div>' +
@@ -685,9 +719,9 @@ export function adminPage() {
         '<section><h2>Ficha de onboarding</h2>' + formFicha() + '</section>' +
         '<section><h2>Onboarding · llamada, dossier de Ana e investigación</h2>' +
           '<div class="fichagrid" style="grid-template-columns:1fr;">' +
-          '<div><label>Web de la marca (URL) — el agente la lee para el análisis de presencia</label><input id="onb_web" value="' + esc((S.D.onboarding || {}).web || '') + '" placeholder="https://..."></div>' +
-          '<div><label>Call transcript — call de venta (Meet)</label>' +
-          '<div id="onb_drop" style="border:1.5px dashed var(--linea);border-radius:10px;padding:14px;text-align:center;color:var(--gris);font-size:13.5px;cursor:pointer;margin-bottom:8px;">' + ico('flecha') + ' Arrastra aquí el fichero de la transcripción (.txt · .md · .vtt · .srt) o pícalo para elegirlo — o pega el texto directamente abajo.</div>' +
+          '<div><label>Web de la marca (URL), el agente la lee para el análisis de presencia</label><input id="onb_web" value="' + esc((S.D.onboarding || {}).web || '') + '" placeholder="https://..."></div>' +
+          '<div><label>Call transcript, call de venta (Meet)</label>' +
+          '<div id="onb_drop" style="border:1.5px dashed var(--linea);border-radius:10px;padding:14px;text-align:center;color:var(--gris);font-size:13.5px;cursor:pointer;margin-bottom:8px;">' + ico('flecha') + ' Arrastra aquí el fichero de la transcripción (.txt · .md · .vtt · .srt) o pícalo para elegirlo, o pega el texto directamente abajo.</div>' +
           '<input type="file" id="onb_file" accept=".txt,.md,.vtt,.srt,.csv" style="display:none;">' +
           '<textarea id="onb_call" rows="10">' + esc((S.D.onboarding || {}).call_transcript || '') + '</textarea>' +
           '<div class="fb" id="onb_dropfb"></div></div>' +
@@ -766,7 +800,7 @@ export function adminPage() {
           if (r.name) S.D.client.name = r.name;
           if (r.email) S.D.client.email = r.email;
           $('#f_codigo').value = '';
-          fb('#f_accfb', r.codigo ? 'GUARDADO — nuevo código de acceso: ' + r.codigo + '  (cópialo ahora: no se volverá a mostrar)' : 'Contacto guardado', true);
+          fb('#f_accfb', r.codigo ? 'Guardado, nuevo código de acceso: ' + r.codigo + '  (cópialo ahora: no se volverá a mostrar)' : 'Contacto guardado', true);
         } catch (e) { fb('#f_accfb', e.message, false); }
       };
       $('#f_accsave').onclick = () => accSave(false);
@@ -786,13 +820,13 @@ export function adminPage() {
       const onbDrop = $('#onb_drop'), onbFile = $('#onb_file');
       const cargaTranscript = (f) => {
         if (!f) return;
-        if (!/\\.(txt|md|vtt|srt|csv)$/i.test(f.name)) { fb('#onb_dropfb', 'Solo texto plano (.txt · .md · .vtt · .srt) — para PDF o Word, abre el fichero y pega el texto abajo.', false); return; }
+        if (!/\\.(txt|md|vtt|srt|csv)$/i.test(f.name)) { fb('#onb_dropfb', 'Solo texto plano (.txt · .md · .vtt · .srt), para PDF o Word, abre el fichero y pega el texto abajo.', false); return; }
         const rd = new FileReader();
         rd.onload = () => {
           const ta = $('#onb_call');
           const txt = String(rd.result || '');
           ta.value = ta.value.trim() ? ta.value.replace(/\\s+$/, '') + '\\n\\n' + txt : txt;
-          fb('#onb_dropfb', f.name + ' cargado (' + txt.length + ' caracteres) — revisa y guarda', true);
+          fb('#onb_dropfb', f.name + ' cargado (' + txt.length + ' caracteres), revisa y guarda', true);
         };
         rd.readAsText(f);
       };
@@ -810,7 +844,7 @@ export function adminPage() {
         try {
           await guardarOnboarding();
           await api('/api/admin/client/' + S.cid + '/completar-ficha', { method: 'POST' });
-          abrirFicha(S.cid, 'Agente en marcha: propuesta de ficha en ≤5 min (runner cada 5 min) — aparecerá arriba para aplicar');
+          abrirFicha(S.cid, 'Agente en marcha: propuesta de ficha en ≤5 min (runner cada 5 min), aparecerá arriba para aplicar');
         } catch (e) { fb('#onb_fb', e.message, false); if (btn) btn.disabled = false; }
       };
       if ($('#ficha_run')) $('#ficha_run').onclick = (e) => completarFicha(e.currentTarget);
@@ -843,7 +877,7 @@ export function adminPage() {
           if (!r.ok) throw new Error(d.error || 'Error');
           const s = document.getElementById('thfb_' + id);
           if (s) s.innerHTML = ico('check') + ' diseño subido (' + Math.round((d.size || 0) / 1024) + ' KB)';
-          fb('#t_fb', 'Diseño de thumbnail guardado — el upload lo fija al publicar', true);
+          fb('#t_fb', 'Diseño de thumbnail guardado, el upload lo fija al publicar', true);
         } catch (e) { fb('#t_fb', e.message, false); }
         b.disabled = false; b.textContent = 'Subir diseño';
       });
@@ -856,7 +890,7 @@ export function adminPage() {
         prop.disabled = true; prop.textContent = 'Generando…';
         try {
           const r = await api('/api/admin/propose/' + S.cid, {method:'POST'});
-          fb('#t_fb', r.propuestas + ' propuestas para ' + r.mes + ' (basadas en: ' + r.ganadoras.join(' / ') + ') — revísalas en la tabla', true);
+          fb('#t_fb', r.propuestas + ' propuestas para ' + r.mes + ' (basadas en: ' + r.ganadoras.join(' / ') + '), revísalas en la tabla', true);
           const d = await api('/api/admin/client/' + S.cid); S.D = d; renderCliente();
         } catch (e) { fb('#t_fb', e.message, false); prop.disabled = false; prop.innerHTML = ico('rayo') + ' Proponer mes siguiente'; }
       };
@@ -892,7 +926,7 @@ export function adminPage() {
       let prop = null;
       try { prop = JSON.parse(c.ficha_propuesta || ''); } catch (e) {}
       if (!prop || typeof prop !== 'object' || Array.isArray(prop)) {
-        box.innerHTML = '<p style="color:var(--rojo);">Propuesta ilegible — descártala y pide una nueva al agente.</p>' +
+        box.innerHTML = '<p style="color:var(--rojo);">Propuesta ilegible, descártala y pide una nueva al agente.</p>' +
           '<p style="margin-top:10px;"><button class="btn sec mini" id="fp_descartar" style="color:var(--rojo);border-color:var(--rojo);">' + ico('x') + ' Descartar propuesta</button></p>';
         $('#fp_descartar').onclick = () => decidirPropuestaFicha('descartar');
         return;
@@ -903,7 +937,7 @@ export function adminPage() {
         '<div style="margin-bottom:12px;"><label>' + esc(lbl[k] || k) + '</label>' +
         '<div style="padding:8px 0;font-size:15px;white-space:pre-wrap;">' + esc(String(prop[k] || '').trim() || '—') + '</div></div>').join('');
       box.innerHTML =
-        '<p style="font-size:15px;">El agente propuso contenido para la ficha a partir del transcript de venta, el form de Ana y el onboarding. <b>Al aplicar solo se rellenan los campos vacíos</b> — lo que ya tenga valor se conserva.</p>' +
+        '<p style="font-size:15px;">El agente propuso contenido para la ficha a partir del transcript de venta, el form de Ana y el onboarding. <b>Al aplicar solo se rellenan los campos vacíos</b>, lo que ya tenga valor se conserva.</p>' +
         (prop.updated_at ? '<p class="hint" style="margin-top:0;">Recibida el ' + esc(String(prop.updated_at)) + ' (UTC)</p>' : '') +
         filas +
         '<div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap;">' +
@@ -918,7 +952,7 @@ export function adminPage() {
       try {
         const r = await api('/api/admin/client/' + S.cid + '/ficha/' + accion, { method: 'POST' });
         if (accion === 'aplicar') {
-          abrirFicha(S.cid, 'Propuesta aplicada: ' + (r.aplicadas || []).length + ' campo(s) rellenado(s)' + ((r.conservadas || []).length ? ' — ' + r.conservadas.length + ' conservado(s) porque ya tenían valor' : ''));
+          abrirFicha(S.cid, 'Propuesta aplicada: ' + (r.aplicadas || []).length + ' campo(s) rellenado(s)' + ((r.conservadas || []).length ? ', ' + r.conservadas.length + ' conservado(s) porque ya tenían valor' : ''));
         } else {
           abrirFicha(S.cid, 'Propuesta descartada');
         }
@@ -965,13 +999,13 @@ export function adminPage() {
       if (!box) return;
       const estado = S.D.client.referentes_estado || '';
       if (estado === '' || !S.D.client.referentes_propuestos) {
-        box.innerHTML = '<p style="color:var(--gris);">Sin propuesta aún. Circuito de arranque: «Completar ficha» (en Onboarding o en el centro de mandos) → aplica la ficha → «Buscar referentes» — el agente investigador propone 3 fiables que van a análisis profundo + mapa de hasta 5 del nicho, y se valida aquí.</p>';
+        box.innerHTML = '<p style="color:var(--gris);">Sin propuesta aún. Circuito de arranque: «Completar ficha» (en Onboarding o en el centro de mandos) → aplica la ficha → «Buscar referentes», el agente investigador propone 3 fiables que van a análisis profundo + mapa de hasta 5 del nicho, y se valida aquí.</p>';
         return;
       }
       if (!S.ref.data) S.ref.data = parseReferentes(S.D.client.referentes_propuestos);
       const d = S.ref.data;
       if (!d) {
-        box.innerHTML = '<p style="color:var(--rojo);">Propuesta ilegible — descártala y pide una nueva al agente.</p>' +
+        box.innerHTML = '<p style="color:var(--rojo);">Propuesta ilegible, descártala y pide una nueva al agente.</p>' +
           '<p style="margin-top:10px;"><button class="btn sec mini" id="ref_descartar" style="color:var(--rojo);border-color:var(--rojo);">' + ico('x') + ' Descartar propuesta</button></p>';
         const rd = $('#ref_descartar'); if (rd) rd.onclick = descartarReferentes;
         return;
@@ -987,7 +1021,7 @@ export function adminPage() {
           '<td>' + esc(x.nombre || '') + '</td>' +
           '<td><a class="reflink" target="_blank" rel="noopener" href="' + esc(refUrl(x.handle)) + '">perfil</a></td></tr>';
         box.innerHTML =
-          '<p style="font-size:15px;color:#12855A;">' + ico('check') + ' Referentes aprobados — fijados para el análisis de guiones y la skill del nicho.</p>' +
+          '<p style="font-size:15px;color:var(--esmeralda);">' + ico('check') + ' Referentes aprobados, fijados para el análisis de guiones y la skill del nicho.</p>' +
           '<label style="margin-top:12px;">Fiables (análisis profundo)</label>' +
           '<div class="scrollx"><table><thead><tr><th style="width:18%;">Handle</th><th style="width:12%;">Plataforma</th><th style="width:30%;">Perfil</th><th style="width:40%;">Por qué es fiable</th></tr></thead><tbody>' +
           d.fiables.map(filaRef).join('') + '</tbody></table></div>' +
@@ -1030,15 +1064,15 @@ export function adminPage() {
         '</div>';
       box.innerHTML =
         (estado === 'propuesta'
-          ? '<p style="font-size:15px;">Propuesta del agente investigador — los <b>fiables</b> van a análisis profundo; el <b>mapa</b> da el panorama del nicho. Edita, añade o quita antes de aprobar.</p>'
+          ? '<p style="font-size:15px;">Propuesta del agente investigador, los <b>fiables</b> van a análisis profundo; el <b>mapa</b> da el panorama del nicho. Edita, añade o quita antes de aprobar.</p>'
           : '<p style="font-size:15px;">Editando los referentes aprobados.</p>') +
-        '<label style="margin-top:14px;">Fiables (análisis profundo — máx. 3)</label>' +
+        '<label style="margin-top:14px;">Fiables (análisis profundo, máx. 3)</label>' +
         d.fiables.map(cardF).join('') +
         (d.fiables.length < 3 ? '<p style="margin-top:6px;"><button class="btn sec mini" id="ref_addf">+ Añadir fiable</button></p>' : '') +
         '<label style="margin-top:16px;">Mapa del nicho (hasta 5)</label>' +
         (d.mapa.length ? d.mapa.map(cardM).join('') : '<p style="color:var(--gris);font-size:14px;">Vacío.</p>') +
         (d.mapa.length < 5 ? '<p style="margin-top:6px;"><button class="btn sec mini" id="ref_addm">+ Añadir al mapa</button></p>' : '') +
-        '<label style="margin-top:16px;">Webs del nicho (0-6 — alimentan la investigación)</label>' +
+        '<label style="margin-top:16px;">Webs del nicho (0-6, alimentan la investigación)</label>' +
         ((d.webs || []).length ? d.webs.map(cardW).join('') : '<p style="color:var(--gris);font-size:14px;">Vacío.</p>') +
         ((d.webs || []).length < 6 ? '<p style="margin-top:6px;"><button class="btn sec mini" id="ref_addw">+ Añadir web</button></p>' : '') +
         '<div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap;">' +
@@ -1156,7 +1190,7 @@ export function adminPage() {
         const emergentes = Array.isArray(dem.temas_emergentes) ? dem.temas_emergentes : [];
         const nMen = (x) => esc(String((x === 0 || x) ? x : '—'));
         if (demanda.length) {
-          html += '<label style="margin-top:12px;">Demanda destilada — de más a menos repetida</label>' +
+          html += '<label style="margin-top:12px;">Demanda destilada, de más a menos repetida</label>' +
             '<div class="scrollx"><table><thead><tr><th style="width:38%;">Tema</th><th style="width:12%;">Tipo</th><th style="width:10%;">Menciones</th><th style="width:20%;">Citas</th><th style="width:20%;">Uso sugerido</th></tr></thead><tbody>' +
             demanda.map((x) => '<tr><td><b>' + esc(x.tema || '') + '</b>' + (x.por_que ? '<div class="hint">' + esc(x.por_que) + '</div>' : '') + '</td>' +
               '<td class="rend">' + esc(x.tipo || '—') + '</td><td class="rend">' + nMen(x.menciones) + '</td>' +
@@ -1234,10 +1268,10 @@ export function adminPage() {
         '<label style="margin-top:12px;">Diagnóstico del nicho</label>' +
         campo('Deseo', diag.deseo_dominante) + campo('Awareness', diag.awareness) + campo('Sofisticación', diag.sofisticacion) + campo('Evidencia', diag.evidencia) +
         (piezas.length
-          ? '<label style="margin-top:16px;">Piezas del top (' + piezas.length + ') — anatomía</label>' +
+          ? '<label style="margin-top:16px;">Piezas del top (' + piezas.length + '), anatomía</label>' +
             '<div class="scrollx"><table><thead><tr><th style="width:13%;">Pieza</th><th style="width:21%;">Tipo de hook</th><th style="width:11%;">Estructura</th><th style="width:15%;">CTA</th><th style="width:26%;">Tema / para quién (why)</th><th style="width:14%;">Métricas</th></tr></thead><tbody>' +
             piezas.map(filaPieza).join('') + '</tbody></table></div>'
-          : '<p class="hint" style="margin-top:10px;">Sin piezas desglosadas en este informe (el material no traía guiones/visuales suficientes — mira los huecos).</p>') +
+          : '<p class="hint" style="margin-top:10px;">Sin piezas desglosadas en este informe (el material no traía guiones/visuales suficientes, mira los huecos).</p>') +
         (est.length
           ? '<label style="margin-top:16px;">Estructuras que se repiten</label>' +
             '<div class="scrollx"><table><thead><tr><th style="width:16%;">Nombre</th><th style="width:44%;">Esqueleto</th><th style="width:26%;">Ejemplo</th><th style="width:14%;">Fuentes</th></tr></thead><tbody>' +
@@ -1266,7 +1300,7 @@ export function adminPage() {
       if (!S.fcl || S.fcl.raw !== raw) S.fcl = { raw: raw, data: parseForense(raw), edit: false };
       const d = S.fcl.data;
       if (!d) {
-        box.innerHTML = '<p style="color:var(--rojo);">Desglose ilegible — descártalo para que el ciclo lo regenere.</p>' +
+        box.innerHTML = '<p style="color:var(--rojo);">Desglose ilegible, descártalo para que el ciclo lo regenere.</p>' +
           (estado === 'propuesta' ? '<p style="margin-top:10px;"><button class="btn sec mini" id="fcl_desc" style="color:var(--rojo);border-color:var(--rojo);">' + ico('x') + ' Descartar</button></p>' : '') +
           '<div class="fb" id="fcl_fb"></div>';
         const rd0 = $('#fcl_desc'); if (rd0) rd0.onclick = descartarForense;
@@ -1280,11 +1314,11 @@ export function adminPage() {
       const tipsVal = (k) => (Array.isArray(tips[k]) ? tips[k] : []);
       const editando = estado === 'propuesta' || (S.fcl && S.fcl.edit);
       const chip = (t, col) => '<span class="tipochip" style="border-color:' + col + ';color:' + col + ';">' + t + '</span>';
-      const estLinea = estado === 'propuesta' ? chip('PROPUESTA — pendiente de tu aprobación', '#B8860B')
-        : estado === 'aprobada' ? chip('APROBADA — alimenta al redactor', '#12855A')
+      const estLinea = estado === 'propuesta' ? chip('Propuesta, pendiente de tu aprobación', 'var(--oro)')
+        : estado === 'aprobada' ? chip('Aprobada, alimenta al redactor', 'var(--esmeralda)')
         : estado === 'descartada' ? chip('DESCARTADA', 'var(--gris)')
         : chip('SIN RESOLVER', 'var(--gris)');
-      const COL_V = { fuerte: '#12855A', medio: '#B8860B', debil: '#726329', 'débil': '#726329', flojo: '#f97316' };
+      const COL_V = { fuerte: 'var(--esmeralda)', medio: 'var(--oro)', debil: 'var(--bronce)', 'débil': 'var(--bronce)', flojo: 'var(--naranja)' };
       const chipVerdicto = (x) => { if (!x) return ''; const col = COL_V[String(x).toLowerCase()] || 'var(--gris)'; return '<span class="tipochip" style="border-color:' + col + ';color:' + col + ';">' + esc(String(x).toUpperCase()) + '</span>'; };
       const filaVid = (v) => {
         const h = v.hook || {}, es = v.estructura_guion || v.estructura || {}, ct = v.cta || {};
@@ -1300,7 +1334,7 @@ export function adminPage() {
             piezaCampos(v).map(([l, x]) => campo(l, x)).join('') + '</details></td></tr>';
       };
       const tipsHtml = editando
-        ? '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">' + TIPS_ORDEN.map(([k, lbl]) => '<div><label>' + lbl + '</label><textarea id="fcl_t_' + k + '" rows="3" style="min-height:64px;" placeholder="Una instrucción por línea (con su — fuente: [C#])">' + esc(tipsVal(k).join('\\n')) + '</textarea></div>').join('') + '</div>'
+        ? '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">' + TIPS_ORDEN.map(([k, lbl]) => '<div><label>' + lbl + '</label><textarea id="fcl_t_' + k + '" rows="3" style="min-height:64px;" placeholder="Una instrucción por línea (con su, fuente: [C#])">' + esc(tipsVal(k).join('\\n')) + '</textarea></div>').join('') + '</div>'
         : TIPS_ORDEN.map(([k, lbl]) => tipsVal(k).length
             ? '<label style="margin-top:12px;">' + lbl + '</label>' + tipsVal(k).map((t) => '<div class="refitem">' + esc(t) + '</div>').join('')
             : '').join('');
@@ -1317,7 +1351,7 @@ export function adminPage() {
         (mat.avisos ? '<p class="hint">Avisos: ' + esc(mat.avisos) + '</p>' : '') +
         (met.universo ? '<p class="hint" style="margin-top:6px;">Universo: ' + esc(met.universo) + (met.top ? ' · Top: ' + esc(met.top) : '') + (met.criterio ? ' · Criterio: ' + esc(met.criterio) : '') + '</p>' : '') +
         (vids.length
-          ? '<label style="margin-top:14px;">Vídeos analizados (' + vids.length + ') — anatomía</label>' +
+          ? '<label style="margin-top:14px;">Vídeos analizados (' + vids.length + '), anatomía</label>' +
             '<div class="scrollx"><table><thead><tr><th style="width:15%;">Pieza</th><th style="width:27%;">Tipo de hook</th><th style="width:13%;">Estructura</th><th style="width:18%;">CTA</th><th style="width:15%;">Métricas</th></tr></thead><tbody>' +
             vids.map(filaVid).join('') + '</tbody></table></div>'
           : '<p style="color:var(--gris);margin-top:10px;">Sin vídeos con transcripción en esta propuesta (mira los huecos).</p>') +
@@ -1339,7 +1373,7 @@ export function adminPage() {
           S.D.client.experiencia_tips = JSON.stringify(tipsOut);
           S.fcl = null;
           renderForenseCliente();
-          fb('#fcl_fb', 'Tips aprobados — ya alimentan al redactor y al perfil', true);
+          fb('#fcl_fb', 'Tips aprobados, ya alimentan al redactor y al perfil', true);
         } catch (e) { fb('#fcl_fb', e.message, false); }
       };
       const ed = $('#fcl_edit');
@@ -1357,7 +1391,7 @@ export function adminPage() {
         S.D.client.experiencia_tips = '';
         S.fcl = null;
         renderForenseCliente();
-        fb('#fcl_fb', 'Propuesta descartada — el pipeline sigue con el perfil', true);
+        fb('#fcl_fb', 'Propuesta descartada, el pipeline sigue con el perfil', true);
       } catch (e) { fb('#fcl_fb', e.message, false); }
     }
     // ================= CENTRO DE MANDOS (2026-10-02) =================
@@ -1368,11 +1402,11 @@ export function adminPage() {
     // Máquina de estados: '' → recoleccion → informe → perfil → playbook → estrategia →
     // redaccion → plan_propuesto → plan_enviado → forense (vuelve a '' al cerrar el ciclo).
     const ETAPA_EST = {
-      hecha: { col: '#12855A', icono: 'check', lbl: 'HECHA' },
-      en_curso: { col: '#B8860B', icono: 'refresco', lbl: 'EN CURSO' },
-      pendiente: { col: 'var(--gris-suave)', icono: '', lbl: 'PENDIENTE' },
-      bloqueada: { col: 'var(--gris)', icono: 'candado', lbl: 'BLOQUEADA' },
-      error: { col: 'var(--rojo)', icono: 'alerta', lbl: 'ERROR' },
+      hecha: { col: 'var(--esmeralda)', icono: 'check', lbl: 'Hecha' },
+      en_curso: { col: 'var(--oro)', icono: 'refresco', lbl: 'En curso' },
+      pendiente: { col: 'var(--gris-suave)', icono: '', lbl: 'Pendiente' },
+      bloqueada: { col: 'var(--gris)', icono: 'candado', lbl: 'Bloqueada' },
+      error: { col: 'var(--rojo)', icono: 'alerta', lbl: 'Error' },
     };
     const ACCION_ICO = { analizar: 'rayo', reintentar: 'refresco', autorizar: 'check', enviar: 'flecha', mesa: 'ojo', referentes: 'usuario', forense: 'ojo', 'completar-ficha': 'rayo', 'buscar-referentes': 'usuario', ficha: 'ojo', ponderaciones: 'grafico' };
     // Tabs de la ficha por áreas (2026-10-09): activa un pane, guarda la elección y re-mide
@@ -1403,7 +1437,7 @@ export function adminPage() {
       const c = S.D.client;
       const estado = M.client.pipeline_status || '';
       const esError = (M.client.pipeline_note || '').indexOf('ERROR:') === 0;
-      const colChip = esError ? 'var(--rojo)' : (['plan_enviado', 'forense'].indexOf(estado) !== -1 ? '#12855A' : (estado ? '#B8860B' : 'var(--gris)'));
+      const colChip = esError ? 'var(--rojo)' : (['plan_enviado', 'forense'].indexOf(estado) !== -1 ? 'var(--esmeralda)' : (estado ? 'var(--oro)' : 'var(--gris)'));
       const etapas = (M.etapas || []).map((e) => {
         const d = ETAPA_EST[e.estado] || ETAPA_EST.pendiente;
         return '<div class="etapa ' + esc(e.estado) + '"' + (e.note ? ' title="' + esc(e.note) + '"' : '') + '>' +
@@ -1415,7 +1449,7 @@ export function adminPage() {
       const botonAcc = acc && acc.tipo !== 'forense'
         ? '<button class="btn" id="mnd_accion" data-tipo="' + esc(acc.tipo) + '">' + ico(ACCION_ICO[acc.tipo] || 'flecha') + ' ' + esc(acc.label) + '</button>' +
           (acc.note ? '<span class="hint" style="margin:0;">' + esc(acc.note) + '</span>' : '')
-        : (acc && acc.tipo === 'forense' ? '<span class="hint" style="margin:0;">Ciclo en revisión forense — se cierra al aprobar todos los análisis.</span>' : '');
+        : (acc && acc.tipo === 'forense' ? '<span class="hint" style="margin:0;">Ciclo en revisión forense, se cierra al aprobar todos los análisis.</span>' : '');
       const puedeArrancar = !!(acc && acc.tipo === 'analizar');
       const mesa = M.mesa || {}, fore = M.forense || {}, q = mesa.quincena;
       box.innerHTML =
@@ -1443,9 +1477,9 @@ export function adminPage() {
             ((S.D.recoleccion || []).length
               ? '<label style="margin-top:16px;">Tareas de recolección</label>' +
                 (S.D.recoleccion || []).map((r) => {
-                  const col = r.estado === 'hecha' ? '#12855A' : '#B8860B';
-                  return '<div class="refitem"><span class="tipochip" style="border-color:' + col + ';color:' + col + ';">' + (r.estado === 'hecha' ? 'HECHA' : 'PENDIENTE') + '</span>' +
-                    (r.tipo === 'cliente' ? ' <span class="tipochip" style="border-color:var(--tinta);">CLIENTE</span>' : '') + esc(r.handle) +
+                  const col = r.estado === 'hecha' ? 'var(--esmeralda)' : 'var(--oro)';
+                  return '<div class="refitem"><span class="tipochip" style="border-color:' + col + ';color:' + col + ';">' + (r.estado === 'hecha' ? 'Hecha' : 'Pendiente') + '</span>' +
+                    (r.tipo === 'cliente' ? ' <span class="tipochip" style="border-color:var(--tinta);">Cliente</span>' : '') + esc(r.handle) +
                     (r.plataforma ? ' <span class="hint" style="display:inline;">' + esc(r.plataforma) + '</span>' : '') +
                     (r.url ? ' <a class="reflink" target="_blank" rel="noopener" href="' + esc(r.url) + '">' + esc(r.url) + '</a>' : '') + '</div>';
                 }).join('')
@@ -1455,7 +1489,7 @@ export function adminPage() {
         '<div class="row c3" style="margin-top:16px;align-items:end;">' +
           '<div><label>Palabra clave para auto-link UTM</label><input id="pipe_kw" value="' + esc(c.kw_default || '') + '" placeholder="p. ej. mentoría madrid"></div>' +
           '<div><button class="btn sec" id="pipe_kwsave">Guardar kw</button></div><div></div></div>' +
-        '<p class="hint">Si hay kw definida, cada toma aprobada genera/reutiliza automáticamente su link /l/{slug} con UTM (campaign=kw · content=video_ref) — ver panel Atribución.</p>' +
+        '<p class="hint">Si hay kw definida, cada toma aprobada genera/reutiliza automáticamente su link /l/{slug} con UTM (campaign=kw · content=video_ref), ver panel Atribución.</p>' +
         '<div class="fb" id="mnd_fb"></div><div class="fb" id="pipe_fb2"></div>';
       // cabecera de la ficha (2026-10-09): el estado del pipeline, visible de un vistazo
       const hc = $('#pipechip');
@@ -1474,7 +1508,7 @@ export function adminPage() {
         }
         if (tipo === 'reintentar') {
           await renderMandos();
-          fb('#mnd_fb', 'Estado actualizado — el runner reintenta la etapa solo (cron */5).', true);
+          fb('#mnd_fb', 'Estado actualizado, el runner reintenta la etapa solo (cron */5).', true);
           return;
         }
         if (tipo === 'autorizar') { irA('#estrbox'); fb('#mnd_fb', 'Revisa y confirma la estrategia en «Estrategia de cliente» para autorizar la redacción.', true); return; }
@@ -1485,7 +1519,7 @@ export function adminPage() {
           ba.disabled = true;
           try {
             await api('/api/admin/client/' + S.cid + '/completar-ficha', { method: 'POST' });
-            abrirFicha(S.cid, 'Agente en marcha: propuesta de ficha en ≤5 min — llegará arriba para aplicar (si quieres adjuntar el transcript antes, usa el dropbox de «Onboarding»)');
+            abrirFicha(S.cid, 'Agente en marcha: propuesta de ficha en ≤5 min, llegará arriba para aplicar (si quieres adjuntar el transcript antes, usa el dropbox de «Onboarding»)');
           } catch (e) { fb('#mnd_fb', e.message, false); ba.disabled = false; }
           return;
         }
@@ -1493,12 +1527,12 @@ export function adminPage() {
           ba.disabled = true;
           try {
             await api('/api/admin/client/' + S.cid + '/buscar-referentes', { method: 'POST' });
-            abrirFicha(S.cid, 'Agente investigador en marcha: propuesta de referentes en ≤5 min — se aprueba en «Referentes del nicho»');
+            abrirFicha(S.cid, 'Agente investigador en marcha: propuesta de referentes en ≤5 min, se aprueba en «Referentes del nicho»');
           } catch (e) { fb('#mnd_fb', e.message, false); ba.disabled = false; }
           return;
         }
         if (tipo === 'ficha') { irA('#fpropbox'); fb('#mnd_fb', 'Revisa la propuesta de ficha de arriba: Aplicar o Descartar.', true); return; }
-        if (tipo === 'ponderaciones') { irA('#pondbox'); fb('#mnd_fb', 'Revisa la propuesta y confirma en «Ponderaciones de la quincena» — la redacción no corre hasta confirmar.', true); return; }
+        if (tipo === 'ponderaciones') { irA('#pondbox'); fb('#mnd_fb', 'Revisa la propuesta y confirma en «Ponderaciones de la quincena», la redacción no corre hasta confirmar.', true); return; }
         if (tipo === 'mesa') { location.hash = 'mesa/' + S.cid; return; }
         if (tipo === 'enviar') {
           const q2 = (S.mandos && S.mandos.mesa && S.mandos.mesa.quincena) || null;
@@ -1526,7 +1560,7 @@ export function adminPage() {
       if (pm) pm.onclick = async () => {
         try {
           await api('/api/admin/client/' + S.cid + '/material', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ material: $('#pipe_material').value }) });
-          fb('#pipe_fb', 'Material guardado — servible para el agente', true);
+          fb('#pipe_fb', 'Material guardado, servible para el agente', true);
         } catch (e) { fb('#pipe_fb', e.message, false); }
       };
       const pk = $('#pipe_kwsave');
@@ -1551,13 +1585,13 @@ export function adminPage() {
       if (!S.estr) S.estr = { medios: medios.slice() };
       const est = c.estrategia_estado || '';
       const estChip = est === 'confirmada'
-        ? '<span class="tipochip" id="estr_estchip" style="border-color:#12855A;color:#12855A;">CONFIRMADA</span>'
+        ? '<span class="tipochip" id="estr_estchip" style="border-color:var(--esmeralda);color:var(--esmeralda);">Confirmada</span>'
         : est === 'propuesta'
-          ? '<span class="tipochip" id="estr_estchip" style="border-color:#B8860B;color:#B8860B;">PROPUESTA DEL AGENTE</span>'
-          : '<span class="tipochip" id="estr_estchip" style="border-color:var(--gris);color:var(--gris);">SIN ESTRATEGIA</span>';
+          ? '<span class="tipochip" id="estr_estchip" style="border-color:var(--oro);color:var(--oro);">Propuesta del agente</span>'
+          : '<span class="tipochip" id="estr_estchip" style="border-color:var(--gris);color:var(--gris);">Sin estrategia</span>';
       box.innerHTML =
         '<div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;">' + estChip +
-        (est === 'propuesta' ? '<span class="hint" style="margin:0;">Propuesta del agente precargada — revísala; al guardar queda confirmada.</span>' : '') + '</div>' +
+        (est === 'propuesta' ? '<span class="hint" style="margin:0;">Propuesta del agente precargada, revísala; al guardar queda confirmada.</span>' : '') + '</div>' +
         '<label style="margin-top:16px;">Medios</label>' +
         '<div id="estrchips" style="margin:4px 0 10px;"></div>' +
         '<div class="row c3" style="align-items:end;">' +
@@ -1583,7 +1617,7 @@ export function adminPage() {
             body: JSON.stringify({ medios: S.estr.medios, funnel: $('#estr_funnel').value, confirmar: true }) });
           S.D.client.estrategia_estado = 'confirmada';
           const chip = $('#estr_estchip');
-          if (chip) { chip.textContent = 'CONFIRMADA'; chip.style.borderColor = '#12855A'; chip.style.color = '#12855A'; }
+          if (chip) { chip.textContent = 'Confirmada'; chip.style.borderColor = 'var(--esmeralda)'; chip.style.color = 'var(--esmeralda)'; }
           fb('#estr_fb', 'Estrategia guardada y confirmada', true);
         } catch (e) { fb('#estr_fb', e.message, false); }
       };
@@ -1593,7 +1627,7 @@ export function adminPage() {
       if (!box) return;
       box.innerHTML = MEDIOS_BASE.concat(S.estr.medios.filter((m) => MEDIOS_BASE.indexOf(m) === -1)).map((m) => {
         const on = S.estr.medios.indexOf(m) !== -1;
-        return '<button type="button" data-estrchip="' + esc(m) + '" style="border:1.5px solid ' + (on ? 'var(--tinta)' : 'var(--linea)') + ';background:' + (on ? '#E4E0D8' : '#fff') + ';color:' + (on ? 'var(--tinta)' : 'var(--gris)') + ';border-radius:999px;padding:6px 14px;margin:0 8px 8px 0;font-family:Inter,Arial,sans-serif;font-size:12px;cursor:pointer;">' + (on ? ico('check') + ' ' : '+ ') + esc(m) + '</button>';
+        return '<button type="button" data-estrchip="' + esc(m) + '" style="border:1.5px solid ' + (on ? 'var(--tinta)' : 'var(--linea)') + ';background:' + (on ? 'var(--hueso)' : 'var(--papel)') + ';color:' + (on ? 'var(--tinta)' : 'var(--gris)') + ';border-radius:999px;padding:6px 14px;margin:0 8px 8px 0;font-size:12px;cursor:pointer;">' + (on ? ico('check') + ' ' : '+ ') + esc(m) + '</button>';
       }).join('');
       box.querySelectorAll('[data-estrchip]').forEach((b) => b.onclick = () => {
         const m = b.dataset.estrchip;
@@ -1643,10 +1677,10 @@ export function adminPage() {
     // texto blanco salvo medio-fuerte (azul claro → texto oscuro #0f172a, regla del contrato).
     // La leyenda, los puntos de casilla y los chips de estado usan estos mismos colores.
     const POND_EST = {
-      fuerte: { col: '#1d4ed8', fg: '#ffffff', lbl: 'FUERTE' },
-      medio_fuerte: { col: '#60a5fa', fg: '#0f172a', lbl: 'MEDIO-FUERTE' },
-      medio: { col: '#22c55e', fg: '#ffffff', lbl: 'MEDIO' },
-      flojo: { col: '#f97316', fg: '#ffffff', lbl: 'FLOJO' },
+      fuerte: { col: 'var(--pond-fuerte)', fg: 'var(--papel)', lbl: 'Fuerte' },
+      medio_fuerte: { col: 'var(--pond-medio-fuerte)', fg: 'var(--pond-tinta)', lbl: 'Medio-fuerte' },
+      medio: { col: 'var(--pond-medio)', fg: 'var(--papel)', lbl: 'Medio' },
+      flojo: { col: 'var(--pond-flojo)', fg: 'var(--papel)', lbl: 'Flojo' },
     };
     const pondNum = (n) => ((n === 0 || n) && !isNaN(Number(n))) ? Number(n).toFixed(2).replace('.', ',') : '—';
     const pondCelda = (r, k) => {
@@ -1673,13 +1707,13 @@ export function adminPage() {
       const d = POND_EST[est];
       return d
         ? '<span class="tipochip" style="background:' + d.col + ';border-color:' + d.col + ';color:' + d.fg + ';">' + d.lbl + '</span>'
-        : '<span class="tipochip" style="border-color:var(--linea);color:var(--gris-suave);">SIN CLASIFICAR</span>';
+        : '<span class="tipochip" style="border-color:var(--linea);color:var(--gris-suave);">Sin clasificar</span>';
     };
     const pondCeldaHtml = (r, k) => {
       const c = pondCelda(r, k);
       if (!c.tipo && !c.extra && !c.grupo) return '<span style="color:var(--gris-suave);">—</span>';
       const d = POND_EST[c.est];
-      const col = d ? d.col : '#E4E0D8';
+      const col = d ? d.col : 'var(--hueso)';
       const fg = d ? d.fg : 'var(--gris)';
       return '<span class="pondcel" style="background:' + col + ';color:' + fg + ';">' +
         (c.tipo ? '<b>' + esc(c.tipo) + '</b>' : '') +
@@ -1725,7 +1759,7 @@ export function adminPage() {
           (r.verbatim && r.verbatim !== fila ? '<br><span class="hint">' + esc(String(r.verbatim).slice(0, 120)) + '</span>' : '') +
           (r.refs ? '<br><span class="hint">' + esc(String(r.refs)) + '</span>' : '') + '</td>' +
         '<td class="rend">' + (esDm ? '—' : men) + '</td>' +
-        '<td class="rend">' + (esDm ? men : '<span class="tipochip" style="border-color:var(--linea);color:var(--gris-suave);">' + ico('candado', 11) + ' FASE 2</span>') + '</td>' +
+        '<td class="rend">' + (esDm ? men : '<span class="tipochip" style="border-color:var(--linea);color:var(--gris-suave);">' + ico('candado', 11) + ' Fase 2</span>') + '</td>' +
         '<td>' + pondChipEst(String(r.estado || pondEstadoFila(r))) + '</td>' +
         pondPeso('comunidad', fila, ['demanda'], r.peso_propuesto, r.peso_manual) + '</tr>';
     };
@@ -1743,20 +1777,20 @@ export function adminPage() {
       const conf = est === 'confirmada';
       const porFirmar = conf || est === 'cambios_pendientes';
       const chip = conf
-        ? '<span class="tipochip" style="border-color:#12855A;color:#12855A;">CONFIRMADA</span>'
+        ? '<span class="tipochip" style="border-color:var(--esmeralda);color:var(--esmeralda);">Confirmada</span>'
         : (est === 'cambios_pendientes'
-          ? '<span class="tipochip" style="border-color:#B8860B;color:#B8860B;">CAMBIOS POR FIRMAR</span>'
+          ? '<span class="tipochip" style="border-color:var(--oro);color:var(--oro);">Cambios por firmar</span>'
           : (est === 'propuesta'
-            ? '<span class="tipochip" style="border-color:#B8860B;color:#B8860B;">PROPUESTA — POR CONFIRMAR</span>'
-            : '<span class="tipochip" style="border-color:var(--gris);color:var(--gris);">SIN PROPUESTA</span>'));
+            ? '<span class="tipochip" style="border-color:var(--oro);color:var(--oro);">Propuesta por confirmar</span>'
+            : '<span class="tipochip" style="border-color:var(--gris);color:var(--gris);">Sin propuesta</span>'));
       const huecosHtml = huecos.length
-        ? '<label style="margin-top:16px;">Huecos declarados (lo que no consta — no se rellena)</label>' +
+        ? '<label style="margin-top:16px;">Huecos declarados (lo que no consta, no se rellena)</label>' +
           huecos.map((h) => '<div class="refitem" style="font-size:14px;">' + esc(typeof h === 'string' ? h : JSON.stringify(h)) + '</div>').join('')
         : '';
       let html = '<div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;">' + chip +
         (R.quincena ? '<span class="rend">quincena ' + esc(String(R.quincena)) + '</span>' : '') +
         '<span class="hint" style="margin:0;">' + (conf
-          ? 'Confirmada — la redacción corre con esta fórmula. Si tocas pesos, «Aprobar cambios» la vuelve a firmar.'
+          ? 'Confirmada, la redacción corre con esta fórmula. Si tocas pesos, «Aprobar cambios» la vuelve a firmar.'
           : 'Revisa la propuesta, corrige a mano los pesos que quieras y confirma: hasta entonces el runner no redacta (gate).') + '</span></div>';
       // sin filas que ponderar no hay nada que confirmar: guía + huecos, sin mezcla ni botones
       if (!matriz.length && !ofertas.length && !perf.length && !comu.length) {
@@ -1765,7 +1799,7 @@ export function adminPage() {
         const que = { ficha: 'aplicar la propuesta de ficha', referentes: 'aprobar los referentes', recoleccion: 'entregar material (los posts de los referentes)', informe: 'revisar el informe de nicho', forense_cliente: 'aprobar los tips del desglose de sus vídeos', perfil: 'revisar el perfil de voz', playbook: 'revisar el playbook', estrategia: 'confirmar la estrategia', redaccion: 'la redacción en curso' }[pe] || '';
         box.innerHTML = html +
           '<div style="margin-top:14px;border:1px dashed var(--linea);border-radius:10px;padding:16px;">' +
-            '<p style="font-size:15px;margin:0;"><b>La matriz aún no existe para este cliente</b> — y es lo correcto: la etapa <b>ponderaciones</b> corre en el runner entre la estrategia confirmada y la redacción, y necesita antes el informe de nicho, la forense del cliente, la audiencia y la estrategia. En cuanto corra, aparecerá aquí con sus colores y podrás cambiar cada peso a mano.</p>' +
+            '<p style="font-size:15px;margin:0;"><b>La matriz aún no existe para este cliente</b>, y es lo correcto: la etapa <b>ponderaciones</b> corre en el runner entre la estrategia confirmada y la redacción, y necesita antes el informe de nicho, la forense del cliente, la audiencia y la estrategia. En cuanto corra, aparecerá aquí con sus colores y podrás cambiar cada peso a mano.</p>' +
             (pe ? '<p style="margin:10px 0 0;font-size:14px;">Ahora el pipeline está en: <b>' + esc(PIPELINE[pe] || pe) + '</b>' + (que ? ' → le toca ' + esc(que) + '.' : '') + '</p>' : '') +
             '<p style="margin:12px 0 0;">' + (destino ? '<button class="btn sec mini" id="pond_goto">Ir a lo que toca ahora</button>' : '') +
               '<span class="hint" style="margin-left:10px;">Mientras tanto, la anatomía de los referentes (hooks/temas/CTAs en tabla) está en <b>Análisis</b>.</span></p>' +
@@ -1778,7 +1812,7 @@ export function adminPage() {
         '<span><span class="ponddot" style="background:' + POND_EST[k].col + ';"></span>' + POND_EST[k].lbl + '</span>').join('') + '</div>';
       const thRef = '<thead><tr><th>Referente / pieza</th><th>Hook</th><th>Tema</th><th>CTA</th><th>Estado</th><th>Propuesta</th><th>Manual</th></tr></thead>';
       html += matriz.length
-        ? '<label style="margin-top:16px;">Matriz de nicho — referentes × hook / tema / CTA</label>' + leyenda +
+        ? '<label style="margin-top:16px;">Matriz de nicho, referentes × hook / tema / CTA</label>' + leyenda +
           '<div class="pondwrap"><table class="pondtable">' + thRef + '<tbody>' + matriz.map((r) => pondFilaRef(r, 'nicho')).join('') + '</tbody></table></div>'
         : '';
       // familias temáticas: grupos_tema del contrato; si el worker no las sirve, se derivan de
@@ -1800,7 +1834,7 @@ export function adminPage() {
             (g.refs ? '<div class="hint">' + esc(Array.isArray(g.refs) ? g.refs.join(' · ') : String(g.refs)) + '</div>' : '') + '</div>').join('')
         : '';
       html += ofertas.length
-        ? '<label style="margin-top:16px;">Estrategia — ofertas vivas de la quincena</label>' +
+        ? '<label style="margin-top:16px;">Estrategia, ofertas vivas de la quincena</label>' +
           '<div class="pondwrap"><table class="pondtable"><thead><tr><th>Oferta</th><th>Origen</th><th>Propuesta</th><th>Manual</th></tr></thead><tbody>' +
           ofertas.map((r) => {
             const fila = String(r.nombre || r.oferta || r.fila || r.titulo || '');
@@ -1811,14 +1845,14 @@ export function adminPage() {
           }).join('') + '</tbody></table></div>'
         : '';
       html += perf.length
-        ? '<label style="margin-top:16px;">Performance del cliente — sus vídeos que ya validan hook / tema / CTA</label>' + leyenda +
+        ? '<label style="margin-top:16px;">Performance del cliente, sus vídeos que ya validan hook / tema / CTA</label>' + leyenda +
           '<div class="pondwrap"><table class="pondtable">' + thRef + '<tbody>' + perf.map((r) => pondFilaRef(r, 'performance')).join('') + '</tbody></table></div>'
         : '';
       html += comu.length
-        ? '<label style="margin-top:16px;">Comunidad — lo que pide, de más a menos repetido</label>' +
+        ? '<label style="margin-top:16px;">Comunidad, lo que pide, de más a menos repetido</label>' +
           '<div class="pondwrap"><table class="pondtable"><thead><tr><th>Tema demandado</th><th>Comentarios</th><th>DMs</th><th>Estado</th><th>Propuesta</th><th>Manual</th></tr></thead><tbody>' +
           comu.map((r) => pondFilaComu(r)).join('') + '</tbody></table></div>' +
-          '<p class="hint">Los DMs llegan en fase 2 (permisos Meta: Business Verification) — la columna queda visible y deshabilitada.</p>'
+          '<p class="hint">Los DMs llegan en fase 2 (permisos Meta: Business Verification), la columna queda visible y deshabilitada.</p>'
         : '';
       // mezcla: columnas del worker (clients.mezcla_cliente valor 0-1 + mezcla_manual flag 0|1);
       // se tolera también {mezcla:{propuesta,manual}} por si la ruta la normaliza así
@@ -1828,7 +1862,7 @@ export function adminPage() {
       const mzEsManual = (Number(R.mezcla_manual) === 1 || R.mezcla_manual === true || !!(MZ && (MZ.manual === 0 || MZ.manual)));
       const mzMan = mzEsManual ? mzVal : null;
       const mzProp = mzEsManual ? null : mzVal;
-      html += '<label style="margin-top:18px;">Mezcla de la quincena — peso de cliente ↔ nicho</label>' +
+      html += '<label style="margin-top:18px;">Mezcla de la quincena, peso de cliente ↔ nicho</label>' +
         '<div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;">' +
         '<input class="pondmz" id="pond_mezcla" type="number" min="0" max="1" step="0.05" value="' + (mzMan === null ? '' : esc(String(mzMan))) + '" placeholder="' + (mzProp === null ? '0,60' : esc(String(mzProp).replace('.', ','))) + '">' +
         '<span class="hint" style="margin:0;">0 = todo nicho, 1 = todo cliente' +
@@ -1840,7 +1874,7 @@ export function adminPage() {
         ? '<label style="margin-top:18px;">Fórmula final de la quincena (la que recibe el redactor)</label>' +
           '<div style="font-size:14.5px;line-height:1.6;white-space:pre-wrap;border:1px solid var(--linea);border-radius:10px;padding:14px;background:var(--crema);">' + esc(fTxt) + '</div>' +
           (R.formula_ts ? '<p class="hint">firmada: ' + esc(String(R.formula_ts)) + '</p>' : '') +
-          (F && (F.peso_propuesto === 0 || F.peso_propuesto || F.peso_manual === 0 || F.peso_manual) ? '<p class="hint">ponderación de la fórmula — propuesta: ' + pondNum(F.peso_propuesto) + ' · manual: ' + pondNum(F.peso_manual) + '</p>' : '')
+          (F && (F.peso_propuesto === 0 || F.peso_propuesto || F.peso_manual === 0 || F.peso_manual) ? '<p class="hint">ponderación de la fórmula, propuesta: ' + pondNum(F.peso_propuesto) + ' · manual: ' + pondNum(F.peso_manual) + '</p>' : '')
         : '';
       html += huecosHtml;
       html += '<p style="margin-top:18px;"><button class="btn sec" id="pond_guardar">Guardar manuales</button>' +
@@ -1869,7 +1903,7 @@ export function adminPage() {
         g.disabled = true;
         try {
           await api('/api/admin/client/' + S.cid + '/ponderaciones', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(recoge()) });
-          fb('#pond_fb', 'Manuales guardados — el manual manda sobre la propuesta', true);
+          fb('#pond_fb', 'Manuales guardados, el manual manda sobre la propuesta', true);
           renderPonderaciones();
         } catch (e) { fb('#pond_fb', e.message, false); g.disabled = false; }
       };
@@ -1879,7 +1913,7 @@ export function adminPage() {
         cf.disabled = true;
         try {
           await api('/api/admin/client/' + S.cid + '/ponderaciones/confirmar', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(recoge()) });
-          fb('#pond_fb', 'Ponderaciones confirmadas — redacción desbloqueada (el runner redacta en ≤5 min)', true);
+          fb('#pond_fb', 'Ponderaciones confirmadas, redacción desbloqueada (el runner redacta en ≤5 min)', true);
           renderPonderaciones();
           renderMandos();
         } catch (e) { fb('#pond_fb', e.message, false); cf.disabled = false; }
@@ -1891,14 +1925,14 @@ export function adminPage() {
       const soc = $('#socialbox');
       if (!soc) return;
       soc.innerHTML = S.social && S.social.connection
-        ? '<p style="font-size:15px;">Cuenta <b>' + esc(S.social.connection.username || S.social.connection.ig_user_id) + '</b> conectada — caduca el ' + esc(S.social.connection.token_exp) + '.</p>' +
+        ? '<p style="font-size:15px;">Cuenta <b>' + esc(S.social.connection.username || S.social.connection.ig_user_id) + '</b> conectada, caduca el ' + esc(S.social.connection.token_exp) + '.</p>' +
           '<p style="margin-top:10px;"><button class="btn mini" id="socdel" style="background:var(--rojo);border-color:var(--rojo);">Desconectar</button> ' +
           '<a class="btn sec mini" style="text-decoration:none;" href="/api/ig/connect?client=' + S.cid + '">Renovar vía OAuth</a></p>'
         : '<div class="row c3">' +
           '<div><label>Token de larga duración</label><input id="soc_token" placeholder="EAAG… (60 días)"></div>' +
           '<div><label>IG user ID <span style="color:var(--gris);">(opcional)</span></label><input id="soc_igid" placeholder="auto con token de IG Login"></div>' +
-          '<div><label>&nbsp;</label><button class="btn" id="soc_save">Conectar</button></div></div>' +
-          '<p class="hint">Token rápido de tu propia cuenta: developers.facebook.com → app → Instagram → API setup with Instagram login → Generate token, y pégalo aquí (el portal resuelve ID y usuario). Guía completa: negocio/sistema-contenido-marcas/CONECTAR-IG-CLIENTE.md — el token se valida contra Meta antes de guardarse (cifrado en reposo).</p>' +
+          '<div style="align-self:end;"><button class="btn" id="soc_save">Conectar</button></div></div>' +
+          '<p class="hint">Token rápido de tu propia cuenta: developers.facebook.com → app → Instagram → API setup with Instagram login → Generate token, y pégalo aquí (el portal resuelve ID y usuario). Guía completa: negocio/sistema-contenido-marcas/CONECTAR-IG-CLIENTE.md, el token se valida contra Meta antes de guardarse (cifrado en reposo).</p>' +
           '<p style="margin-top:10px;"><a class="btn sec mini" style="text-decoration:none;" href="/api/ig/connect?client=' + S.cid + '">Conectar vía Instagram (OAuth)</a>' +
           '<span class="hint" style="margin-left:10px;">Requiere IG_APP_ID/IG_APP_SECRET configurados (post-App Review).</span></p>';
       const sd = $('#socdel');
@@ -1910,7 +1944,7 @@ export function adminPage() {
         try {
           const r = await api('/api/admin/social/' + S.cid, {method:'POST', headers:{'content-type':'application/json'},
             body: JSON.stringify({token: $('#soc_token').value.trim(), ig_user_id: $('#soc_igid').value.trim()})});
-          fb('#f_fb', 'Instagram conectada (' + r.username + ') — caduca ' + r.caduca, true);
+          fb('#f_fb', 'Instagram conectada (' + r.username + '), caduca ' + r.caduca, true);
           cargarSocial();
         } catch (e) { fb('#f_fb', e.message, false); }
       };
@@ -1925,7 +1959,7 @@ export function adminPage() {
       }
       box.innerHTML =
         (st === 'confirmed'
-          ? '<p style="color:#12855A;font-size:14px;margin-bottom:10px;">' + ico('check') + ' Estilo confirmado — se aplica a todos los guiones.</p>'
+          ? '<p style="color:var(--esmeralda);font-size:14px;margin-bottom:10px;">' + ico('check') + ' Estilo confirmado, se aplica a todos los guiones.</p>'
           : '<p style="color:var(--rojo);font-size:14px;margin-bottom:10px;">' + ico('alerta') + ' Propuesta pendiente de confirmar en la llamada.</p>') +
         '<video controls preload="metadata" src="/api/admin/style-ref/' + S.cid + '" style="width:100%;max-width:480px;border-radius:10px;background:var(--tinta);aspect-ratio:16/9;"></video>' +
         '<label style="display:block;margin-top:16px;">Propuesta de estilo para este cliente</label>' +
@@ -1933,7 +1967,7 @@ export function adminPage() {
         '<div style="display:flex;gap:10px;margin-top:10px;flex-wrap:wrap;">' +
         '<button class="btn" id="stylesave">Guardar propuesta</button>' +
         '<button class="btn sec" id="styleconfirm">' + ico('check') + ' Confirmar estilo</button></div>' +
-        '<p class="hint">Se confirma en la llamada de onboarding — a partir de ahí el guión sigue este estilo por defecto.</p>' +
+        '<p class="hint">Se confirma en la llamada de onboarding, a partir de ahí el guión sigue este estilo por defecto.</p>' +
         '<div class="fb" id="style_fb"></div>';
       $('#stylesave').onclick = async () => {
         try {
@@ -1990,7 +2024,7 @@ export function adminPage() {
       }
       const d = await api('/api/admin/client/' + S.cid); S.D = d; S.dirty = {}; S.newRows = [];
       renderCliente();
-      fb('#t_fb', n + ' pieza(s) guardadas' + (fallos ? ' — ' + fallos + ' sin guardar (falta día o título)' : ''), !fallos);
+      fb('#t_fb', n + ' pieza(s) guardadas' + (fallos ? ', ' + fallos + ' sin guardar (falta día o título)' : ''), !fallos);
     }
 
     // ================= VISTA ATRIBUCIÓN (kw → vídeo → link con UTM · winners) =================
@@ -2043,7 +2077,7 @@ export function adminPage() {
       $('#at_client').onchange = (e) => rellenarPiezas(e.target.value);
       $('#at_new').onclick = async () => {
         const video_ref = $('#at_piece').value, kw = $('#at_kw').value.trim(), destino = $('#at_destino').value.trim();
-        if (!video_ref) return fb('#at_fb', 'El cliente no tiene piezas con vídeo — crea una primero', false);
+        if (!video_ref) return fb('#at_fb', 'El cliente no tiene piezas con vídeo, crea una primero', false);
         if (!kw) return fb('#at_fb', 'La kw es obligatoria (alimenta utm_campaign)', false);
         if (!(destino.startsWith('http://') || destino.startsWith('https://'))) return fb('#at_fb', 'Destino debe ser una URL http(s)', false);
         try {
@@ -2053,7 +2087,7 @@ export function adminPage() {
             '<p style="margin-top:12px;"><span class="hint">Link corto:</span> <span class="mono" id="at_url">' + esc(r.url) + '</span> ' +
             '<button class="btn sec mini" id="at_copy">Copiar</button></p>';
           $('#at_copy').onclick = () => copiarPortapapeles(r.url, '#at_fb');
-          fb('#at_fb', 'Link creado — pégalo en el caption/bio del vídeo ' + esc(r.final_url), true);
+          fb('#at_fb', 'Link creado, pégalo en el caption/bio del vídeo ' + esc(r.final_url), true);
           S.attr = await api('/api/admin/attribucion');
           pintaTablas(S.attr);
         } catch (e) { fb('#at_fb', e.message, false); }
@@ -2069,7 +2103,7 @@ export function adminPage() {
             // href → final_url (destino real): pinchar aquí no infla el contador de clicks del link corto
             '<td><a class="reflink" href="' + esc(l.final_url) + '" target="_blank" rel="noopener">' + esc(corto(l)) + '</a></td>' +
             '<td class="rend">' + (l.clicks || 0) + '</td><td class="rend">' + esc(String(l.created_at).slice(0, 16)) + '</td></tr>').join('') + '</table>'
-        : '<p style="color:var(--gris);">Sin links aún — crea el primero arriba.</p>';
+        : '<p style="color:var(--gris);">Sin links aún, crea el primero arriba.</p>';
       $('#twinners').innerHTML = A.winners.length
         ? '<table><tr><th>Cliente</th><th>Vídeo</th><th>Kw</th><th>Conversiones</th><th>Revenue</th><th>€/1k vistas</th><th>Nota del gestor</th></tr>' +
           A.winners.map((w) => '<tr><td><b>' + esc(w.client_name) + '</b></td><td class="mono">' + esc(w.video_ref) + '</td>' +
@@ -2078,9 +2112,9 @@ export function adminPage() {
             '<td>' + (w.piece_id
               ? '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;"><input data-nota="' + w.piece_id + '" value="' + esc(w.gestor_nota || '') + '" placeholder="¿por qué funcionó?" style="min-width:200px;max-width:340px;">' +
                 '<button class="btn sec mini" data-notasave="' + w.piece_id + '" title="Guardar nota">' + ico('check') + '</button></div>'
-              : '<span class="rend">— sin pieza vinculada</span>') + '</td></tr>').join('') + '</table>' +
-          '<p class="hint">€/1k vistas = revenue ÷ vistas × 1000, con las views de la pieza en Análisis. Sin métricas de la pieza, «—». La nota del gestor alimenta al agente redactor (contexto de qué funciona).</p>'
-        : '<p style="color:var(--gris);">Sin winners aún — los trae el sync de n8n (winners-sync).</p>';
+              : '<span class="rend">Sin pieza vinculada</span>') + '</td></tr>').join('') + '</table>' +
+          '<p class="hint">€/1k vistas = revenue ÷ vistas × 1000, con las views de la pieza en Análisis. Sin métricas de la pieza, sin dato. La nota del gestor alimenta al agente redactor (contexto de qué funciona).</p>'
+        : '<p style="color:var(--gris);">Sin winners aún, los trae el sync de n8n (winners-sync).</p>';
       // P2: guardado de la nota del gestor (PATCH /api/admin/pieces/:id/gestor-nota)
       document.querySelectorAll('[data-notasave]').forEach((b) => b.onclick = async () => {
         const pid = b.dataset.notasave;
@@ -2122,7 +2156,7 @@ export function adminPage() {
       const T = S.stripe || {};
       if (!T.setup) {
         box.innerHTML =
-          '<p style="color:var(--rojo);font-size:14.5px;">El setup de Stripe no está hecho todavía — no hay payment links que enseñar.</p>' +
+          '<p style="color:var(--rojo);font-size:14.5px;">El setup de Stripe no está hecho todavía, no hay payment links que enseñar.</p>' +
           '<p style="margin-top:10px;"><button class="btn" id="pago_setup">Ejecutar setup de Stripe</button>' +
           '<span class="hint" style="margin-left:12px;">Crea el producto, los 4 prices y los 4 payment links (idempotente). Tarda unos segundos.</span></p>' +
           '<div class="fb" id="pago_fb"></div>';
@@ -2138,7 +2172,7 @@ export function adminPage() {
         };
         return;
       }
-      const CHIP = { pagado: ['#12855A', 'PAGADO'], pendiente: ['#B8860B', 'PENDIENTE'], '': ['var(--gris)', 'SIN ESTADO'] };
+      const CHIP = { pagado: ['var(--esmeralda)', 'Pagado'], pendiente: ['var(--oro)', 'Pendiente'], '': ['var(--gris)', 'Sin estado'] };
       const [col, lbl] = CHIP[fila.pago_status] || CHIP[''];
       const planSel = fila.pago_plan || '';
       box.innerHTML =
@@ -2148,11 +2182,11 @@ export function adminPage() {
           (fila.pago_promo ? '<span class="rend">promo: ' + esc(fila.pago_promo) + '</span>' : '') + '</div>' +
         filasLinks() +
         '<div class="row c3 mb">' +
-          '<div><label>Plan elegido</label><select id="pago_plan"><option value="">— sin plan —</option>' +
+          '<div><label>Plan elegido</label><select id="pago_plan"><option value="">Sin plan</option>' +
             PLAN_ORDEN.map((k) => '<option value="' + k + '"' + (planSel === k ? ' selected' : '') + '>' + PLAN_LBL[k] + '</option>').join('') + '</select></div>' +
           '<div><label>Promo usada (opcional)</label><input id="pago_promo" value="' + esc(fila.pago_promo || '') + '" placeholder="p. ej. ANA"></div>' +
           '<div><label>Estado del pago</label><select id="pago_status">' +
-            '<option value=""' + ((fila.pago_status || '') === '' ? ' selected' : '') + '>— sin estado —</option>' +
+            '<option value=""' + ((fila.pago_status || '') === '' ? ' selected' : '') + '>Sin estado</option>' +
             '<option value="pendiente"' + (fila.pago_status === 'pendiente' ? ' selected' : '') + '>Pendiente</option>' +
             '<option value="pagado"' + (fila.pago_status === 'pagado' ? ' selected' : '') + '>Pagado</option></select></div></div>' +
         '<p><button class="btn" id="pago_save">Guardar estado del pago</button></p>' +
@@ -2221,11 +2255,11 @@ export function adminPage() {
     // del gestor como contexto del redactor) o edición manual en la tabla de la ficha.
     const MESES_ADM = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
     const REV_CHIP = {
-      pendiente: ['#B8860B', 'PENDIENTE'],
-      aprobado: ['#12855A', 'APROBADA'],
-      rechazado: ['var(--rojo)', 'RECHAZADA'],
+      pendiente: ['var(--oro)', 'Pendiente'],
+      aprobado: ['var(--esmeralda)', 'Aprobada'],
+      rechazado: ['var(--rojo)', 'Rechazada'],
     };
-    const DOT_STAGE = { educar: '#8A867D', entretener: '#C0392B', conectar: '#413326', convertir: '#B8860B' };
+    const DOT_STAGE = { educar: 'var(--piedra)', entretener: 'var(--rojo)', conectar: 'var(--tinta)', convertir: 'var(--oro)' };
     const hoyMadrid = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Madrid' });
     async function abrirMesa(cid) {
       S.view = 'mesa'; S.cid = null; S.D = null; S.lid = null; S.lead = null;
@@ -2270,7 +2304,7 @@ export function adminPage() {
           '<span class="rend"><b>' + mesa.aprobadas + '/' + mesa.total + '</b> aprobadas' + (mesa.pendientes ? ' · ' + mesa.pendientes + ' pendientes' : '') + (mesa.rechazadas ? ' · ' + mesa.rechazadas + ' rechazadas' : '') + '</span>' +
           (mesa.otras_q ? '<span class="rend">(' + mesa.otras_q + ' sin aprobar en otra quincena)</span>' : '') +
           ((m.M.reescrituras_pendientes || 0) ? '<span class="rend">' + ico('refresco') + ' <b>' + m.M.reescrituras_pendientes + '</b> reescritura(s) en cola del escritor</span>' : '')
-        : '<span class="rend">Sin quincena propuesta — el cliente no tiene piezas.</span>';
+        : '<span class="rend">Sin quincena propuesta, el cliente no tiene piezas.</span>';
       const puedeEnviar = !!(q && mesa.total && !mesa.sin_aprobar);
       // calendario quincenal (mismo dibujo que renderCal del cliente, filtrado a la Q propuesta)
       const [y, mm] = m.mes;
@@ -2292,7 +2326,7 @@ export function adminPage() {
           ps.map((p) => {
             const rc = REV_CHIP[p.review_status] || REV_CHIP.pendiente;
             return '<div class="pieza' + (p.id === m.sel ? ' sel' : '') + '" data-mesa="' + p.id + '" title="' + esc(p.title) + '">' +
-              '<span class="dot" style="background:' + (DOT_STAGE[p.stage] || '#999') + '"></span>' + esc(corto(p.title)) +
+              '<span class="dot" style="background:' + (DOT_STAGE[p.stage] || 'var(--gris)') + '"></span>' + esc(corto(p.title)) +
               '<span class="st" style="color:' + rc[0] + ';">' + rc[1] + '</span></div>';
           }).join('') + '</div>';
       }
@@ -2307,15 +2341,15 @@ export function adminPage() {
         const temaP = String(sel.tema || '').slice(0, 70);
         const chipsPieza = (sel.hook_tipo || temaP || sel.cta_tipo || sel.accion_estrategia)
           ? '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px;">' +
-            (sel.hook_tipo ? '<span class="tipochip" style="border-color:#2A6BA8;color:#2A6BA8;">HOOK ' + esc(sel.hook_tipo) + '</span>' : '') +
+            (sel.hook_tipo ? '<span class="tipochip" style="border-color:var(--azul);color:var(--azul);">HOOK ' + esc(sel.hook_tipo) + '</span>' : '') +
             (temaP ? '<span class="tipochip" style="border-color:var(--linea);color:var(--gris);">TEMA ' + esc(temaP) + '</span>' : '') +
-            (sel.cta_tipo ? '<span class="tipochip" style="border-color:#B8860B;color:#B8860B;">CTA ' + esc(sel.cta_tipo) + '</span>' : '') +
+            (sel.cta_tipo ? '<span class="tipochip" style="border-color:var(--oro);color:var(--oro);">CTA ' + esc(sel.cta_tipo) + '</span>' : '') +
             (sel.accion_estrategia ? '<span class="rend">acción de estrategia: <b>' + esc(sel.accion_estrategia) + '</b></span>' : '') +
             '</div>'
           : '';
         const razonesHtml = Object.keys(raz).length
           ? '<div class="fichagrid" style="grid-template-columns:1fr 1fr;gap:10px;margin-top:14px;">' +
-            ['hook', 'tema', 'tono', 'cta'].map((k) => '<div><label>' + k + ' — hipótesis de la IA</label><div style="font-size:14px;padding:6px 0;">' + esc(raz[k] || '—') + '</div></div>').join('') + '</div>'
+            ['hook', 'tema', 'tono', 'cta'].map((k) => '<div><label>' + k + ', hipótesis de la IA</label><div style="font-size:14px;padding:6px 0;">' + esc(raz[k] || '—') + '</div></div>').join('') + '</div>'
           : '';
         // Lead magnet anclado (PLAN-CAMPANAS-DM): si esta pieza ya tiene campaña (por video_ref,
         // sin distinguir CF-0042 de CF_0042), chip con su embudo; si no, form para anclar una.
@@ -2328,18 +2362,19 @@ export function adminPage() {
             '<option value="' + mg.id + '">' + esc(mg.nombre) + ' (' + (MAG_LBL[mg.tipo] || mg.tipo) + ')</option>').join('') + '</optgroup>').join('');
         const magnetBloque = campPieza
           ? '<div style="margin-top:16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;border:1px solid var(--linea);border-radius:10px;padding:12px 14px;">' +
-              '<span class="tipochip" style="border-color:#12855A;color:#12855A;">' + ico('magnet') + ' ' + esc(campPieza.keyword) + ' → ' + esc(campPieza.magnet_nombre || '') + '</span>' +
+              '<span class="tipochip" style="border-color:var(--esmeralda);color:var(--esmeralda);">' + ico('magnet') + ' ' + esc(campPieza.keyword) + '</span>' +
+              '<span class="rend">magnet: ' + esc(campPieza.magnet_nombre || '') + '</span>' +
               '<span class="rend">campaña anclada · ' + (campPieza.interacciones || 0) + ' interacciones · ' + (campPieza.descargas || 0) + ' descargas</span>' +
-              '<button class="btn sec mini" id="mesa_vercamp" style="margin-left:auto;">Ver en Campañas →</button>' +
+              '<button class="btn sec mini" id="mesa_vercamp" style="margin-left:auto;">Ver en Campañas</button>' +
             '</div>'
           : '<div style="margin-top:16px;">' +
               '<button class="btn sec mini" id="mesa_magnet">' + ico('magnet') + ' Adjuntar Lead Magnet (crea la campaña del CTA)</button>' +
               '<div id="mesa_magnetform" style="display:none;margin-top:12px;border:1px dashed var(--linea);border-radius:10px;padding:16px;">' +
                 '<div class="row c3 mb">' +
-                  '<div><label>Lead magnet (los del cliente y los nuestros)</label><select id="mm_mag">' + (optsMagnets || '<option value="">(sin magnets — créalos en Campañas)</option>') + '</select></div>' +
+                  '<div><label>Lead magnet (los del cliente y los nuestros)</label><select id="mm_mag">' + (optsMagnets || '<option value="">(sin magnets, créalos en Campañas)</option>') + '</select></div>' +
                   '<div><label>Keyword (lo que comenta el CTA del guion)</label><input id="mm_kw" placeholder="SISTEMA" style="text-transform:uppercase;"></div>' +
-                  '<div><label>Autoenvío DM</label><select id="mm_auto"><option value="0">Apagado (manual — sin App Review)</option><option value="1">Encendido</option></select></div></div>' +
-                '<div class="mb"><label>Mensaje del DM (usa {LINK} donde va el enlace)</label><textarea id="mm_txt" style="min-height:52px;">¡Anotado! Te mando el recurso ahora mismo — {LINK}</textarea></div>' +
+                  '<div><label>Autoenvío DM</label><select id="mm_auto"><option value="0">Apagado (manual, sin App Review)</option><option value="1">Encendido</option></select></div></div>' +
+                '<div class="mb"><label>Mensaje del DM (usa {LINK} donde va el enlace)</label><textarea id="mm_txt" style="min-height:52px;">¡Anotado! Te mando el recurso ahora mismo, escribe {LINK}</textarea></div>' +
                 '<div class="row c3 mb">' +
                   '<div style="grid-column:span 2;"><label>Follow-up (opcional)</label><input id="mm_futxt" placeholder="¿Pudiste ver el recurso? Cualquier duda me dices"></div>' +
                   '<div><label>Enviar a las… (horas)</label><input id="mm_fuh" type="number" min="1" max="168" value="24"></div></div>' +
@@ -2364,13 +2399,13 @@ export function adminPage() {
           '<div style="margin-top:14px;"><label>Guión palabra por palabra</label><div style="font-size:15px;line-height:1.6;white-space:pre-wrap;border:1px solid var(--linea);border-radius:10px;padding:14px;background:var(--crema);max-height:420px;overflow:auto;">' + esc(sel.script || '—') + '</div></div>' +
           razonesHtml +
           magnetBloque +
-          '<div style="margin-top:16px;"><label>Nota para el escritor (viaja con la pieza — feedback para reescribir o contexto para la próxima redacción)</label><textarea id="mesa_nota" rows="2" placeholder="qué cambiar y por qué — el escritor la lee al reescribir o al redactar">' + esc(sel.gestor_nota || '') + '</textarea></div>' +
+          '<div style="margin-top:16px;"><label>Nota para el escritor (viaja con la pieza, feedback para reescribir o contexto para la próxima redacción)</label><textarea id="mesa_nota" rows="2" placeholder="qué cambiar y por qué, el escritor la lee al reescribir o al redactar">' + esc(sel.gestor_nota || '') + '</textarea></div>' +
           '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:14px;">' +
             '<button class="btn" id="mesa_ok">' + ico('check') + ' Aprobar</button>' +
             '<button class="btn sec" id="mesa_no" style="color:var(--rojo);border-color:var(--rojo);">' + ico('x') + ' Rechazar</button>' +
             '<button class="btn sec" id="mesa_fbesc">' + ico('refresco') + ' Feedback y reescribir</button>' +
             (sel.review_status === 'rechazado' ? '<button class="btn sec" id="mesa_reg">' + ico('refresco') + ' Regenerar (vuelve a la mesa)</button>' : '') +
-            '<button class="btn sec mini" id="mesa_tabla">Editar en la tabla →</button>' +
+            '<button class="btn sec mini" id="mesa_tabla">Editar en la tabla</button>' +
           '</div></section>';
       }
       $('#view').innerHTML =
@@ -2382,8 +2417,8 @@ export function adminPage() {
         '<div class="mesnav"><button id="pmesa">←</button><div class="m">' + MESES_ADM[mm - 1] + ' ' + y + '</div><button id="nmesa">→</button></div>' +
         '<div class="cal">' + cells + '</div>' +
         '<div class="leyenda">' + Object.keys(STAGE).map((k) => '<span><span class="dot" style="background:' + DOT_STAGE[k] + '"></span>' + STAGE[k] + '</span>').join('') +
-          '<span><span class="dot" style="background:#B8860B"></span>pendiente</span><span><span class="dot" style="background:#12855A"></span>aprobada</span><span><span class="dot" style="background:var(--rojo)"></span>rechazada</span></div>' +
-        (q ? '' : '<p class="hint" style="margin-top:12px;">Cuando la redacción proponga piezas, aparecerán aquí como PENDIENTES para que las apruebes.</p>') +
+          '<span><span class="dot" style="background:var(--oro)"></span>pendiente</span><span><span class="dot" style="background:var(--esmeralda)"></span>aprobada</span><span><span class="dot" style="background:var(--rojo)"></span>rechazada</span></div>' +
+        (q ? '' : '<p class="hint" style="margin-top:12px;">Cuando la redacción proponga piezas, aparecerán aquí como pendientes para que las apruebes.</p>') +
         '<div style="margin-top:22px;" id="mesa_detalle">' + detalle + '</div>' +
         '<div class="fb" id="mesa_fb"></div>';
       cablearMesa();
@@ -2424,7 +2459,7 @@ export function adminPage() {
         gn.disabled = true;
         try {
           await api('/api/admin/pieces/' + sel.id + '/guion-ok', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ok: false, nota: $('#mesa_nota').value }) });
-          await refescar('Pieza rechazada — usa Feedback y reescribir o edítala en la tabla');
+          await refescar('Pieza rechazada, usa Feedback y reescribir o edítala en la tabla');
         } catch (e) { gn.disabled = false; fb('#mesa_fb', e.message, false); }
       };
       // feedback-escritor (2026-10-03): guarda el aprendizaje y deja la reescritura en cola del
@@ -2432,11 +2467,11 @@ export function adminPage() {
       const gf = $('#mesa_fbesc');
       if (gf) gf.onclick = async () => {
         const feedback = ($('#mesa_nota') ? $('#mesa_nota').value : '').trim();
-        if (feedback.length < 10) return fb('#mesa_fb', 'Escribe el feedback en la nota (mínimo 10 caracteres): qué cambiar y por qué — es lo que leerá el escritor.', false);
+        if (feedback.length < 10) return fb('#mesa_fb', 'Escribe el feedback en la nota (mínimo 10 caracteres): qué cambiar y por qué, es lo que leerá el escritor.', false);
         gf.disabled = true;
         try {
           await api('/api/admin/pieces/' + sel.id + '/feedback-escritor', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ feedback }) });
-          await refescar('Aprendizaje guardado — el escritor reescribe en ≤5 min (runner */5); la pieza vuelve a la mesa');
+          await refescar('Aprendizaje guardado, el escritor reescribe en ≤5 min (runner */5); la pieza vuelve a la mesa');
         } catch (e) { gf.disabled = false; fb('#mesa_fb', e.message, false); }
       };
       const gr = $('#mesa_reg');
@@ -2446,7 +2481,7 @@ export function adminPage() {
         if (sel.razones && Object.keys(sel.razones).length) p.razones = sel.razones;
         try {
           await api('/api/admin/pieces', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_id: m.cid, pieces: [p], review: 'pendiente' }) });
-          await refescar('Pieza regenerada — vuelve a la mesa como pendiente (la nota del gestor viaja al redactor)');
+          await refescar('Pieza regenerada, vuelve a la mesa como pendiente (la nota del gestor viaja al redactor)');
         } catch (e) { gr.disabled = false; fb('#mesa_fb', e.message, false); }
       };
       const gt = $('#mesa_tabla');
@@ -2474,7 +2509,7 @@ export function adminPage() {
         const kw = $('#mm_kw').value.trim(), magnetId = Number($('#mm_mag').value);
         if (!kw) return fb('#mm_fb', 'La keyword es obligatoria (es lo que comenta quien vea el vídeo)', false);
         if (!magnetId) return fb('#mm_fb', 'Crea antes el lead magnet en Campañas → Biblioteca', false);
-        const mensajes = [{ paso: 'entrega', texto: $('#mm_txt').value.trim() || '¡Anotado! Te mando el recurso ahora mismo — {link}' }];
+        const mensajes = [{ paso: 'entrega', texto: $('#mm_txt').value.trim() || '¡Anotado! Te mando el recurso ahora mismo, escribe {link}' }];
         const futxt = $('#mm_futxt').value.trim();
         if (futxt) mensajes.push({ paso: 'followup', retraso_h: Number($('#mm_fuh').value) || 24, texto: futxt });
         mmc.disabled = true;
@@ -2483,7 +2518,7 @@ export function adminPage() {
             body: JSON.stringify({ client_id: m.cid, keyword: kw, magnet_id: magnetId, video_ref: sel.video_ref || '', mensajes, autoenvio: Number($('#mm_auto').value) }) });
           await cargarMesa();
           renderMesa();
-          fb('#mesa_fb', 'Campaña ' + kw + ' creada y anclada a ' + (sel.video_ref || 'la pieza') + ' — link: ' + r.link, true);
+          fb('#mesa_fb', 'Campaña ' + kw + ' creada y anclada a ' + (sel.video_ref || 'la pieza') + ', link: ' + r.link, true);
         } catch (e) { mmc.disabled = false; fb('#mm_fb', e.message, false); }
       };
     }
@@ -2514,7 +2549,7 @@ export function adminPage() {
       const m = p.metrics || {};
       const din = p.dinero || {};
       const apr = !!f.aprobada;
-      const colEstado = apr ? '#12855A' : (f.revisada ? '#B8860B' : 'var(--gris)');
+      const colEstado = apr ? 'var(--esmeralda)' : (f.revisada ? 'var(--oro)' : 'var(--gris)');
       const fila = (k, l) => '<div class="razgrid"><div class="rlbl">' + l + '</div>' +
         '<div style="font-size:14px;line-height:1.45;">' + esc(rz[k] || '—') + '</div>' +
         '<select class="vsel" data-fver="' + k + '" data-fpiece="' + p.piece_id + '">' +
@@ -2522,18 +2557,18 @@ export function adminPage() {
       const sinWinners = din.revenue === null || din.revenue === undefined;
       return '<div class="fcard' + (apr ? ' aprobada' : '') + '">' +
         '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">' +
-          '<span class="tipochip" style="border-color:' + colEstado + ';color:' + colEstado + ';">' + (apr ? 'APROBADA' : (f.revisada ? 'REVISADA' : 'PENDIENTE')) + '</span>' +
+          '<span class="tipochip" style="border-color:' + colEstado + ';color:' + colEstado + ';">' + (apr ? 'Aprobada' : (f.revisada ? 'Revisada' : 'Pendiente')) + '</span>' +
           '<span class="rend">' + esc(p.day) + ' · ' + esc(p.ciclo_label || p.ciclo || '') + '</span>' +
           '<span class="rend mono">' + esc(p.video_ref || '') + '</span>' +
           '<span class="rend">' + esc(STAGE[p.stage] || p.stage || '') + (p.format ? ' · ' + esc(p.format) : '') + '</span>' +
-          (p.razones_fuente === 'why' ? '<span class="rend">razones: sin IA — se usa el why</span>' : '') +
+          (p.razones_fuente === 'why' ? '<span class="rend">razones: sin IA, se usa el why</span>' : '') +
         '</div>' +
         '<div style="font-size:17px;margin:10px 0 6px;font-weight:500;">' + esc(p.title) + '</div>' +
         '<div class="metaline">' + ico('grafico') + ' ' + fmtK(m.views) + ' vistas · ' + fmtK(m.reach) + ' alcance · ' + fmtK(m.likes) + ' likes · ' + fmtK(m.comments) + ' comentarios' +
           '<span class="sep">·</span>' + ico('dinero') + ' ' + (sinWinners ? 'sin winners' : eur(din.revenue) + ' · ' + (din.conversions || 0) + ' conversiones' + (din.kw ? ' · kw ' + esc(din.kw) : '')) + '</div>' +
         '<div style="margin-top:14px;">' + fila('hook', 'hook') + fila('tema', 'tema') + fila('tono', 'tono') + fila('cta', 'cta') + '</div>' +
         '<div style="margin-top:14px;display:grid;grid-template-columns:1fr 1fr;gap:12px;">' +
-          '<div><label>Aprendizaje — se vuelca al playbook al aprobar</label><textarea id="for_ap_' + p.piece_id + '" rows="3" placeholder="qué funcionó y por qué, en una frase que la próxima redacción pueda usar">' + esc(f.aprendizaje || '') + '</textarea></div>' +
+          '<div><label>Aprendizaje, se vuelca al playbook al aprobar</label><textarea id="for_ap_' + p.piece_id + '" rows="3" placeholder="qué funcionó y por qué, en una frase que la próxima redacción pueda usar">' + esc(f.aprendizaje || '') + '</textarea></div>' +
           '<div><label>Nota interna (no va al playbook)</label><textarea id="for_nota_' + p.piece_id + '" rows="3" placeholder="contexto para Pablo/Ana">' + esc(f.nota || '') + '</textarea></div>' +
         '</div>' +
         '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px;">' +
@@ -2548,10 +2583,10 @@ export function adminPage() {
       const t = F.totales || {};
       const bloques = (F.clientes || []).map((c) => {
         const piezas = (c.piezas || []).map(tarjetaForense).join('');
-        const col = c.abierto ? '#B8860B' : '#12855A';
+        const col = c.abierto ? 'var(--oro)' : 'var(--esmeralda)';
         return '<section><h2>' + esc(c.name) + '</h2>' +
           '<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:16px;">' +
-            '<span class="tipochip" style="border-color:' + col + ';color:' + col + ';">' + (c.abierto ? 'CICLO ABIERTO' : 'CICLO CERRADO') + '</span>' +
+            '<span class="tipochip" style="border-color:' + col + ';color:' + col + ';">' + (c.abierto ? 'Ciclo abierto' : 'Ciclo cerrado') + '</span>' +
             '<span class="rend"><b>' + c.pendientes + '</b> pendientes · ' + c.aprobadas + ' aprobadas de ' + c.total + '</span>' +
             (c.pipeline_status ? '<span class="rend mono">pipeline: ' + esc(c.pipeline_status) + '</span>' : '') +
             '<button class="btn sec mini" data-fmesa="' + c.client_id + '">' + ico('calendario') + ' Ver su mesa</button>' +
@@ -2567,7 +2602,7 @@ export function adminPage() {
           '<input id="for_revisor" value="' + esc((S.forense && S.forense.revisor) || '') + '" placeholder="Ana" style="width:150px;"></span>' +
         '</div>' +
         '<p class="hint">Ventana: publicadas con métricas de los últimos ' + (F.ventana_dias || 60) + ' días. El revisor queda registrado en cada fila al guardar; al aprobar, el aprendizaje entra en el playbook del cliente (sección aprendizajes_validados) y la próxima redacción lo recibe.</p>' +
-        (bloques || '<p style="color:var(--gris);">Sin publicaciones con métricas en la ventana — nada que analizar todavía.</p>');
+        (bloques || '<p style="color:var(--gris);">Sin publicaciones con métricas en la ventana, nada que analizar todavía.</p>');
       cablearForense();
     }
     function cablearForense() {
@@ -2623,7 +2658,7 @@ export function adminPage() {
       renderCampanas();
     }
     const MAG_LBL = { pdf: 'PDF', doc: 'Doc', xls: 'Sheet', img: 'Img', link: 'Link', video: 'Vídeo', audio: 'Audio', file: 'Fichero' };
-    const CINT_LBL = { pendiente: ['PENDIENTE', 'var(--rojo)'], enviada: ['DM ENVIADO', 'var(--esmeralda)'], manual: ['ENTREGADA A MANO', 'var(--oro)'], error: ['ERROR', 'var(--rojo)'] };
+    const CINT_LBL = { pendiente: ['Pendiente', 'var(--rojo)'], enviada: ['DM enviado', 'var(--esmeralda)'], manual: ['Entregada a mano', 'var(--oro)'], error: ['Error', 'var(--rojo)'] };
     function renderCampanas() {
       const C = S.camp || { campanas: [], magnets: [], tracking: {} };
       const clientesOpt = S.clients.map((c) => '<option value="' + c.id + '">' + esc(c.name) + '</option>').join('');
@@ -2636,8 +2671,8 @@ export function adminPage() {
             '<div><label>Nombre del recurso</label><input id="mg_nombre" placeholder="Cómo ejecutamos los 7 eslabones"></div>' +
             '<div><label>Descripción (la ve en la landing)</label><input id="mg_desc" placeholder="Qué se lleva quien lo pide"></div></div>' +
           '<div class="row c3 mb">' +
-            '<div style="grid-column:span 2;"><label>Fichero (arrastra aquí — cualquier formato: pdf · doc · xls · imágenes · vídeos · zip…, ≤100 MB)</label>' +
-              '<div class="drop" id="mg_drop"><div class="d1">' + ico('subida') + '<span id="mg_drop_txt">Arrastra el fichero aquí o pulsa para elegirlo</span></div><div class="d2">pdf · word · excel · ppt · imágenes · vídeo · audio · zip — todo vale</div></div>' +
+            '<div style="grid-column:span 2;"><label>Fichero (arrastra aquí, cualquier formato: pdf · doc · xls · imágenes · vídeos · zip…, ≤100 MB)</label>' +
+              '<div class="drop" id="mg_drop"><div class="d1">' + ico('subida') + '<span id="mg_drop_txt">Arrastra el fichero aquí o pulsa para elegirlo</span></div><div class="d2">pdf · word · excel · ppt · imágenes · vídeo · audio · zip, todo vale</div></div>' +
               '<input type="file" id="mg_file" style="display:none;"></div>' +
             '<div><label>…o URL externa (si no hay fichero)</label><input id="mg_url" placeholder="https://..."></div></div>' +
           '<p><button class="btn" id="mg_new">Guardar magnet</button></p><div class="fb" id="mg_fb"></div>' +
@@ -2647,12 +2682,12 @@ export function adminPage() {
             '<div><label>Cliente</label><select id="cp_client">' + clientesOpt + '</select></div>' +
             '<div><label>Keyword (lo que comentan)</label><input id="cp_kw" placeholder="SISTEMA" style="text-transform:uppercase;"></div>' +
             '<div><label>Lead magnet</label><select id="cp_magnet"></select></div>' +
-            '<div><label>Vídeo de origen (alimentará utm_content)</label><select id="cp_vref"><option value="">(sin vídeo — DM genérico)</option></select></div></div>' +
-          '<div class="mb"><label>Mensaje del DM (usa {LINK} donde va el enlace)</label><textarea id="cp_txt" style="min-height:64px;" placeholder="¡Anotado! Te mando el recurso ahora mismo — {LINK}&#10;(si no te llega, revisa solicitudes de mensaje)"></textarea></div>' +
+            '<div><label>Vídeo de origen (alimentará utm_content)</label><select id="cp_vref"><option value="">(sin vídeo, DM genérico)</option></select></div></div>' +
+          '<div class="mb"><label>Mensaje del DM (usa {LINK} donde va el enlace)</label><textarea id="cp_txt" style="min-height:64px;" placeholder="¡Anotado! Te mando el recurso ahora mismo, escribe {LINK}&#10;(si no te llega, revisa solicitudes de mensaje)"></textarea></div>' +
           '<div class="row c4 mb">' +
-            '<div style="grid-column:span 2;"><label>Follow-up (opcional — texto que Ana envía después)</label><input id="cp_futxt" placeholder="¿Pudiste ver el recurso? Cualquier duda me dices"></div>' +
+            '<div style="grid-column:span 2;"><label>Follow-up (opcional, texto que Ana envía después)</label><input id="cp_futxt" placeholder="¿Pudiste ver el recurso? Cualquier duda me dices"></div>' +
             '<div><label>Enviar a las… (horas)</label><input id="cp_fuh" type="number" min="1" max="168" value="24"></div>' +
-            '<div><label>Autoenvío DM</label><select id="cp_auto"><option value="0">Apagado (manual — recomendado sin App Review)</option><option value="1">Encendido (private reply automático)</option></select></div></div>' +
+            '<div><label>Autoenvío DM</label><select id="cp_auto"><option value="0">Apagado (manual, recomendado sin App Review)</option><option value="1">Encendido (private reply automático)</option></select></div></div>' +
           '<p><button class="btn" id="cp_new">Crear campaña + link de atribución</button></p><div class="fb" id="cp_fb"></div></section>' +
         '<section><h2>Campañas</h2><div id="tcamp"></div><div id="camp_int"></div></section>' +
         '<section><h2>Tracking de la landing /m/</h2>' +
@@ -2663,7 +2698,7 @@ export function adminPage() {
           '<p style="margin-top:10px;"><button class="btn sec" id="tr_save">Guardar tracking</button></p>' +
           '<div class="fb" id="tr_fb"></div>' +
           '<p class="hint"><b>Meta Pixel</b>: Business Portfolio → Events Manager → Conectar fuentes de datos → Web → el ID (15-16 dígitos). Cuenta PageView + Lead (descarga) en la landing.<br>' +
-          '<b>GA4</b>: analytics.google.com → Admin → Crear propiedad «content.fuel» → Flujo de datos web (content-fuel.com) → el Measurement ID (G-XXX) cuenta visitas y magnet_download con las UTMs. El <b>API secret</b> (Admin → Flujo de datos → Measurement Protocol → Crear) activa los eventos que el navegador no ve: ig_interaction (comentario con la kw) y dm_sent (DM enviado, auto o manual) — el funnel completo dentro de GA4.</p></section>';
+          '<b>GA4</b>: analytics.google.com → Admin → Crear propiedad «content.fuel» → Flujo de datos web (content-fuel.com) → el Measurement ID (G-XXX) cuenta visitas y magnet_download con las UTMs. El <b>API secret</b> (Admin → Flujo de datos → Measurement Protocol → Crear) activa los eventos que el navegador no ve: ig_interaction (comentario con la kw) y dm_sent (DM enviado, auto o manual), el funnel completo dentro de GA4.</p></section>';
       $('#btnvolver').onclick = volverPanel;
       // dropzone del magnet (contenedor visible + estados hover/over/filled; SUBE el fichero)
       let magFile = null;
@@ -2672,7 +2707,7 @@ export function adminPage() {
         if (!f) return;
         magFile = f;
         dz.classList.add('filled');
-        $('#mg_drop_txt').textContent = f.name + ' (' + mb(f.size) + ') — listo para guardar';
+        $('#mg_drop_txt').textContent = f.name + ' (' + mb(f.size) + '), listo para guardar';
       };
       dz.onclick = () => fi.click();
       fi.onchange = () => { setFile(fi.files && fi.files[0]); fi.value = ''; };
@@ -2697,7 +2732,7 @@ export function adminPage() {
             r = await api('/api/admin/magnets', { method: 'POST', headers: { 'content-type': 'application/json' },
               body: JSON.stringify({ client_id: Number(clientId), nombre, descripcion: $('#mg_desc').value.trim(), url_externa: $('#mg_url').value.trim() }) });
           }
-          fb('#mg_fb', 'Magnet guardado — landing: ' + r.url, true);
+          fb('#mg_fb', 'Magnet guardado, landing: ' + r.url, true);
           magFile = null; dz.classList.remove('filled'); $('#mg_drop_txt').textContent = 'Arrastra el fichero aquí o pulsa para elegirlo';
           $('#mg_nombre').value = ''; $('#mg_desc').value = ''; $('#mg_url').value = '';
           await recargarCampanas();
@@ -2711,7 +2746,7 @@ export function adminPage() {
           : '<option value="">(este cliente no tiene magnets)</option>';
         // vídeo de origen: piezas del cliente con video_ref (subidas o planificadas)
         const propias = (C.piezas || []).filter((p) => p.client_id === cid);
-        $('#cp_vref').innerHTML = '<option value="">(sin vídeo — DM genérico)</option>' + propias.map((p) =>
+        $('#cp_vref').innerHTML = '<option value="">(sin vídeo, DM genérico)</option>' + propias.map((p) =>
           '<option value="' + esc(p.video_ref) + '">' + esc(p.video_ref) + ' — ' + esc(String(p.title).slice(0, 42)) + '</option>').join('');
       };
       $('#cp_client').onchange = refrescaMagnets;
@@ -2720,13 +2755,13 @@ export function adminPage() {
         const clientId = Number($('#cp_client').value), kw = $('#cp_kw').value.trim(), magnetId = Number($('#cp_magnet').value);
         if (!kw) return fb('#cp_fb', 'La keyword es obligatoria', false);
         if (!magnetId) return fb('#cp_fb', 'Crea antes el lead magnet de ese cliente', false);
-        const mensajes = [{ paso: 'entrega', texto: $('#cp_txt').value.trim() || '¡Anotado! Te mando el recurso ahora mismo — {link}' }];
+        const mensajes = [{ paso: 'entrega', texto: $('#cp_txt').value.trim() || '¡Anotado! Te mando el recurso ahora mismo, escribe {link}' }];
         const futxt = $('#cp_futxt').value.trim();
         if (futxt) mensajes.push({ paso: 'followup', retraso_h: Number($('#cp_fuh').value) || 24, texto: futxt });
         try {
           const r = await api('/api/admin/campanas', { method: 'POST', headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ client_id: clientId, keyword: kw, magnet_id: magnetId, video_ref: $('#cp_vref').value.trim(), mensajes, autoenvio: Number($('#cp_auto').value) }) });
-          fb('#cp_fb', 'Campaña creada — link del DM: ' + r.link, true);
+          fb('#cp_fb', 'Campaña creada, link del DM: ' + r.link, true);
           $('#cp_kw').value = ''; $('#cp_txt').value = ''; $('#cp_futxt').value = '';
           await recargarCampanas();
         } catch (e) { fb('#cp_fb', e.message, false); }
@@ -2735,7 +2770,7 @@ export function adminPage() {
         try {
           await api('/api/admin/tracking', { method: 'PATCH', headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ pixel_id: $('#tr_pixel').value.trim(), ga4_id: $('#tr_ga4').value.trim(), ga4_secret: $('#tr_ga4s').value.trim() }) });
-          fb('#tr_fb', 'Tracking guardado — la landing /m/ ya lo usa' + ($('#tr_ga4s').value.trim() ? ' (eventos server-side activos)' : ''), true);
+          fb('#tr_fb', 'Tracking guardado, la landing /m/ ya lo usa' + ($('#tr_ga4s').value.trim() ? ' (eventos server-side activos)' : ''), true);
         } catch (e) { fb('#tr_fb', e.message, false); }
       };
       pintaMagnets(C);
@@ -2750,8 +2785,8 @@ export function adminPage() {
             '<td class="rend"><b>' + (m.enviados || 0) + '</b></td>' +
             '<td class="rend">' + (m.descargas || 0) + '</td><td class="rend">' + (m.en_campanas || 0) + '</td>' +
             '<td><button class="btn sec mini" data-mgdel="' + m.id + '">' + ico('x') + '</button></td></tr>').join('') + '</table>' +
-          '<p class="hint">DMs enviados = interacciones entregadas (auto o manual) de las campañas que usan este magnet — el «a cuánta gente se lo mandamos» exacto, según lo registrado. Descargas = emails únicos que lo descargaron.</p>'
-        : '<p style="color:var(--gris);">Sin magnets aún — sube el primero arriba (PDF, Word, Excel o un link).</p>';
+          '<p class="hint">DMs enviados = interacciones entregadas (auto o manual) de las campañas que usan este magnet, el «a cuánta gente se lo mandamos» exacto, según lo registrado. Descargas = emails únicos que lo descargaron.</p>'
+        : '<p style="color:var(--gris);">Sin magnets aún, sube el primero arriba (PDF, Word, Excel o un link).</p>';
       document.querySelectorAll('[data-mgdel]').forEach((b) => b.onclick = async () => {
         if (!confirm('¿Borrar este magnet (el fichero en R2 también)?')) return;
         try { await api('/api/admin/magnets/' + b.dataset.mgdel, { method: 'DELETE' }); await recargarCampanas(); }
@@ -2768,11 +2803,11 @@ export function adminPage() {
             '<td class="rend">' + (cp.interacciones || 0) + '</td><td class="rend">' + (cp.entregas || 0) + '</td>' +
             '<td class="rend">' + (cp.clicks || 0) + '</td><td class="rend">' + (cp.descargas || 0) + '</td>' +
             '<td class="rend">' + (cp.followups ? '<b style="color:var(--oro);">' + cp.followups + '</b>' : '0') + '</td>' +
-            '<td><button class="btn ' + (cp.estado === 'activa' ? 'sec' : '') + ' mini" data-cpest="' + cp.id + '" data-estado="' + (cp.estado === 'activa' ? 'pausada' : 'activa') + '">' + (cp.estado === 'activa' ? 'ACTIVA' : 'PAUSADA') + '</button>' +
-              '<br><button class="btn ' + (cp.autoenvio ? '' : 'sec') + ' mini" data-cpauto="' + cp.id + '" data-auto="' + (cp.autoenvio ? 0 : 1) + '" style="margin-top:4px;">' + (cp.autoenvio ? 'AUTO' : 'MANUAL') + '</button></td>' +
+            '<td><button class="btn ' + (cp.estado === 'activa' ? 'sec' : '') + ' mini" data-cpest="' + cp.id + '" data-estado="' + (cp.estado === 'activa' ? 'pausada' : 'activa') + '">' + (cp.estado === 'activa' ? 'Activa' : 'Pausada') + '</button>' +
+              '<br><button class="btn ' + (cp.autoenvio ? '' : 'sec') + ' mini" data-cpauto="' + cp.id + '" data-auto="' + (cp.autoenvio ? 0 : 1) + '" style="margin-top:4px;">' + (cp.autoenvio ? 'Auto' : 'Manual') + '</button></td>' +
             '<td><button class="btn sec mini" data-cpint="' + cp.id + '">' + ico('ojo') + ' Interacciones</button></td></tr>').join('') + '</table>' +
           '<p class="hint">Embudo por campaña: interacciones (comentarios con la kw) → entregas (DM enviados) → clicks en el link → descargas con email. F-ups = follow-ups vencidos pendientes de Ana.</p>'
-        : '<p style="color:var(--gris);">Sin campañas aún — crea la primera arriba con la keyword del CTA.</p>';
+        : '<p style="color:var(--gris);">Sin campañas aún, crea la primera arriba con la keyword del CTA.</p>';
       document.querySelectorAll('[data-cplink]').forEach((b) => b.onclick = () => {
         const cp = C.campanas.find((x) => Number(x.id) === Number(b.dataset.cplink));
         if (cp) copiarPortapapeles(cp.link, '#cp_fb');
@@ -2795,7 +2830,7 @@ export function adminPage() {
       const ints = d.interacciones || [];
       const fup = (cp.mensajes || []).find((m) => m.paso === 'followup');
       $('#camp_int').innerHTML =
-        '<div style="margin:18px 0 8px;padding:18px;border:1.5px solid var(--linea);border-radius:12px;background:#fff;">' +
+        '<div style="margin:18px 0 8px;padding:18px;border:1.5px solid var(--linea);border-radius:12px;background:var(--papel);">' +
           '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">' +
             '<span class="mono" style="font-weight:700;">@' + esc(cp.keyword) + '</span>' +
             '<span class="hint">' + esc(cp.client_name) + ' · ' + ints.length + ' interacciones</span>' +
@@ -2807,15 +2842,15 @@ export function adminPage() {
                 '<td style="max-width:340px;">' + esc(String(i.texto).slice(0, 140)) + '</td>' +
                 '<td class="rend">' + (CINT_LBL[i.estado] ? '<span style="color:' + CINT_LBL[i.estado][1] + ';font-weight:700;font-size:10.5px;">' + CINT_LBL[i.estado][0] + '</span>' : esc(i.estado)) + (i.dm_error ? '<br><span class="hint">' + esc(String(i.dm_error).slice(0, 80)) + '</span>' : '') + '</td>' +
                 '<td class="rend">' + (i.descargas_dm ? '<b style="color:var(--esmeralda);">' + i.descargas_dm + '</b>' : '0') + '</td>' +
-                '<td class="rend">' + (i.followup_due ? (i.followup_estado === 'hecho' ? 'hecho' : (String(i.followup_due) <= new Date().toISOString().slice(0, 19).replace('T', ' ') ? '<b style="color:var(--oro);">VENCIDO</b>' : 'programado')) : '—') + '</td>' +
+                '<td class="rend">' + (i.followup_due ? (i.followup_estado === 'hecho' ? 'hecho' : (String(i.followup_due) <= new Date().toISOString().slice(0, 19).replace('T', ' ') ? '<b style="color:var(--oro);">Vencido</b>' : 'programado')) : '—') + '</td>' +
                 '<td style="white-space:nowrap;">' +
-                  (i.link_slug && i.estado !== 'enviada' ? '<button class="btn sec mini" data-cintlink="' + i.id + '" data-ls="' + esc(i.link_slug) + '" title="Link con el token de ESTA entrega — el que copias en tu DM manual">Copiar link</button> ' : '') +
+                  (i.link_slug && i.estado !== 'enviada' ? '<button class="btn sec mini" data-cintlink="' + i.id + '" data-ls="' + esc(i.link_slug) + '" title="Link con el token de ESTA entrega, el que copias en tu DM manual">Copiar link</button> ' : '') +
                   (i.estado === 'enviada' ? '' : '<button class="btn mini" data-cintenv="' + i.id + '" title="Private reply ahora">Enviar DM</button> ') +
                   (i.estado === 'pendiente' || i.estado === 'error' ? '<button class="btn sec mini" data-cintman="' + i.id + '" title="Lo entregaste a mano desde IG">Manual</button>' : '') +
-                  (i.followup_estado === 'pendiente' ? ' <button class="btn sec mini" data-cintfup="' + i.id + '" title="Follow-up enviado">F-up ✓</button>' : '') +
+                  (i.followup_estado === 'pendiente' ? ' <button class="btn sec mini" data-cintfup="' + i.id + '" title="Follow-up enviado">' + ico('check', 12) + ' F-up</button>' : '') +
                 '</td></tr>').join('') + '</table>' +
-              '<p class="hint">Descargas = emails que descargaron el magnet desde el link de ESE DM (token /l/{slug}?d={id}). Para el modo manual: copia el link de la entrega, pégalo en tu DM desde Instagram y marca «Manual» — la descarga queda atribuida a ese mensaje.</p>'
-            : '<p style="color:var(--gris);">Sin interacciones aún — llegan solas al leer los comentarios (cron n8n o «Leer comentarios ahora» en la ficha del cliente).</p>') + '</div>' +
+              '<p class="hint">Descargas = emails que descargaron el magnet desde el link de ESE DM (token /l/{slug}?d={id}). Para el modo manual: copia el link de la entrega, pégalo en tu DM desde Instagram y marca «Manual», la descarga queda atribuida a ese mensaje.</p>'
+            : '<p style="color:var(--gris);">Sin interacciones aún, llegan solas al leer los comentarios (cron n8n o «Leer comentarios ahora» en la ficha del cliente).</p>') + '</div>' +
           '<div class="fb" id="cint_fb"></div></div>';
       $('#cint_x').onclick = () => { S.campSel = null; $('#camp_int').innerHTML = ''; };
       const fuCopy = $('#cint_fucopy');
@@ -2836,9 +2871,27 @@ export function adminPage() {
     }
 
     // ================= ROUTER =================
+    const NAV_ACCESOS = { mesa: 'navmesa', campanas: 'navcamp', atribucion: 'navattr', forense: 'navforense', stripe: 'navstripe' };
+    function marcarNav() {
+      Object.keys(NAV_ACCESOS).forEach((v) => {
+        const b = document.getElementById(NAV_ACCESOS[v]);
+        if (!b) return;
+        const on = S.nav === v;
+        b.style.color = on ? 'var(--tinta)' : '';
+        b.style.borderBottom = on ? '1px solid var(--tinta)' : '';
+        if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+      });
+    }
     function route() {
       const m = (location.hash || '').match(/#cliente\\/(\\d+)/);
       const mL = (location.hash || '').match(/#lead\\/(\\d+)/);
+      if (mL || m || location.hash === '#mesa') S.nav = 'mesa';
+      else if (location.hash === '#campanas') S.nav = 'campanas';
+      else if (location.hash === '#atribucion') S.nav = 'atribucion';
+      else if (location.hash === '#stripe') S.nav = 'stripe';
+      else if (location.hash === '#forense') S.nav = 'forense';
+      else S.nav = null;
+      marcarNav();
       if (mL) { if (S.lid !== Number(mL[1]) || !S.lead) abrirLead(Number(mL[1])); }
       else if (m) { if (S.cid !== Number(m[1]) || !S.D) abrirFicha(Number(m[1])); }
       else if (location.hash === '#campanas') { if (S.view !== 'campanas') abrirCampanas(); }
@@ -2850,7 +2903,7 @@ export function adminPage() {
         const mid = partes[1] ? Number(partes[1]) : null;
         if (S.view !== 'mesa' || (mid && (!S.mesa || Number(S.mesa.cid) !== mid))) abrirMesa(mid);
       }
-      else if (S.view !== 'panel') { S.view = 'panel'; S.cid = null; S.D = null; S.lid = null; S.lead = null; renderPanel(); }
+      else if (S.view !== 'panel') { S.nav = null; marcarNav(); S.view = 'panel'; S.cid = null; S.D = null; S.lid = null; S.lead = null; renderPanel(); }
     }
     window.addEventListener('hashchange', route);
     $('#salir').onclick = async (e) => { e.preventDefault(); await api('/api/logout', {method:'POST'}); location.href = '/admin'; };

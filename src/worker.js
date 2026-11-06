@@ -3059,10 +3059,22 @@ async function handle(req, env, ctx) {
   }
 
   // ---------- auth admin ----------
+  // Accesos del equipo (tour 06-11): mismo panel, perfil distinto. El subject lleva el perfil
+  // (admin:ana / admin:miguel) — el auth de /api/admin/* sigue siendo role='admin' para todos.
   if (method === "POST" && pathname === "/api/admin/login") {
     const { code } = await req.json().catch(() => ({}));
-    if (!code || String(code) !== String(env.ADMIN_CODE)) return err("Código incorrecto", 401);
-    return createSession(db, "admin", "admin");
+    const c = String(code || "");
+    const perfil = !c ? "" : (c === String(env.ADMIN_CODE) ? "admin" : (env.ANA_CODE && c === String(env.ANA_CODE) ? "admin:ana" : (env.MIGUEL_CODE && c === String(env.MIGUEL_CODE) ? "admin:miguel" : "")));
+    if (!perfil) return err("Código incorrecto", 401);
+    return createSession(db, perfil, "admin");
+  }
+
+  // GET /api/admin/profile — quién está dentro (para el panel por perfil de pages-admin)
+  if (method === "GET" && pathname === "/api/admin/profile") {
+    const s2 = await requireRole(db, req, "admin");
+    if (!s2) return err("No autorizado", 401);
+    const suj = String(s2.subject || "admin");
+    return j({ perfil: suj.startsWith("admin:") ? suj.slice(6) : "pablo" });
   }
 
   if (pathname.startsWith("/api/admin/")) {

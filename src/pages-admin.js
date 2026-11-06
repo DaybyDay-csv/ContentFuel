@@ -71,6 +71,9 @@ const ADMIN_CSS = `
   .drop:hover{border-color:var(--tinta);color:var(--tinta);}
   .drop.over{border-color:var(--tinta);color:var(--tinta);background:var(--papel);border-style:solid;}
   .drop.filled{border-style:solid;border-color:var(--esmeralda);color:var(--esmeralda);background:var(--papel);}
+  .perfilchip{margin-left:auto;font-family:Inter,Arial,sans-serif;font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--tinta);border:1.5px solid var(--tinta);border-radius:999px;padding:6px 12px;background:var(--papel);}
+  header.top a{margin-left:14px;}
+  .navbig.primaria{border-color:var(--tinta);background:#fff;box-shadow:0 1px 0 var(--tinta);}
   .navbig{display:inline-flex;align-items:baseline;gap:10px;background:var(--papel);border:1.5px solid var(--linea);border-radius:10px;padding:14px 18px;font-family:inherit;font-size:13px;font-weight:700;color:var(--tinta);cursor:pointer;text-align:left;}
   .navbig:hover{border-color:var(--tinta);background:#fff;}
   .navbig svg{align-self:center;flex:none;}
@@ -268,6 +271,7 @@ export function adminPage() {
   return `${adminHead("Admin · content.fuel", ADMIN_CSS)}<body>
   <header class="top">
     <div class="brand">${LOGO_SVG}<span>content.fuel (panel)</span></div>
+    <span id="perfilchip" class="perfilchip"></span>
     <a href="#" id="salir">Salir</a>
   </header>
   <div class="wrap">
@@ -307,22 +311,42 @@ export function adminPage() {
     function fb(id, msg, ok) { const el = $(id); if (el) { el.textContent = msg; el.className = 'fb ' + (ok ? 'ok' : 'bad'); } }
 
     // ================= VISTA PANEL =================
+    // Perfiles del panel (tour 06-11): todos ven TODOS los apartados; cada uno tiene su zona
+    // arriba, su título y sus secciones ordenadas. Pablo = panel completo tal cual.
+    const PERFILES = {
+      pablo: { nombre: 'Pablo', rol: 'gestión', titulo: 'Operación diaria', sub: 'clientes · fichas · planes · estados · métricas · drops', zona: 'Accesos rápidos', orden: ['mesa', 'camp', 'attr', 'forense', 'stripe'], primarias: 0, secciones: ['buzon', 'leads', 'clientes', 'plan', 'drops'] },
+      ana: { nombre: 'Ana', rol: 'venta', titulo: 'Tu zona, Ana', sub: 'campañas con sus aperturas y follow-ups para bajar a venta · forense para el análisis · atribución para saber qué kw renta', zona: 'Tu zona de venta', orden: ['camp', 'forense', 'attr', 'mesa', 'stripe'], primarias: 3, secciones: ['leads', 'buzon', 'clientes', 'plan', 'drops'] },
+      miguel: { nombre: 'Miguel', rol: 'producción', titulo: 'Tu zona, Miguel', sub: 'mesa de guiones para el feedback de edición · fichas y drops para la producción · campañas para los magnets del CTA', zona: 'Tu zona de producción', orden: ['mesa', 'camp', 'attr', 'forense', 'stripe'], primarias: 1, secciones: ['clientes', 'drops', 'buzon', 'leads', 'plan'] },
+    };
+    const NAV_DEFS = {
+      mesa: ['check', 'Mesa de guiones', 'la quincena propuesta, pieza a pieza'],
+      camp: ['grafico', 'Campañas', 'keywords IG y lead magnets'],
+      attr: ['rayo', 'Atribución', 'links con UTM y winners'],
+      forense: ['ojo', 'Forense', 'top performers y loop de aprendizaje'],
+      stripe: ['tarjeta', 'Stripe', 'setup y links'],
+    };
     async function cargarPanel() {
+      try { S.perfil = (await api('/api/admin/profile')).perfil; } catch (_) { S.perfil = 'pablo'; }
+      const P = PERFILES[S.perfil] || PERFILES.pablo;
+      const chip = $('#perfilchip');
+      if (chip) chip.textContent = P.nombre + ' · ' + P.rol;
       const d = await api('/api/admin/overview');
       S.clients = d.clients || []; S.drops = d.drops || [];
       try { S.inbox = await api('/api/admin/inbox'); } catch (_) { S.inbox = { reports: [], votos: [] }; }
       renderPanel();
     }
     function renderPanel() {
-      $('#view').innerHTML =
-        '<h1>Operación diaria</h1><div class="sub">clientes · fichas · planes · estados · métricas · drops</div>' +
-        '<div class="sub" style="margin-top:12px;">' +
-        '<button class="navbig" id="navmesa">' + ico('check', 18) + ' Mesa de guiones<span>la quincena propuesta, pieza a pieza</span></button>' +
-        '<button class="navbig" id="navcamp">' + ico('grafico', 18) + ' Campañas<span>keywords IG y lead magnets</span></button>' +
-        '<button class="navbig" id="navattr">' + ico('rayo', 18) + ' Atribución<span>links con UTM y winners</span></button>' +
-        '<button class="navbig" id="navforense">' + ico('ojo', 18) + ' Forense<span>top performers y loop de aprendizaje</span></button>' +
-        '<button class="navbig" id="navstripe">' + ico('tarjeta', 18) + ' Stripe<span>setup y links</span></button></div>' +
-        '<section><h2>Buzón de feedback</h2><div id="tbuzon"></div></section>' +
+      const P = PERFILES[S.perfil] || PERFILES.pablo;
+      const navBtn = (k) => {
+        const d = NAV_DEFS[k];
+        const prim = P.orden.indexOf(k) < P.primarias ? ' primaria' : '';
+        return '<button class="navbig' + prim + '" id="nav' + k + '">' + ico(d[0], 18) + ' ' + d[1] + '<span>' + d[2] + '</span></button>';
+      };
+      // secciones (variables para poder ordenarlas por perfil; el cableado va por ID y no cambia)
+      const SEC = {};
+      SEC.buzon =
+        '<section><h2>Buzón de feedback</h2><div id="tbuzon"></div></section>';
+      SEC.leads =
         '<section><h2>Solicitudes de llamada (formulario + manual)</h2>' +
           '<div style="margin-bottom:14px;"><button class="btn sec mini" id="l_new">+ Nueva solicitud (manual)</button>' +
           '<span class="hint" style="margin-left:12px;">Para cuando Ana te pase un contacto directamente.</span></div>' +
@@ -336,21 +360,29 @@ export function adminPage() {
             '<div class="mb"><label>Mensaje / contexto (lo que contó Ana)</label><textarea id="ln_msg" style="min-height:70px;"></textarea></div>' +
             '<button class="btn" id="ln_create">Crear solicitud</button>' +
             '<div class="fb" id="ln_fb"></div></div>' +
-          '<div id="tleads"></div></section>' +
+          '<div id="tleads"></div></section>';
+      SEC.clientes =
         '<section><h2>1 · Clientes y fichas</h2><div id="tclientes" class="mb"></div>' +
           '<div class="row c4">' +
             '<div><label>Nombre</label><input id="c_name" placeholder="Laura Martín"></div>' +
             '<div><label>Email</label><input id="c_email" type="email" placeholder="laura@..."></div>' +
             '<div><label>Código de acceso</label><input id="c_code" placeholder="p. ej. LAURA-DEMO-2026"></div>' +
             '<div><label>Estrategia del mes</label><input id="c_strat" placeholder="Quincena 1 TOF · Quincena 2 BOF"></div></div>' +
-          '<p style="margin-top:12px;"><button class="btn" id="c_add">Dar de alta</button></p><div class="fb" id="c_fb"></div></section>' +
+          '<p style="margin-top:12px;"><button class="btn" id="c_add">Dar de alta</button></p><div class="fb" id="c_fb"></div></section>';
+      SEC.plan =
         '<section><h2>2 · Carga masiva de plan (JSON opcional)</h2>' +
           '<div class="row c3 mb"><div><label>Cliente</label><select id="p_client"></select></div>' +
           '<div style="grid-column:span 2;align-self:end;"><button class="btn sec" id="p_example" type="button">Insertar ejemplo de estructura</button></div></div>' +
           '<textarea id="p_json"></textarea>' +
           '<p style="margin-top:12px;"><button class="btn" id="p_load">Cargar plan</button></p><div class="fb" id="p_fb"></div>' +
-          '<p class="hint">Para escribir y editar día a día usa la TABLA dentro de la ficha de cada cliente, es lo cómodo. Este JSON es solo para cargas masivas.</p></section>' +
+          '<p class="hint">Para escribir y editar día a día usa la TABLA dentro de la ficha de cada cliente, es lo cómodo. Este JSON es solo para cargas masivas.</p></section>';
+      SEC.drops =
         '<section><h2>3 · Drops recientes (a producción)</h2><div id="tdrops"></div></section>';
+      $('#view').innerHTML =
+        '<h1>' + esc(P.titulo) + '</h1><div class="sub">' + esc(P.sub) + '</div>' +
+        '<div class="sub" style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap;"><span style="align-self:center;font-size:9.5px;letter-spacing:.16em;color:var(--gris);">' + esc(P.zona.toUpperCase()) + '</span>' +
+        P.orden.map(navBtn).join('') + '</div>' +
+        P.secciones.map((k) => SEC[k]).join('');
       $('#tclientes').innerHTML = S.clients.length ? '<table><tr><th>Cliente</th><th>Tier</th><th>Email</th><th>Estrategia</th><th>Piezas</th><th>A editar</th><th></th></tr>' +
         S.clients.map((c) => '<tr><td><button class="linkbtn" data-cid="' + c.id + '">' + esc(c.name) + '</button>' + (c.referentes_estado === 'propuesta' ? '<span class="refbadge">referentes por revisar</span>' : '') + (c.ficha_estado === 'propuesta' ? '<span class="refbadge">ficha propuesta</span>' : '') + (PIPE_ACTIVO.indexOf(c.pipeline_status) !== -1 ? '<span class="refbadge">● ' + esc(PIPELINE[c.pipeline_status] || c.pipeline_status) + '</span>' : '') + '</td><td class="rend">' + (TIERS[c.tier] || 'PLAN') + '</td><td>' + esc(c.email) + '</td><td>' + esc(c.strategy) + '</td><td>' + c.pieces_total + '</td><td>' + (c.waiting_edit ? '<b style="color:var(--rojo)">' + c.waiting_edit + '</b>' : '0') + '</td><td><button class="btn sec mini" data-cid="' + c.id + '">Abrir ficha</button></td></tr>').join('') + '</table>'
         : '<p style="color:var(--gris);">Sin clientes aún.</p>';

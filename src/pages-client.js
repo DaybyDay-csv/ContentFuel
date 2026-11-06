@@ -438,10 +438,10 @@ const FEATURES = [
   { id: "gcal", nombre: "Sync con tu calendario", desc: "Tu pieza del día, también en tu Google Calendar. Despierta, mira y graba.", tier: "produccion", accion: "Abrir", vista: "videos" },
   { id: "informe", nombre: "Informe mensual + sesión", desc: "Top 3 del mes narrado por tu equipo y sesión de feedback en llamada.", tier: "full", accion: "Ver", vista: "analisis" },
   { id: "optimization", nombre: "Optimization engine", desc: "Detecta el patrón que mejor te funciona y multiplica el plan siguiente.", tier: "full", accion: "Ver", vista: "analisis" },
-  { id: "competidores", nombre: "Vigilancia de competidores", desc: "Tendencias, formatos y anuncios de tu nicho, analizados cada mes.", tier: "full", accion: "Analizar", fase: "Fase 2", empaque: "extra" },
+  { id: "competidores", nombre: "Vigilancia de competidores", desc: "Tendencias, formatos y anuncios de tu nicho, analizados cada mes.", tier: "full", accion: "Analizar", fase: "Fase 2" },
   { id: "email", nombre: "Email flows", desc: "Bienvenida, venta y winback con tu voz, listos para enviar.", tier: "full", accion: "Ejecutar", fase: "Fase 3", empaque: "extra" },
   { id: "paid", nombre: "Anuncios con tu material", desc: "Convertimos tu contenido ganador en campañas de pago.", tier: "full", accion: "Ejecutar", fase: "Fase 3", empaque: "extra" },
-  { id: "app", nombre: "App móvil", desc: "Tu portal como app nativa, con avisos del día.", tier: null, accion: "Avisarme", fase: "Próximamente", empaque: "extra" },
+  { id: "app", nombre: "App móvil", desc: "Tu portal como app nativa, con avisos del día.", tier: null, accion: "Avisarme", fase: "Próximamente" },
 ];
 
 export function loginPage() {

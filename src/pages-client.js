@@ -198,6 +198,7 @@ const APP_CSS = sellar(`
   .fcard .desc{font-size:14.5px;line-height:1.5;color:var(--gris);flex:1;}
   .fcard .acc{display:flex;justify-content:flex-end;}
   .fcard .badge.soon{background:transparent;color:var(--gris);border:1px dashed var(--gris-suave);}
+  .fcard .badge.okchip{background:transparent;color:var(--esmeralda);border:1px solid var(--esmeralda);}
   .fcard .votos{color:var(--gris);font-size:13px;font-style:italic;}
   .fcard button.go.voted{background:var(--esmeralda-fondo);color:var(--esmeralda);border:1.5px solid var(--esmeralda-borde);}
   #sosbtn{position:fixed;right:26px;bottom:26px;z-index:18;width:52px;height:52px;border-radius:50%;border:1.5px solid var(--tinta);background:var(--tinta);color:var(--crema);font-family:var(--fuente-ui);font-size:24px;font-weight:700;cursor:pointer;box-shadow:0 0 0 3px var(--crema),0 10px 26px var(--sombra-fuerte);}
@@ -437,10 +438,10 @@ const FEATURES = [
   { id: "gcal", nombre: "Sync con tu calendario", desc: "Tu pieza del día, también en tu Google Calendar. Despierta, mira y graba.", tier: "produccion", accion: "Abrir", vista: "videos" },
   { id: "informe", nombre: "Informe mensual + sesión", desc: "Top 3 del mes narrado por tu equipo y sesión de feedback en llamada.", tier: "full", accion: "Ver", vista: "analisis" },
   { id: "optimization", nombre: "Optimization engine", desc: "Detecta el patrón que mejor te funciona y multiplica el plan siguiente.", tier: "full", accion: "Ver", vista: "analisis" },
-  { id: "competidores", nombre: "Vigilancia de competidores", desc: "Tendencias, formatos y anuncios de tu nicho, analizados cada mes.", tier: "full", accion: "Analizar", fase: "Fase 2" },
-  { id: "email", nombre: "Email flows", desc: "Bienvenida, venta y winback con tu voz, listos para enviar.", tier: "full", accion: "Ejecutar", fase: "Fase 3" },
-  { id: "paid", nombre: "Anuncios con tu material", desc: "Convertimos tu contenido ganador en campañas de pago.", tier: "full", accion: "Ejecutar", fase: "Fase 3" },
-  { id: "app", nombre: "App móvil", desc: "Tu portal como app nativa, con avisos del día.", tier: null, accion: "Avisarme", fase: "Próximamente" },
+  { id: "competidores", nombre: "Vigilancia de competidores", desc: "Tendencias, formatos y anuncios de tu nicho, analizados cada mes.", tier: "full", accion: "Analizar", fase: "Fase 2", empaque: "extra" },
+  { id: "email", nombre: "Email flows", desc: "Bienvenida, venta y winback con tu voz, listos para enviar.", tier: "full", accion: "Ejecutar", fase: "Fase 3", empaque: "extra" },
+  { id: "paid", nombre: "Anuncios con tu material", desc: "Convertimos tu contenido ganador en campañas de pago.", tier: "full", accion: "Ejecutar", fase: "Fase 3", empaque: "extra" },
+  { id: "app", nombre: "App móvil", desc: "Tu portal como app nativa, con avisos del día.", tier: null, accion: "Avisarme", fase: "Próximamente", empaque: "extra" },
 ];
 
 export function loginPage() {
@@ -1064,8 +1065,11 @@ export function appPage() {
       const card = (f, esRoadmap) => {
         const n = votos[f.id] || 0;
         const yaVoto = votadas.includes(f.id);
+        const empaqueChip = f.empaque === 'extra'
+          ? '<span class="badge lock">Extra — se cotiza aparte</span>'
+          : (esRoadmap ? '' : '<span class="badge okchip">Incluido</span>');
         return '<div class="fcard' + (esRoadmap ? '' : ' disponible') + '"><div class="head"><div class="nombre">' + esc(f.nombre) + '</div>' +
-          (esRoadmap ? '<span class="badge soon">' + esc(f.fase) + '</span>' : '<span class="badge">En tu servicio</span>') + '</div>' +
+          (esRoadmap ? '<span class="badge soon">' + esc(f.fase) + '</span>' : '') + empaqueChip + '</div>' +
           '<div class="desc">' + esc(f.desc) + (esRoadmap && n > 1 ? ' <span class="votos">· a ' + n + ' clientes les interesa</span>' : '') + '</div>' +
           '<div class="acc">' +
           (esRoadmap
@@ -1487,6 +1491,7 @@ export function appPage() {
       $('#modal').innerHTML = html +
         '<div class="cta">' +
         '<a href="' + esc(linkPablo) + '" target="_blank" rel="noopener">Hablar con Pablo</a>' +
+        (p.script || (p.bullets && p.bullets.length) ? '<button id="mtelep">Abrir teleprompter</button>' : '') +
         (p.status === 'planned' ? '<button id="msubir">Subir este vídeo</button>' : '') +
         '<button id="mclose">Cerrar</button></div>';
       $('#overlay').classList.add('on');
@@ -1494,6 +1499,12 @@ export function appPage() {
       $('#mclose').onclick = () => $('#overlay').classList.remove('on');
       const dcp = $('#dcopiar');
       if (dcp) dcp.onclick = () => { navigator.clipboard.writeText($('#dscript').textContent).then(() => toast('Guión copiado')); };
+      const mt = $('#mtelep');
+      if (mt) mt.onclick = () => {
+        ST.pieceId = p.id;
+        $('#overlay').classList.remove('on');
+        abrirTab('estudio');
+      };
       const sub = $('#msubir');
       if (sub) sub.onclick = () => {
         S.preselect = p.id;
@@ -2013,8 +2024,16 @@ export function appPage() {
       else $('#dragov').classList.remove('on');
     });
     window.addEventListener('hashchange', () => {
-      const t = (location.hash || '').replace('#', '');
-      if (['hoy','estudio','videos','calendario','analisis','audiencia','funcionalidades'].includes(t) && t !== S.tab) setTab(t);
+      const h = (location.hash || '').replace('#', '');
+      // deep link del calendario (tour 06-11, Miguel): #estudio/<id> abre la pieza en el teleprompter
+      const mEst = h.match(/^estudio\\/(\\d+)$/);
+      if (mEst) {
+        const pid = Number(mEst[1]);
+        if ((S.plan.pieces || []).some((p) => p.id === pid)) ST.pieceId = pid;
+        if (S.tab !== 'estudio') setTab('estudio'); else render();
+        return;
+      }
+      if (['hoy','estudio','videos','calendario','analisis','audiencia','funcionalidades'].includes(h) && h !== S.tab) setTab(h);
     });
     document.addEventListener('visibilitychange', () => {
       if (S.tab !== 'estudio' || ST.sessionOpen || ST.recording) return;
@@ -2030,7 +2049,12 @@ export function appPage() {
         S.mes = [Number(t.split('/')[2]), Number(t.split('/')[1])];
         await recargar();
         const inicial = (location.hash || '').replace('#', '');
-        if (['hoy','estudio','videos','calendario','analisis','audiencia','funcionalidades'].includes(inicial) && inicial !== S.tab) setTab(inicial);
+        const mEst0 = inicial.match(/^estudio\\/(\\d+)$/);
+        if (mEst0) {
+          const pid = Number(mEst0[1]);
+          if ((S.plan.pieces || []).some((p) => p.id === pid)) ST.pieceId = pid;
+          if (S.tab !== 'estudio') setTab('estudio');
+        } else if (['hoy','estudio','videos','calendario','analisis','audiencia','funcionalidades'].includes(inicial) && inicial !== S.tab) setTab(inicial);
       } catch (e) {
         if (e.message === 'auth') return;
         console.error('cargar error:', e.message, e.stack ? e.stack.slice(0, 300) : '');

@@ -828,9 +828,15 @@ async function crearLink(db, env, { clientId, videoRef, kw, destino, fuente }) {
 
 // normalización para matching de keywords: minúsculas, sin acentos, apóstrofes fuera (viene del kwNorm de crearLink)
 const normKw = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[’']/g, "");
-// mensajes de una campaña (árbol de Ana): [{paso:'entrega',texto:'…{link}…'},{paso:'followup',retraso_h:24,texto:'…'}]
+// mensajes de una campaña (árbol de Ana): [{paso:'apertura',texto:'…'},{paso:'entrega',texto:'…{link}…'},{paso:'followup',retraso_h:24,texto:'…'}]
+// apertura (tour 06-11, Ana): pregunta ANTES del recurso — quien responde abre el seguimiento.
+// El test de variantes = una apertura distinta por campaña y comparar la tasa de respuesta.
 function mensajesDe(camp) {
   try { const m = JSON.parse(camp.mensajes || "[]"); return Array.isArray(m) ? m.filter((x) => x && typeof x.texto === "string" && x.texto.trim()) : []; } catch (_) { return []; }
+}
+function textoApertura(camp) {
+  const a = mensajesDe(camp).find((x) => x.paso === "apertura");
+  return a ? a.texto.slice(0, 900) : "";
 }
 // texto de entrega: primer mensaje (o el de paso='entrega'); {link} → URL del /l/ de la campaña
 function textoEntrega(camp, linkUrl) {
@@ -852,16 +858,18 @@ function followupDue(camp) {
 async function enviarPrivateReply(env, token, igUserId, commentId, texto) {
   const r = await sfFetch(`https://graph.instagram.com/v21.0/${igUserId}/messages`, {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ recipient: { comment_id: commentId }, message: { text } }),
+    body: JSON.stringify({ recipient: { comment_id: commentId }, message: { text: texto } }),
   }).then((x) => x.json().catch(() => null)).catch(() => null);
   if (r && r.recipient_id) return { ok: true };
   return { ok: false, error: String((r && r.error && (r.error.message || r.error.type)) || "sin respuesta de Meta").slice(0, 200) };
 }
 
 // intenta el private reply de UNA interacción (la busca completa: campaña + link + cuenta IG).
-// Compartido por el modo automático (ingesta con autoenvio=1) y el botón «Enviar DM» del admin
+// modo='entrega' (default): el recurso con el link. modo='apertura': la pregunta previa de Ana —
+// no marca la interacción como enviada (eso lo hace la RESPUESTA de la persona, botón «Respondió»).
+// Compartido por el modo automático (ingesta con autoenvio=1) y los botones del admin
 // (útil en dev mode: la interacción queda registrada y el envío se provoca a mano).
-async function intentarPrivateReply(db, env, interaccionId) {
+async function intentarPrivateReply(db, env, interaccionId, modo = "entrega") {
   const i = await db.prepare(
     `SELECT i.*, c.keyword, c.mensajes, c.client_id AS c_client, l.slug AS link_slug
      FROM campana_interacciones i
@@ -870,19 +878,28 @@ async function intentarPrivateReply(db, env, interaccionId) {
      WHERE i.id = ?`
   ).bind(interaccionId).first();
   if (!i) return { error: "Interacción no encontrada", status: 404 };
-  if (i.estado === "enviada") return { ok: true, ya_enviada: true };
-  if (!i.link_slug) return { error: "La campaña no tiene link de entrega (recrea la campaña)", status: 400 };
+  if (modo === "apertura") {
+    if (i.apertura_enviada) return { ok: true, ya_enviada: true };
+    if (!textoApertura(i)) return { error: "La campaña no tiene caja de apertura", status: 400 };
+  } else {
+    if (i.estado === "enviada") return { ok: true, ya_enviada: true };
+    if (!i.link_slug) return { error: "La campaña no tiene link de entrega (recrea la campaña)", status: 400 };
+  }
   const sa = await db.prepare("SELECT token_enc, ig_user_id FROM social_accounts WHERE client_id = ? AND platform = 'instagram' AND status = 'activa'").bind(i.c_client).first();
   if (!sa || !sa.ig_user_id) return { error: "El cliente no tiene cuenta IG conectada/activa — reconectar en Conexiones", status: 409 };
   const token = await decryptToken(env, sa.token_enc);
   // tracking por entrega: el link de ESTE DM lleva ?d={interaccion_id} — la descarga vuelve marcada
   // con del={id} y queda atada al mensaje exacto que la originó (magnet_leads.interaccion_id).
   const linkEntrega = env.PUBLIC_BASE + "/l/" + i.link_slug + "?d=" + interaccionId;
-  const texto = textoEntrega(i, linkEntrega);
+  const texto = modo === "apertura" ? textoApertura(i) : textoEntrega(i, linkEntrega);
   const r = await enviarPrivateReply(env, token, sa.ig_user_id, i.id_externo, texto);
   if (r.ok) {
-    await db.prepare("UPDATE campana_interacciones SET estado = 'enviada', responded_at = datetime('now'), dm_error = '' WHERE id = ?").bind(interaccionId).run();
-    await ga4Event(db, env, i.c_client, "dm_sent", { campaign: i.keyword, mode: "auto", delivery: String(interaccionId) });
+    if (modo === "apertura") {
+      await db.prepare("UPDATE campana_interacciones SET apertura_enviada = 1, dm_error = '' WHERE id = ?").bind(interaccionId).run();
+    } else {
+      await db.prepare("UPDATE campana_interacciones SET estado = 'enviada', responded_at = datetime('now'), dm_error = '' WHERE id = ?").bind(interaccionId).run();
+    }
+    await ga4Event(db, env, i.c_client, "dm_sent", { campaign: i.keyword, mode: "auto", delivery: String(interaccionId), paso: modo });
     return { ok: true };
   }
   // dev mode / sin App Review / ventana cerrada: queda pendiente de entrega manual con el motivo visible
@@ -914,7 +931,8 @@ async function procesarCampañas(db, env, clientId, comentarios) {
       nuevas++;
       await ga4Event(db, env, clientId, "ig_interaction", { campaign: camp.keyword, delivery: String(r.meta.last_row_id) });
       if (camp.autoenvio) {
-        const s = await intentarPrivateReply(db, env, r.meta.last_row_id).catch(() => ({ error: "fallo del envío" }));
+        // con caja de apertura el autoenvío manda PRIMERO la pregunta; el recurso sale al responder
+        const s = await intentarPrivateReply(db, env, r.meta.last_row_id, textoApertura(camp) ? "apertura" : "entrega").catch(() => ({ error: "fallo del envío" }));
         if (s && s.ok) enviadas++;
       }
       break; // un comentario dispara la primera campaña que matchea (kw UNIQUE por cliente)
@@ -1376,7 +1394,7 @@ async function syncCal(db, env, clientId) {
   const refresh = await decryptToken(env, acc.refresh_enc);
   const today = madridToday();
   // gates de guiones: el calendario conectado del cliente no recibe piezas sin aprobar
-  const futuras = await db.prepare("SELECT day, title, why, bullets FROM pieces WHERE client_id = ? AND day >= ? AND review_status = 'aprobado' ORDER BY day LIMIT 30").bind(clientId, today).all();
+  const futuras = await db.prepare("SELECT id, day, title, why, bullets FROM pieces WHERE client_id = ? AND day >= ? AND review_status = 'aprobado' ORDER BY day LIMIT 30").bind(clientId, today).all();
   if (acc.provider === "google") {
     const tok = await sfFetch("https://oauth2.googleapis.com/token", {
       method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -1388,9 +1406,10 @@ async function syncCal(db, env, clientId) {
     for (const ev of (list && list.items) || []) await sfFetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${ev.id}`, { method: "DELETE", headers: { authorization: "Bearer " + tok.access_token } }).catch(() => {});
     for (const p of futuras.results || futuras) {
       const bullets = JSON.parse(p.bullets || "[]").map((b) => "• " + b).join("\n");
+      const deep = env.PUBLIC_BASE + "/app#estudio/" + p.id;
       await sfFetch("https://www.googleapis.com/calendar/v3/calendars/primary/events", {
         method: "POST", headers: { authorization: "Bearer " + tok.access_token, "content-type": "application/json" },
-        body: JSON.stringify({ summary: "🎬 Grabar: " + p.title, description: [p.why, bullets].filter(Boolean).join("\n\n"), start: { dateTime: p.day + "T09:00:00", timeZone: "Europe/Madrid" }, end: { dateTime: p.day + "T09:20:00", timeZone: "Europe/Madrid" }, extendedProperties: { private: { cf: "1" } } }),
+        body: JSON.stringify({ summary: "🎬 Grabar: " + p.title, description: [[p.why, bullets].filter(Boolean).join("\n\n"), "📲 Abrir teleprompter: " + deep].filter(Boolean).join("\n\n"), start: { dateTime: p.day + "T09:00:00", timeZone: "Europe/Madrid" }, end: { dateTime: p.day + "T09:20:00", timeZone: "Europe/Madrid" }, extendedProperties: { private: { cf: "1" } } }),
       }).catch(() => {});
     }
     return { ok: true, detalle: (futuras.results || futuras).length + " eventos en Google Calendar" };
@@ -1406,9 +1425,10 @@ async function syncCal(db, env, clientId) {
     for (const ev of (list && list.value) || []) await sfFetch(`https://graph.microsoft.com/v1.0/me/events/${ev.id}`, { method: "DELETE", headers: H }).catch(() => {});
     for (const p of futuras.results || futuras) {
       const bullets = JSON.parse(p.bullets || "[]").map((b) => "• " + b).join("\n");
+      const deep = env.PUBLIC_BASE + "/app#estudio/" + p.id;
       await sfFetch("https://graph.microsoft.com/v1.0/me/events", {
         method: "POST", headers: H,
-        body: JSON.stringify({ subject: "🎬 Grabar: " + p.title, body: { contentType: "Text", content: [p.why, bullets].filter(Boolean).join("\n\n") }, start: { dateTime: p.day + "T09:00:00.000", timeZone: "Europe/Madrid" }, end: { dateTime: p.day + "T09:20:00.000", timeZone: "Europe/Madrid" }, categories: ["content.fuel"] }),
+        body: JSON.stringify({ subject: "🎬 Grabar: " + p.title, body: { contentType: "Text", content: [[p.why, bullets].filter(Boolean).join("\n\n"), "📲 Abrir teleprompter: " + deep].filter(Boolean).join("\n\n") }, start: { dateTime: p.day + "T09:00:00.000", timeZone: "Europe/Madrid" }, end: { dateTime: p.day + "T09:20:00.000", timeZone: "Europe/Madrid" }, categories: ["content.fuel"] }),
       }).catch(() => {});
     }
     return { ok: true, detalle: (futuras.results || futuras).length + " eventos en Outlook" };
@@ -1595,14 +1615,14 @@ async function handle(req, env, ctx) {
     const today = madridToday();
     // gates de guiones: el feed ICS es una superficie pública del cliente — misma regla
     const { results } = await db.prepare(
-      "SELECT day, title, stage, why, bullets, format FROM pieces WHERE client_id = ? AND day >= ? AND review_status = 'aprobado' ORDER BY day LIMIT 60"
+      "SELECT id, day, title, stage, why, bullets, format FROM pieces WHERE client_id = ? AND day >= ? AND review_status = 'aprobado' ORDER BY day LIMIT 60"
     ).bind(c.id, today).all();
     const dt = (day, h, min) => day.replace(/-/g, "") + "T" + String(h).padStart(2, "0") + String(min).padStart(2, "0") + "00";
     const escIcs = (x) => String(x || "").replace(/([,;])/g, "\\$1").replace(/\n/g, "\\n");
     const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//content.fuel//Plan//ES", "CALSCALE:GREGORIAN", "X-WR-CALNAME:content.fuel — Grabaciones"];
     for (const p of results || []) {
       const bullets = JSON.parse(p.bullets || "[]").map((b) => "• " + b).join("\n");
-      const desc = [p.why, bullets].filter(Boolean).join("\n\n");
+      const desc = [[p.why, bullets].filter(Boolean).join("\n\n"), "Abrir teleprompter: " + env.PUBLIC_BASE + "/app#estudio/" + p.id].filter(Boolean).join("\n\n");
       lines.push(
         "BEGIN:VEVENT",
         "UID:cf-" + c.id + "-" + p.day + "@content-fuel.com",
@@ -4298,7 +4318,7 @@ async function handle(req, env, ctx) {
       if (!m) return err("Magnet no válido para ese cliente", 404);
       let mensajes = [];
       if (Array.isArray(b.mensajes)) mensajes = b.mensajes.slice(0, 10).map((x) => ({
-        paso: x && x.paso === "followup" ? "followup" : "entrega",
+        paso: x && ["apertura", "followup", "entrega"].includes(x.paso) ? x.paso : "entrega",
         retraso_h: x && x.paso === "followup" ? Math.min(Math.max(Number(x.retraso_h) || 24, 1), 168) : undefined,
         texto: String((x && x.texto) || "").slice(0, 900),
       })).filter((x) => x.texto);
@@ -4326,7 +4346,9 @@ async function handle(req, env, ctx) {
                 (SELECT COUNT(*) FROM campana_interacciones i WHERE i.campana_id = cp.id) AS interacciones,
                 (SELECT COUNT(*) FROM campana_interacciones i WHERE i.campana_id = cp.id AND i.estado IN ('enviada','manual')) AS entregas,
                 (SELECT COUNT(*) FROM magnet_leads ml WHERE ml.campana_id = cp.id) AS descargas,
-                (SELECT COUNT(*) FROM campana_interacciones i WHERE i.campana_id = cp.id AND i.followup_estado = 'pendiente' AND i.followup_due <= datetime('now')) AS followups
+                (SELECT COUNT(*) FROM campana_interacciones i WHERE i.campana_id = cp.id AND i.followup_estado = 'pendiente' AND i.followup_due <= datetime('now')) AS followups,
+                (SELECT COUNT(*) FROM campana_interacciones i WHERE i.campana_id = cp.id AND i.apertura_enviada = 1) AS aperturas,
+                (SELECT COUNT(*) FROM campana_interacciones i WHERE i.campana_id = cp.id AND i.apertura_respondida != '') AS respuestas
          FROM campanas cp
          JOIN clients c ON c.id = cp.client_id
          LEFT JOIN magnets m ON m.id = cp.magnet_id
@@ -4355,7 +4377,7 @@ async function handle(req, env, ctx) {
       if (b.autoenvio !== undefined) { sets.push("autoenvio = ?"); vals.push(b.autoenvio ? 1 : 0); }
       if (Array.isArray(b.mensajes)) {
         const ms = b.mensajes.slice(0, 10).map((x) => ({
-          paso: x && x.paso === "followup" ? "followup" : "entrega",
+          paso: x && ["apertura", "followup", "entrega"].includes(x.paso) ? x.paso : "entrega",
           retraso_h: x && x.paso === "followup" ? Math.min(Math.max(Number(x.retraso_h) || 24, 1), 168) : undefined,
           texto: String((x && x.texto) || "").slice(0, 900),
         })).filter((x) => x.texto);
@@ -4414,11 +4436,20 @@ async function handle(req, env, ctx) {
         if (meta) await ga4Event(db, env, meta.client_id, "dm_sent", { campaign: meta.keyword, mode: "manual", delivery: String(id) });
         return j({ ok: true });
       }
+      if (accion === "apertura-enviar") {
+        const r = await intentarPrivateReply(db, env, id, "apertura");
+        if (r.error) return err(r.error + " — mientras la app está en dev mode, los DMs solo llegan a cuentas con rol; cópiala y envíala a mano desde Instagram", r.status || 502);
+        return j({ ok: true });
+      }
+      if (accion === "respondio") {
+        await db.prepare("UPDATE campana_interacciones SET apertura_respondida = datetime('now') WHERE id = ? AND apertura_enviada = 1").bind(id).run();
+        return j({ ok: true });
+      }
       if (accion === "followup-hecho") {
         await db.prepare("UPDATE campana_interacciones SET followup_estado = 'hecho' WHERE id = ?").bind(id).run();
         return j({ ok: true });
       }
-      return err("accion: enviar | manual | followup-hecho");
+      return err("accion: enviar | apertura-enviar | respondio | manual | followup-hecho");
     }
     // PATCH /api/admin/tracking {pixel_id?, ga4_id?, ga4_secret?} — ids de Meta Pixel y GA4 (la
     // landing /m/ dispara pageview+Lead+magnet_download con los ids; el secret activa los eventos

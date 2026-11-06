@@ -481,6 +481,8 @@ CREATE TABLE IF NOT EXISTS campana_interacciones (
   estado TEXT NOT NULL DEFAULT 'pendiente',
   dm_error TEXT DEFAULT '',
   responded_at TEXT,
+  apertura_enviada INTEGER NOT NULL DEFAULT 0, -- apertura (pregunta previa al recurso) ya enviada
+  apertura_respondida TEXT DEFAULT '',         -- ts en que la persona RESPONDIÓ la apertura (habilita entrega)
   followup_due TEXT DEFAULT '',               -- ts en que toca el follow-up (now + retraso_h)
   followup_estado TEXT DEFAULT '',            -- '' | pendiente | hecho
   created_at TEXT NOT NULL DEFAULT (datetime('now')),

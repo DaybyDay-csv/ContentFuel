@@ -71,6 +71,10 @@ const ADMIN_CSS = `
   .drop:hover{border-color:var(--tinta);color:var(--tinta);}
   .drop.over{border-color:var(--tinta);color:var(--tinta);background:var(--papel);border-style:solid;}
   .drop.filled{border-style:solid;border-color:var(--esmeralda);color:var(--esmeralda);background:var(--papel);}
+  .navbig{display:inline-flex;align-items:baseline;gap:10px;background:var(--papel);border:1.5px solid var(--linea);border-radius:10px;padding:14px 18px;font-family:inherit;font-size:13px;font-weight:700;color:var(--tinta);cursor:pointer;text-align:left;}
+  .navbig:hover{border-color:var(--tinta);background:#fff;}
+  .navbig svg{align-self:center;flex:none;}
+  .navbig span{font-size:11px;font-weight:500;color:var(--gris);letter-spacing:.02em;}
   .drop .d1{font-size:15px;font-weight:500;display:flex;align-items:center;justify-content:center;gap:8px;}
   .drop .d2{font-size:10px;color:var(--gris);}
   .votoagg{display:inline-block;background:var(--papel);border:1px solid var(--linea);border-radius:999px;padding:5px 12px;margin:0 6px 6px 0;font-size:11.5px;}
@@ -313,11 +317,11 @@ export function adminPage() {
       $('#view').innerHTML =
         '<h1>Operación diaria</h1><div class="sub">clientes · fichas · planes · estados · métricas · drops</div>' +
         '<div class="sub" style="margin-top:12px;">' +
-        '<button class="linkbtn" id="navmesa" style="font-size:13px;margin-right:18px;">' + ico('check') + ' Mesa de guiones, la quincena propuesta pieza a pieza</button>' +
-        '<button class="linkbtn" id="navcamp" style="font-size:13px;margin-right:18px;">' + ico('grafico') + ' Campañas, keywords IG y lead magnets</button>' +
-        '<button class="linkbtn" id="navattr" style="font-size:13px;margin-right:18px;">' + ico('rayo') + ' Atribución, links con UTM y winners</button>' +
-        '<button class="linkbtn" id="navforense" style="font-size:13px;margin-right:18px;">' + ico('ojo') + ' Forense, top performers y loop de aprendizaje</button>' +
-        '<button class="linkbtn" id="navstripe" style="font-size:13px;">' + ico('tarjeta') + ' Stripe, ejecutar setup y ver links</button></div>' +
+        '<button class="navbig" id="navmesa">' + ico('check', 18) + ' Mesa de guiones<span>la quincena propuesta, pieza a pieza</span></button>' +
+        '<button class="navbig" id="navcamp">' + ico('grafico', 18) + ' Campañas<span>keywords IG y lead magnets</span></button>' +
+        '<button class="navbig" id="navattr">' + ico('rayo', 18) + ' Atribución<span>links con UTM y winners</span></button>' +
+        '<button class="navbig" id="navforense">' + ico('ojo', 18) + ' Forense<span>top performers y loop de aprendizaje</span></button>' +
+        '<button class="navbig" id="navstripe">' + ico('tarjeta', 18) + ' Stripe<span>setup y links</span></button></div>' +
         '<section><h2>Buzón de feedback</h2><div id="tbuzon"></div></section>' +
         '<section><h2>Solicitudes de llamada (formulario + manual)</h2>' +
           '<div style="margin-bottom:14px;"><button class="btn sec mini" id="l_new">+ Nueva solicitud (manual)</button>' +
@@ -2374,6 +2378,7 @@ export function adminPage() {
                   '<div><label>Lead magnet (los del cliente y los nuestros)</label><select id="mm_mag">' + (optsMagnets || '<option value="">(sin magnets, créalos en Campañas)</option>') + '</select></div>' +
                   '<div><label>Keyword (lo que comenta el CTA del guion)</label><input id="mm_kw" placeholder="SISTEMA" style="text-transform:uppercase;"></div>' +
                   '<div><label>Autoenvío DM</label><select id="mm_auto"><option value="0">Apagado (manual, sin App Review)</option><option value="1">Encendido</option></select></div></div>' +
+                '<div class="mb"><label>Apertura (pregunta antes del recurso, opcional)</label><textarea id="mm_apertura" style="min-height:44px;" placeholder="Genial, te lo preparo. Antes, ¿qué es lo que más te está costando?"></textarea></div>' +
                 '<div class="mb"><label>Mensaje del DM (usa {LINK} donde va el enlace)</label><textarea id="mm_txt" style="min-height:52px;">¡Anotado! Te mando el recurso ahora mismo, escribe {LINK}</textarea></div>' +
                 '<div class="row c3 mb">' +
                   '<div style="grid-column:span 2;"><label>Follow-up (opcional)</label><input id="mm_futxt" placeholder="¿Pudiste ver el recurso? Cualquier duda me dices"></div>' +
@@ -2412,7 +2417,9 @@ export function adminPage() {
         '<button class="volver" id="btnvolver">← Volver al panel</button>' +
         '<h1>Mesa de guiones</h1><div class="sub">aprueba la quincena propuesta antes de que el cliente la vea</div>' + selector +
         '<div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:14px 0;">' + chips +
-          '<button class="btn" id="mesa_enviar"' + (puedeEnviar ? '' : ' disabled') + ' style="margin-left:auto;">' + ico('flecha') + ' Enviar quincena al cliente</button>' +
+          '<span style="margin-left:auto;display:inline-flex;align-items:center;gap:12px;">' +
+            (!puedeEnviar && q ? '<span class="hint" style="margin:0;">Aprueba las ' + (mesa.pendientes + mesa.rechazadas) + ' pieza(s) sin aprobar para poder enviar.</span>' : '') +
+            '<button class="btn" id="mesa_enviar"' + (puedeEnviar ? '' : ' disabled') + ' title="' + (puedeEnviar ? '' : 'La quincena tiene piezas pendientes o rechazadas') + '">' + ico('flecha') + ' Enviar quincena al cliente</button></span>' +
         '</div>' +
         '<div class="mesnav"><button id="pmesa">←</button><div class="m">' + MESES_ADM[mm - 1] + ' ' + y + '</div><button id="nmesa">→</button></div>' +
         '<div class="cal">' + cells + '</div>' +
@@ -2509,7 +2516,10 @@ export function adminPage() {
         const kw = $('#mm_kw').value.trim(), magnetId = Number($('#mm_mag').value);
         if (!kw) return fb('#mm_fb', 'La keyword es obligatoria (es lo que comenta quien vea el vídeo)', false);
         if (!magnetId) return fb('#mm_fb', 'Crea antes el lead magnet en Campañas → Biblioteca', false);
-        const mensajes = [{ paso: 'entrega', texto: $('#mm_txt').value.trim() || '¡Anotado! Te mando el recurso ahora mismo, escribe {link}' }];
+        const mensajes = [];
+        const apertM = $('#mm_apertura').value.trim();
+        if (apertM) mensajes.push({ paso: 'apertura', texto: apertM });
+        mensajes.push({ paso: 'entrega', texto: $('#mm_txt').value.trim() || '¡Anotado! Te mando el recurso ahora mismo, escribe {link}' });
         const futxt = $('#mm_futxt').value.trim();
         if (futxt) mensajes.push({ paso: 'followup', retraso_h: Number($('#mm_fuh').value) || 24, texto: futxt });
         mmc.disabled = true;
@@ -2683,6 +2693,7 @@ export function adminPage() {
             '<div><label>Keyword (lo que comentan)</label><input id="cp_kw" placeholder="SISTEMA" style="text-transform:uppercase;"></div>' +
             '<div><label>Lead magnet</label><select id="cp_magnet"></select></div>' +
             '<div><label>Vídeo de origen (alimentará utm_content)</label><select id="cp_vref"><option value="">(sin vídeo, DM genérico)</option></select></div></div>' +
+          '<div class="mb"><label>Apertura (pregunta ANTES del recurso, opcional, Ana la usa para testear variantes)</label><textarea id="cp_apertura" style="min-height:44px;" placeholder="Genial, te lo preparo. Antes, ¿qué es lo que más te está costando ahora mismo?"></textarea><div class="hint">Una apertura distinta por campaña y compara tasa de respuesta abajo: la que responde más gente se reitera. La respuesta de la persona es lo que habilita el seguimiento.</div></div>' +
           '<div class="mb"><label>Mensaje del DM (usa {LINK} donde va el enlace)</label><textarea id="cp_txt" style="min-height:64px;" placeholder="¡Anotado! Te mando el recurso ahora mismo, escribe {LINK}&#10;(si no te llega, revisa solicitudes de mensaje)"></textarea></div>' +
           '<div class="row c4 mb">' +
             '<div style="grid-column:span 2;"><label>Follow-up (opcional, texto que Ana envía después)</label><input id="cp_futxt" placeholder="¿Pudiste ver el recurso? Cualquier duda me dices"></div>' +
@@ -2755,14 +2766,17 @@ export function adminPage() {
         const clientId = Number($('#cp_client').value), kw = $('#cp_kw').value.trim(), magnetId = Number($('#cp_magnet').value);
         if (!kw) return fb('#cp_fb', 'La keyword es obligatoria', false);
         if (!magnetId) return fb('#cp_fb', 'Crea antes el lead magnet de ese cliente', false);
-        const mensajes = [{ paso: 'entrega', texto: $('#cp_txt').value.trim() || '¡Anotado! Te mando el recurso ahora mismo, escribe {link}' }];
+        const mensajes = [];
+        const apert = $('#cp_apertura').value.trim();
+        if (apert) mensajes.push({ paso: 'apertura', texto: apert });
+        mensajes.push({ paso: 'entrega', texto: $('#cp_txt').value.trim() || '¡Anotado! Te mando el recurso ahora mismo, escribe {link}' });
         const futxt = $('#cp_futxt').value.trim();
         if (futxt) mensajes.push({ paso: 'followup', retraso_h: Number($('#cp_fuh').value) || 24, texto: futxt });
         try {
           const r = await api('/api/admin/campanas', { method: 'POST', headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ client_id: clientId, keyword: kw, magnet_id: magnetId, video_ref: $('#cp_vref').value.trim(), mensajes, autoenvio: Number($('#cp_auto').value) }) });
           fb('#cp_fb', 'Campaña creada, link del DM: ' + r.link, true);
-          $('#cp_kw').value = ''; $('#cp_txt').value = ''; $('#cp_futxt').value = '';
+          $('#cp_kw').value = ''; $('#cp_apertura').value = ''; $('#cp_txt').value = ''; $('#cp_futxt').value = '';
           await recargarCampanas();
         } catch (e) { fb('#cp_fb', e.message, false); }
       };
@@ -2795,18 +2809,21 @@ export function adminPage() {
     }
     function pintaCampanas(C) {
       $('#tcamp').innerHTML = C.campanas.length
-        ? '<table><tr><th>Cliente</th><th>Kw</th><th>Magnet</th><th>Link del DM</th><th>Interac.</th><th>Entregas</th><th>Clicks</th><th>Descargas</th><th>F-ups</th><th>Estado</th><th></th></tr>' +
+        ? '<table><tr><th>Cliente</th><th>Kw</th><th>Magnet</th><th>Link del DM</th><th>Interac.</th><th>Entregas</th><th>Apertura</th><th>Clicks</th><th>Descargas</th><th>F-ups</th><th>Estado</th><th></th></tr>' +
           C.campanas.map((cp) => '<tr><td><b>' + esc(cp.client_name) + '</b></td>' +
             '<td><span class="mono">' + esc(cp.keyword) + '</span></td>' +
             '<td>' + esc(cp.magnet_nombre || '—') + '</td>' +
             '<td>' + (cp.link ? '<button class="btn sec mini" data-cplink="' + cp.id + '">Copiar</button>' : '—') + '</td>' +
             '<td class="rend">' + (cp.interacciones || 0) + '</td><td class="rend">' + (cp.entregas || 0) + '</td>' +
+            '<td class="rend">' + (cp.aperturas
+              ? (cp.respuestas || 0) + '/' + cp.aperturas + (cp.aperturas ? ' <span class="hint">' + Math.round((cp.respuestas || 0) / cp.aperturas * 100) + '%</span>' : '')
+              : '—') + '</td>' +
             '<td class="rend">' + (cp.clicks || 0) + '</td><td class="rend">' + (cp.descargas || 0) + '</td>' +
             '<td class="rend">' + (cp.followups ? '<b style="color:var(--oro);">' + cp.followups + '</b>' : '0') + '</td>' +
             '<td><button class="btn ' + (cp.estado === 'activa' ? 'sec' : '') + ' mini" data-cpest="' + cp.id + '" data-estado="' + (cp.estado === 'activa' ? 'pausada' : 'activa') + '">' + (cp.estado === 'activa' ? 'Activa' : 'Pausada') + '</button>' +
               '<br><button class="btn ' + (cp.autoenvio ? '' : 'sec') + ' mini" data-cpauto="' + cp.id + '" data-auto="' + (cp.autoenvio ? 0 : 1) + '" style="margin-top:4px;">' + (cp.autoenvio ? 'Auto' : 'Manual') + '</button></td>' +
             '<td><button class="btn sec mini" data-cpint="' + cp.id + '">' + ico('ojo') + ' Interacciones</button></td></tr>').join('') + '</table>' +
-          '<p class="hint">Embudo por campaña: interacciones (comentarios con la kw) → entregas (DM enviados) → clicks en el link → descargas con email. F-ups = follow-ups vencidos pendientes de Ana.</p>'
+          '<p class="hint">Embudo por campaña: interacciones (comentarios con la kw) → entregas (DM enviados) → clicks en el link → descargas con email. Apertura = respuestas/aperturas enviadas (el test de variantes de Ana: gana la apertura con más %). F-ups = follow-ups vencidos pendientes de Ana.</p>'
         : '<p style="color:var(--gris);">Sin campañas aún, crea la primera arriba con la keyword del CTA.</p>';
       document.querySelectorAll('[data-cplink]').forEach((b) => b.onclick = () => {
         const cp = C.campanas.find((x) => Number(x.id) === Number(b.dataset.cplink));
@@ -2829,23 +2846,29 @@ export function adminPage() {
       const d = await api('/api/admin/campanas/' + campId + '/interacciones');
       const ints = d.interacciones || [];
       const fup = (cp.mensajes || []).find((m) => m.paso === 'followup');
+      const aper = (cp.mensajes || []).find((m) => m.paso === 'apertura');
       $('#camp_int').innerHTML =
         '<div style="margin:18px 0 8px;padding:18px;border:1.5px solid var(--linea);border-radius:12px;background:var(--papel);">' +
           '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">' +
             '<span class="mono" style="font-weight:700;">@' + esc(cp.keyword) + '</span>' +
             '<span class="hint">' + esc(cp.client_name) + ' · ' + ints.length + ' interacciones</span>' +
+            (aper ? '<span class="hint">apertura respondida: ' + ints.filter((i) => i.apertura_respondida).length + '/' + ints.filter((i) => i.apertura_enviada).length + '</span>' : '') +
             '<button class="btn sec mini" id="cint_x" style="margin-left:auto;">Cerrar</button></div>' +
+          (aper ? '<div style="margin-top:10px;"><span class="hint">Apertura (pregunta antes del recurso, copiar y enviar por IG):</span><br><textarea id="cint_aper" style="min-height:48px;margin-top:6px;">' + esc(aper.texto) + '</textarea><button class="btn sec mini" id="cint_aperCopy">Copiar apertura</button></div>' : '') +
           (fup ? '<div style="margin-top:10px;"><span class="hint">Follow-up a las ' + (fup.retraso_h || 24) + ' h (copiar y enviar por IG):</span><br><textarea id="cint_futxt" style="min-height:48px;margin-top:6px;">' + esc(fup.texto) + '</textarea><button class="btn sec mini" id="cint_fucopy">Copiar follow-up</button></div>' : '') +
           '<div style="margin-top:14px;">' + (ints.length
-            ? '<table><tr><th>Usuario</th><th>Comentario</th><th>Estado</th><th>Descargas</th><th>Follow-up</th><th></th></tr>' +
+            ? '<table><tr><th>Usuario</th><th>Comentario</th><th>Estado</th><th>Descargas</th><th>Apertura</th><th>Follow-up</th><th></th></tr>' +
               ints.map((i) => '<tr><td><b>' + esc(i.ig_username || '?') + '</b><br><span class="hint">' + esc(String(i.created_at).slice(0, 16)) + '</span></td>' +
                 '<td style="max-width:340px;">' + esc(String(i.texto).slice(0, 140)) + '</td>' +
                 '<td class="rend">' + (CINT_LBL[i.estado] ? '<span style="color:' + CINT_LBL[i.estado][1] + ';font-weight:700;font-size:10.5px;">' + CINT_LBL[i.estado][0] + '</span>' : esc(i.estado)) + (i.dm_error ? '<br><span class="hint">' + esc(String(i.dm_error).slice(0, 80)) + '</span>' : '') + '</td>' +
                 '<td class="rend">' + (i.descargas_dm ? '<b style="color:var(--esmeralda);">' + i.descargas_dm + '</b>' : '0') + '</td>' +
+                '<td class="rend">' + (aper ? (i.apertura_respondida ? '<b style="color:var(--esmeralda);">respondió</b>' : (i.apertura_enviada ? 'enviada' : 'sin enviar')) : '—') + '</td>' +
                 '<td class="rend">' + (i.followup_due ? (i.followup_estado === 'hecho' ? 'hecho' : (String(i.followup_due) <= new Date().toISOString().slice(0, 19).replace('T', ' ') ? '<b style="color:var(--oro);">Vencido</b>' : 'programado')) : '—') + '</td>' +
                 '<td style="white-space:nowrap;">' +
                   (i.link_slug && i.estado !== 'enviada' ? '<button class="btn sec mini" data-cintlink="' + i.id + '" data-ls="' + esc(i.link_slug) + '" title="Link con el token de ESTA entrega, el que copias en tu DM manual">Copiar link</button> ' : '') +
-                  (i.estado === 'enviada' ? '' : '<button class="btn mini" data-cintenv="' + i.id + '" title="Private reply ahora">Enviar DM</button> ') +
+                  (aper && !i.apertura_enviada ? '<button class="btn mini" data-cintaper="' + i.id + '" title="Private reply con la apertura (pregunta previa)">Enviar apertura</button> ' : '') +
+                  (aper && i.apertura_enviada && !i.apertura_respondida ? '<button class="btn sec mini" data-cintresp="' + i.id + '" title="La persona RESPONDIÓ la apertura en IG, habilita la entrega">' + ico('check', 12) + ' Respondió</button> ' : '') +
+                  (i.estado === 'enviada' ? '' : '<button class="btn mini" data-cintenv="' + i.id + '" title="Private reply ahora">' + (aper ? 'Enviar recurso' : 'Enviar DM') + '</button> ') +
                   (i.estado === 'pendiente' || i.estado === 'error' ? '<button class="btn sec mini" data-cintman="' + i.id + '" title="Lo entregaste a mano desde IG">Manual</button>' : '') +
                   (i.followup_estado === 'pendiente' ? ' <button class="btn sec mini" data-cintfup="' + i.id + '" title="Follow-up enviado">' + ico('check', 12) + ' F-up</button>' : '') +
                 '</td></tr>').join('') + '</table>' +
@@ -2855,6 +2878,8 @@ export function adminPage() {
       $('#cint_x').onclick = () => { S.campSel = null; $('#camp_int').innerHTML = ''; };
       const fuCopy = $('#cint_fucopy');
       if (fuCopy) fuCopy.onclick = () => copiarPortapapeles($('#cint_futxt').value, '#cint_fb');
+      const apCopy = $('#cint_aperCopy');
+      if (apCopy) apCopy.onclick = () => copiarPortapapeles($('#cint_aper').value, '#cint_fb');
       document.querySelectorAll('[data-cintlink]').forEach((b) => b.onclick = () =>
         copiarPortapapeles(location.origin + '/l/' + b.dataset.ls + '?d=' + b.dataset.cintlink, '#cint_fb'));
       const cintAccion = (attr, accion2, okMsg) => document.querySelectorAll('[' + attr + ']').forEach((b) => b.onclick = async () => {
@@ -2865,6 +2890,8 @@ export function adminPage() {
           await verInteracciones(campId);
         } catch (e) { b.disabled = false; fb('#cint_fb', e.message, false); }
       });
+      cintAccion('data-cintaper', 'apertura-enviar', 'Apertura enviada — cuando responda, marca «Respondió» y envía el recurso');
+      cintAccion('data-cintresp', 'respondio', 'Apertura marcada como respondida — envía el recurso');
       cintAccion('data-cintenv', 'enviar', 'DM enviado');
       cintAccion('data-cintman', 'manual', 'Marcada como entregada a mano');
       cintAccion('data-cintfup', 'followup-hecho', 'Follow-up marcado como hecho');

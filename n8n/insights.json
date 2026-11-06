@@ -39,7 +39,7 @@
           "parameters": [
             {
               "name": "X-API-KEY",
-              "value": "REDACTED_n8n_api_key_prod"
+              "value": "947a4355b9c5d89c86d952a273d2b1d66f1ac3b825b37f2d19f133a993ca1527"
             }
           ]
         }
@@ -100,7 +100,7 @@
         0
       ],
       "parameters": {
-        "jsCode": "// Un post muerto en IG (media id inexistente, app sin acceso API) no debe tumbar el cron:\n// Media fields e Insights usan onError=continueRegularOutput y aqui se salta el item con .error.\nconst posts = $('Lista').all();\nconst fields = $('Media fields').all();\nconst outs = [];\nfor (let i = 0; i < items.length; i++) {\n  const m = (fields[i] && fields[i].json) || {};\n  const ins = items[i].json || {};\n  if (m.error || ins.error || !Array.isArray(ins.data)) continue;\n  const insd = ins.data;\n  const get = (n) => { const r = insd.find(x => x.name === n); return r && r.values && r.values[0] ? (r.values[0].value || 0) : 0; };\n  const post = (posts[i] && posts[i].json) || {};\n  outs.push({ json: {\n    piece_id: post.piece_id,\n    views: get('views') || get('plays'),\n    likes: m.like_count || 0,\n    comments: m.comments_count || 0,\n    shares: m.share_count || 0,\n    reach: get('reach')\n  } });\n}\nreturn outs;\n"
+        "jsCode": "// Un post muerto en IG (media id inexistente, app sin acceso API) no debe tumbar el cron:\n// Media fields, Insights e Insights reels usan onError=continueRegularOutput y aqui se salta el item con .error.\nconst posts = $('Lista').all();\nconst fields = $('Media fields').all();\nlet reels = [];\ntry { reels = $('Insights reels').all(); } catch (_) { reels = []; }\nconst outs = [];\nfor (let i = 0; i < items.length; i++) {\n  const m = (fields[i] && fields[i].json) || {};\n  const ins = items[i].json || {};\n  const rl = (reels[i] && reels[i].json) || {};\n  if (m.error || ins.error || !Array.isArray(ins.data)) continue;\n  const insd = ins.data;\n  const get = (n2) => { const r = insd.find(x => x.name === n2); return r && r.values && r.values[0] ? (r.values[0].value || 0) : 0; };\n  // reels: saved/shares/avg_watch — si la rama falló o no es reel quedan undefined → el hook los guarda como NULL\n  let saves, shares, avgWatch;\n  if (!rl.error && Array.isArray(rl.data)) {\n    const rg = (n2) => { const r = rl.data.find(x => x.name === n2); return r && r.values && r.values[0] ? r.values[0].value : undefined; };\n    saves = rg('saved'); shares = rg('shares'); avgWatch = rg('ig_reels_avg_watch_time');\n  }\n  const post = (posts[i] && posts[i].json) || {};\n  outs.push({ json: {\n    piece_id: post.piece_id,\n    views: get('views') || get('plays'),\n    likes: m.like_count || 0,\n    comments: m.comments_count || 0,\n    shares: (shares !== undefined && shares !== null) ? shares : (m.share_count || 0),\n    reach: get('reach'),\n    saves: saves === undefined ? null : saves,\n    avg_watch_ms: (avgWatch === undefined || avgWatch === null) ? null : Math.round(avgWatch)\n  } });\n}\nreturn outs;"
       },
       "id": "471579f1-fea0-45e0-9b45-e25f34cd6916"
     },
@@ -124,12 +124,105 @@
           "parameters": [
             {
               "name": "X-API-KEY",
-              "value": "REDACTED_n8n_api_key_prod"
+              "value": "947a4355b9c5d89c86d952a273d2b1d66f1ac3b825b37f2d19f133a993ca1527"
             }
           ]
         }
       },
       "id": "94f9c375-46c7-4819-99c9-132ab308397f"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://graph.instagram.com/v21.0/{{ $('Lista').item.json.ig_media_id }}/insights?metric=saved,shares,ig_reels_avg_watch_time&access_token={{ $('Lista').item.json.token }}",
+        "options": {}
+      },
+      "id": "cf-reels-ins-20261106",
+      "name": "Insights reels",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        200,
+        200
+      ],
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "alwaysOutputData": true
     }
-  ]
+  ],
+  "connections": {
+    "Cada 6 h": {
+      "main": [
+        [
+          {
+            "node": "Posts publicados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Posts publicados": {
+      "main": [
+        [
+          {
+            "node": "Lista",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lista": {
+      "main": [
+        [
+          {
+            "node": "Media fields",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Insights reels",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Media fields": {
+      "main": [
+        [
+          {
+            "node": "Insights",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insights": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Guardar métricas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "_nota": "Export de referencia del workflow VIVO en Gen10 (BD n8n, contenedor n8n-n8n-1). Parcheado 06-11: nodo 'Insights reels' (saved/shares/ig_reels_avg_watch_time, onError continue) + Merge reel-aware. Sincronizar = editar BD (UPDATE workflow_entity SET nodes,connections) + docker restart; el import CLI desactiva el workflow (gotcha conocido)."
 }

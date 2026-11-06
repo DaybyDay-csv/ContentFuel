@@ -146,6 +146,22 @@ const ADMIN_CSS = `
   /* ---- forense: fichas por pieza publicada ---- */
   .fcard{border:1px solid var(--linea);border-radius:10px;padding:16px;margin-bottom:14px;background:var(--papel);}
   .fcard.aprobada{border-color:var(--esmeralda);background:var(--papel);}
+  .scoresel{display:grid;grid-template-columns:auto 1fr;gap:14px;margin-top:12px;align-items:stretch;}
+  .scorebig{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border:2px solid;border-radius:12px;padding:14px 22px;min-width:120px;}
+  .scorebig .n{font-family:var(--fuente);font-size:44px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums;}
+  .scorebig .l{font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;}
+  .scorebig .k{font-size:9px;letter-spacing:.1em;text-transform:uppercase;color:var(--gris);}
+  .scoretasas{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;}
+  .scoretasa{border:1px solid var(--linea);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:2px;background:var(--papel);}
+  .scoretasa.lider{border-color:var(--esmeralda);}
+  .scoretasa .o{font-size:9px;font-weight:700;color:var(--gris);letter-spacing:.08em;}
+  .scoretasa .n{font-size:12px;font-weight:700;}
+  .scoretasa .v{font-size:17px;font-weight:600;font-variant-numeric:tabular-nums;}
+  .scoretasa .r{font-size:10.5px;color:var(--gris);font-variant-numeric:tabular-nums;}
+  .preanalisis{margin-top:12px;border:1px solid var(--linea);border-left:3px solid var(--oro);border-radius:10px;padding:12px 16px;background:#fff;}
+  .preanalisis .k{font-size:10px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--oro);display:flex;align-items:center;gap:6px;}
+  .preanalisis .t{margin-top:6px;font-size:13.5px;line-height:1.55;}
+  @media (max-width:800px){.scoresel{grid-template-columns:1fr;}.scoretasas{grid-template-columns:repeat(2,1fr);}}
   .razgrid{display:grid;grid-template-columns:138px minmax(0,1fr) auto;gap:12px;align-items:start;padding:6px 0;border-bottom:1px solid var(--linea);}
   .razgrid:last-of-type{border-bottom:none;}
   .razgrid .rlbl{font-size:9.5px;font-weight:600;color:var(--gris);}
@@ -2597,6 +2613,12 @@ export function adminPage() {
         '<select class="vsel" data-fver="' + k + '" data-fpiece="' + p.piece_id + '">' +
         VER_OPTS.map(([v, t]) => '<option value="' + v + '"' + ((f[k + '_ok'] || '') === v ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></div>';
       const sinWinners = din.revenue === null || din.revenue === undefined;
+      const sc = p.score_data || { score: 0, label: '—', color: 'var(--gris)', rates: {}, disponible: [] };
+      const pct = (x) => x === undefined || x === null ? '—' : (x * 100).toFixed(x < 0.001 ? 2 : 1).replace('.', ',') + '%';
+      const tasaChip = (k, nombre, orden) => '<div class="scoretasa' + (sc.lider === k ? ' lider' : '') + '"><span class="o">' + orden + 'º</span><span class="n">' + nombre + '</span><span class="v">' + (k === 'saves' ? fmtK(m.saved || 0) : fmtK(m[k] || 0)) + '</span><span class="r">' + (sc.disponible.indexOf(k) === -1 ? 'sin dato' : pct(sc.rates[k]) + ' de vistas') + '</span></div>';
+      const videoHtml = p.video_url
+        ? '<video controls preload="metadata" src="' + esc(p.video_url) + '" style="width:100%;max-height:300px;border-radius:10px;background:var(--carbon);"></video>'
+        : (p.permalink ? '<a class="btn sec mini" href="' + esc(p.permalink) + '" target="_blank" rel="noopener">Ver el vídeo en IG →</a>' : '');
       return '<div class="fcard' + (apr ? ' aprobada' : '') + '">' +
         '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">' +
           '<span class="tipochip" style="border-color:' + colEstado + ';color:' + colEstado + ';">' + (apr ? 'Aprobada' : (f.revisada ? 'Revisada' : 'Pendiente')) + '</span>' +
@@ -2606,7 +2628,16 @@ export function adminPage() {
           (p.razones_fuente === 'why' ? '<span class="rend">razones: sin IA, se usa el why</span>' : '') +
         '</div>' +
         '<div style="font-size:17px;margin:10px 0 6px;font-weight:500;">' + esc(p.title) + '</div>' +
-        '<div class="metaline">' + ico('grafico') + ' ' + fmtK(m.views) + ' vistas · ' + fmtK(m.reach) + ' alcance · ' + fmtK(m.likes) + ' likes · ' + fmtK(m.comments) + ' comentarios' +
+        '<div class="scoresel">' +
+          '<div class="scorebig" style="border-color:' + esc(sc.color) + ';color:' + esc(sc.color) + ';"><span class="n">' + sc.score + '</span><span class="l">' + esc(sc.label) + '</span><span class="k">score de viralidad</span></div>' +
+          '<div class="scoretasas">' +
+            tasaChip('shares', 'Compartidos', 1) + tasaChip('saves', 'Guardados', 2) + tasaChip('comments', 'Comentarios', 3) + tasaChip('likes', 'Likes', 4) +
+          '</div>' +
+        '</div>' +
+        (sc.disponible.length < 4 ? '<p class="hint">Sin datos de guardados/retención todavía: el score renormaliza con lo capturado. La próxima pasada de insights de n8n los trae.</p>' : '') +
+        (videoHtml ? '<div style="margin-top:12px;">' + videoHtml + '</div>' : '<p class="hint" style="margin-top:8px;">Sin vídeo en R2 para esta pieza.</p>') +
+        (p.pre_analisis ? '<div class="preanalisis"><div class="k">' + ico('rayo', 13) + ' Pre-análisis automático (por qué funcionó)</div><div class="t">' + esc(p.pre_analisis) + '</div></div>' : '') +
+        '<div class="metaline">' + ico('grafico') + ' ' + fmtK(m.views) + ' vistas · ' + fmtK(m.reach) + ' alcance' +
           '<span class="sep">·</span>' + ico('dinero') + ' ' + (sinWinners ? 'sin winners' : eur(din.revenue) + ' · ' + (din.conversions || 0) + ' conversiones' + (din.kw ? ' · kw ' + esc(din.kw) : '')) + '</div>' +
         '<div style="margin-top:14px;">' + fila('hook', 'hook') + fila('tema', 'tema') + fila('tono', 'tono') + fila('cta', 'cta') + '</div>' +
         '<div style="margin-top:14px;display:grid;grid-template-columns:1fr 1fr;gap:12px;">' +

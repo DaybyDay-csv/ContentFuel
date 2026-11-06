@@ -719,12 +719,64 @@ async function mesaDe(db, clientId) {
 // conversiones) y las razones AI (hipótesis de éxito) o, si la pieza es anterior, su why.
 // El «ciclo» de una pieza es su quincena (forense.ciclo).
 const FORENSE_DIAS = 60;
+// ═══ Score de viralidad (06-11, petición de Pablo) ═══
+// Cada métrica se normaliza por vistas (ratio por vista) contra una referencia de IG y con tope
+// 1.5× (nada contribuye más de 1.5 «veces la normalidad»). Ponderación DESCENDENTE según su
+// prioridad explícita: 1º compartidos 0.40 · 2º guardados 0.30 · 3º comentarios 0.20 · 4º likes 0.10.
+// score = 100 × Σ(w·ratio) / (1.5·Σw) → 0-100; en las referencias exactas da ~67. Métricas sin
+// capturar (NULL) se excluyen renormalizando el peso — el score ya funciona antes de que n8n
+// traiga saves/retención, y mejora solo cuando llegan.
+const SCORE_REFS = { shares: 0.02, saves: 0.03, comments: 0.008, likes: 0.05 }; // ratio "normal" por vista
+const SCORE_PESOS = { shares: 0.4, saves: 0.3, comments: 0.2, likes: 0.1 };     // orden 1-4 de Pablo
+const SCORE_LABELS = [[90, "Viral", "var(--rojo)"], [75, "Top", "var(--esmeralda)"], [60, "Bueno", "#1E8A9E"], [45, "Normal", "var(--oro)"], [0, "Flojo", "var(--gris)"]];
+function scoreViralidad(m) {
+  const v = Math.max(Number(m.views) || 0, 1);
+  const rates = { shares: (m.shares || 0) / v, saves: (m.saves || 0) / v, comments: (m.comments || 0) / v, likes: (m.likes || 0) / v };
+  const disponible = {}; let pesoTotal = 0;
+  for (const k of Object.keys(SCORE_PESOS)) {
+    if (m[k] === null || m[k] === undefined) continue; // aún no capturado → renormaliza
+    disponible[k] = Math.min(rates[k] / SCORE_REFS[k], 1.5);
+    pesoTotal += SCORE_PESOS[k];
+  }
+  const bruto = Object.keys(disponible).reduce((a, k) => a + SCORE_PESOS[k] * disponible[k], 0);
+  const score = pesoTotal ? Math.round((bruto / (1.5 * pesoTotal)) * 100) : 0;
+  const lbl = SCORE_LABELS.find(([min]) => score >= min) || SCORE_LABELS[SCORE_LABELS.length - 1];
+  const lider = Object.keys(disponible).sort((a, b) => disponible[b] - disponible[a])[0] || "";
+  const flojo = Object.keys(disponible).sort((a, b) => disponible[a] - disponible[b])[0] || "";
+  return {
+    score, label: lbl[1], color: lbl[2], disponible: Object.keys(disponible),
+    rates: { shares: rates.shares, saves: rates.saves, comments: rates.comments, likes: rates.likes },
+    lider, flojo, x_lider: disponible[lider] || 0, x_flojo: disponible[flojo] || 0,
+  };
+}
+// pre-análisis determinista del vídeo (la IA del runner lo reescribirá después; esto da a Ana algo
+// legible YA). Retención: la API de IG no da curva por segundo — proxy = visualización media del
+// reel (ig_reels_avg_watch_time), comparada con la mediana de su quincena.
+function preAnalisis(p, sc, medianaWatchMs) {
+  const f = (x, dec) => Number(x).toFixed(dec === undefined ? 2 : dec).replace(".", ",");
+  const pct = (x) => f(x * 100, x < 0.001 ? 2 : 1) + "%";
+  const partes = [];
+  if (sc.x_lider) partes.push("Lo que más tira: " + ({ shares: "compartidos", saves: "guardados", comments: "comentarios", likes: "likes" }[sc.lider] || sc.lider) + " (" + pct(sc.rates[sc.lider]) + " de vistas, " + f(sc.x_lider, 2) + "× la referencia)");
+  const flojoTxt = { shares: "compartidos", saves: "guardados", comments: "comentarios", likes: "likes" }[sc.flojo];
+  if (flojoTxt && sc.x_flojo < 1) partes.push("Su freno: " + flojoTxt + " (" + pct(sc.rates[sc.flojo]) + ", " + f(sc.x_flojo, 2) + "× la referencia) — es la palanca que sube el score primero");
+  if (p.avg_watch_ms) {
+    const s = Math.round(p.avg_watch_ms / 1000);
+    const rel = medianaWatchMs ? p.avg_watch_ms / Math.max(medianaWatchMs, 1) : 0;
+    partes.push("Retención: visualización media de " + s + "s" + (rel ? " — " + (rel >= 1.1 ? "por ENCIMA" : rel <= 0.9 ? "por DEBAJO" : "en línea") + " de la mediana de su quincena (" + Math.round(medianaWatchMs / 1000) + "s)" : " (sin comparativa de quincena aún)"));
+  } else {
+    partes.push("Retención: llegará con la próxima pasada de insights (visualización media del reel)");
+  }
+  const hook = String((p.razones_obj && p.razones_obj.hook) || p.why || "").trim();
+  if (hook) partes.push("Hipótesis del redactor (hook): «" + hook.slice(0, 120) + (hook.length > 120 ? "…" : "") + "»");
+  return partes.join(" · ");
+}
+
 async function forenseCandidatas(db, clientId) {
   const hoy = madridToday();
   const desde = new Date(Date.parse(hoy + "T00:00:00Z") - FORENSE_DIAS * 86400000).toISOString().slice(0, 10);
   const { results } = await db.prepare(
     `SELECT p.id, p.day, p.title, p.stage, p.format, p.why, p.razones, p.video_ref,
-            m.views, m.reach, m.likes, m.comments, m.shares, m.captured_at,
+            m.views, m.reach, m.likes, m.comments, m.shares, m.saves, m.avg_watch_ms, m.captured_at,
             f.hook_ok, f.tema_ok, f.tono_ok, f.cta_ok, f.nota AS forense_nota, f.aprendizaje,
             f.revisada, f.revisor, f.aprobada, f.ciclo, f.updated_at AS forense_updated_at
      FROM pieces p
@@ -738,17 +790,31 @@ async function forenseCandidatas(db, clientId) {
   const w = await db.prepare("SELECT video_ref, kw, conversions, revenue FROM winners WHERE client_id = ?").bind(clientId).all();
   const wmap = new Map();
   for (const x of w.results || []) wmap.set(canonRef(x.video_ref, 0), x);
-  return (results || []).map((p) => {
+  // vídeo reproducible (tour/pedido de Pablo): última toma en R2 → /media/{key} (ruta pública) +
+  // permalink del post publicado en IG como alternativa (estadísticas van mejor allí).
+  const vids = await db.prepare(
+    `SELECT a.piece_id, a.r2_key, a.filename FROM assets a
+     JOIN (SELECT piece_id, MAX(id) AS mid FROM assets WHERE r2_key LIKE '%.mp4' OR r2_key LIKE '%.mov' OR r2_key LIKE '%.webm' GROUP BY piece_id) t ON a.id = t.mid`
+  ).all();
+  const vidMap = new Map();
+  for (const a of vids.results || []) vidMap.set(a.piece_id, a);
+  const permas = await db.prepare("SELECT piece_id, permalink FROM social_posts WHERE client_id = ? AND status = 'published' AND permalink != ''").bind(clientId).all();
+  const permaMap = new Map();
+  for (const sp of permas.results || []) permaMap.set(sp.piece_id, sp.permalink);
+  const out = (results || []).map((p) => {
     const win = wmap.get(canonRef(p.video_ref, p.id)) || null;
     const rz = jsonObj(p.razones);
     const ciclo = p.ciclo || quincenaKeyOf(p.day) || "";
+    const a = vidMap.get(p.id);
     return {
       piece_id: p.id, day: p.day, title: p.title, stage: p.stage, format: p.format, video_ref: p.video_ref || "",
       ciclo, ciclo_label: quincenaLabelOf(ciclo),
-      metrics: { views: p.views || 0, reach: p.reach || 0, likes: p.likes || 0, comments: p.comments || 0, shares: p.shares || 0, captured_at: p.captured_at },
+      metrics: { views: p.views || 0, reach: p.reach || 0, likes: p.likes || 0, comments: p.comments || 0, shares: p.shares || 0, saved: p.saves, avg_watch_ms: p.avg_watch_ms, captured_at: p.captured_at },
       dinero: win ? { conversions: win.conversions || 0, revenue: win.revenue || 0, kw: win.kw || "" } : { conversions: null, revenue: null, kw: "" },
       razones: Object.keys(rz).length ? rz : { hook: p.why || "", tema: "", tono: "", cta: "" },
       razones_fuente: Object.keys(rz).length ? "ia" : "why",
+      video_url: a ? env.PUBLIC_BASE + "/media/" + a.r2_key : "",
+      permalink: permaMap.get(p.id) || "",
       forense: (p.revisada || p.aprobada) ? {
         hook_ok: p.hook_ok || "", tema_ok: p.tema_ok || "", tono_ok: p.tono_ok || "", cta_ok: p.cta_ok || "",
         nota: p.forense_nota || "", aprendizaje: p.aprendizaje || "", revisada: p.revisada || 0,
@@ -756,6 +822,19 @@ async function forenseCandidatas(db, clientId) {
       } : null,
     };
   });
+  // score por pieza (con los p.razones_obj que necesita el pre-análisis) + orden SIEMPRE por score
+  for (const c of out) { c._rz = c.razones; }
+  const medianaWatch = (() => {
+    const xs = out.map((c) => c.metrics.avg_watch_ms).filter((x) => x > 0).sort((a, b) => a - b);
+    return xs.length ? xs[Math.floor(xs.length / 2)] : 0;
+  })();
+  for (const c of out) {
+    c.score_data = scoreViralidad(c.metrics);
+    c.pre_analisis = preAnalisis({ razones_obj: c._rz, why: c.metrics.why || "", avg_watch_ms: c.metrics.avg_watch_ms }, c.score_data, medianaWatch);
+    delete c._rz;
+  }
+  out.sort((a, b) => (b.score_data.score - a.score_data.score) || (b.metrics.views - a.metrics.views));
+  return out;
 }
 async function forenseResumen(db, clientId) {
   const cands = await forenseCandidatas(db, clientId);
@@ -2003,8 +2082,11 @@ async function handle(req, env, ctx) {
     if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
     const b = await req.json().catch(() => ({}));
     if (!b.piece_id) return err("piece_id obligatorio");
-    await db.prepare("INSERT INTO metrics (piece_id, views, likes, comments, shares, reach) VALUES (?,?,?,?,?,?)")
-      .bind(Number(b.piece_id), b.views || 0, b.likes || 0, b.comments || 0, b.shares || 0, b.reach || 0).run();
+    // saves/avg_watch_ms: NULL cuando no llegan (el score renormaliza; la próxima pasada las trae)
+    await db.prepare("INSERT INTO metrics (piece_id, views, likes, comments, shares, reach, saves, avg_watch_ms) VALUES (?,?,?,?,?,?,?,?)")
+      .bind(Number(b.piece_id), b.views || 0, b.likes || 0, b.comments || 0, b.shares || 0, b.reach || 0,
+            b.saves === undefined || b.saves === null ? null : Number(b.saves) || 0,
+            b.avg_watch_ms === undefined || b.avg_watch_ms === null ? null : Number(b.avg_watch_ms) || 0).run();
     await db.prepare("UPDATE pieces SET status = 'published', updated_at = datetime('now') WHERE id = ? AND status IN ('planned','grabado','editing','scheduled')").bind(Number(b.piece_id)).run();
     return j({ ok: true });
   }

@@ -207,6 +207,8 @@ CREATE TABLE IF NOT EXISTS metrics (
   comments INTEGER DEFAULT 0,
   shares INTEGER DEFAULT 0,
   reach INTEGER DEFAULT 0,
+  saves INTEGER,                            -- guardados (insights IG; NULL = aún no capturado)
+  avg_watch_ms INTEGER,                     -- visualización media del reel en ms (retención, proxy sin curva por segundo)
   captured_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_metrics_piece ON metrics(piece_id);

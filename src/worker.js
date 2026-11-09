@@ -645,7 +645,7 @@ async function latestAssets(db, pieceIds) {
      ON a.id = t.mid`
   ).bind(...pieceIds).all();
   const out = {};
-  for (const a of results) out[a.piece_id] = { filename: a.filename, size: a.size, uploaded_at: a.uploaded_at };
+  for (const a of results) out[a.piece_id] = { id: a.id, filename: a.filename, size: a.size, uploaded_at: a.uploaded_at };
   return out;
 }
 
@@ -1715,6 +1715,17 @@ async function handle(req, env, ctx) {
     }
     lines.push("END:VCALENDAR");
     return new Response(lines.join("\r\n"), { headers: { "content-type": "text/calendar; charset=utf-8" } });
+  }
+
+  // ---------- imágenes de la landing (públicas, desde R2 con caché inmutable) ----------
+  // Solo el prefijo landing/ del bucket y solo .webp: la ruta no puede listar ni salir de ahí.
+  const mLpImg = pathname.match(/^\/img\/lp\/([a-z0-9-]+\.webp)$/);
+  if (method === "GET" && mLpImg && env.DROPS) {
+    const obj = await env.DROPS.get("landing/" + mLpImg[1]);
+    if (!obj) return err("No encontrado", 404);
+    return new Response(obj.body, {
+      headers: { "content-type": "image/webp", "cache-control": "public, max-age=31536000, immutable" },
+    });
   }
 
   // ---------- media público para el rastreador de Meta (claves aleatorias = inguessables) ----------
@@ -3132,7 +3143,9 @@ async function handle(req, env, ctx) {
         today: madridToday(),
         pieces: results.map((p) => ({
           ...pieceShape(p),
-          takeId: assets[p.id] ? p.id : null,
+          // el id que espera /api/take es el del ASSET, no el de la pieza (antes se mandaba p.id y el
+          // reproductor de ANÁLISIS/INFORME daba 404: el vídeo salía en negro pese a tener toma)
+          takeId: assets[p.id] ? assets[p.id].id : null,
           metrics: metrics[p.id] || null,
           vote: votes[p.id] || null,
         })),

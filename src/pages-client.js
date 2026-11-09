@@ -1,6 +1,6 @@
 // pages-client.js — App del cliente: rail + HOY · CALENDARIO · ANÁLISIS · FUNCIONALIDADES (tiers)
 import { BRAND_CSS, LOGO_SVG, STAGE_LABELS, STATUS_LABELS, ico, ICO_RUNTIME } from "./brand.js";
-import { LP_PORTAL_CARD, LP_SHOT_AUDIENCIA, LP_SHOT_GUION, LP_SHOT_TOMAS, LP_SHOT_METRICAS } from "./landing-assets.js";
+import { LP_IMG } from "./landing-assets.js";
 
 // clientHead — el esqueleto de brand.js:72-88 con el sello de la familia cliente. BRAND_CSS entra
 // intacto salvo la familia de UI (misma pila, ahora token); el resto de tokens vive en :root.
@@ -2208,13 +2208,15 @@ const LP_CSS = sellar(`
   .banda{background:var(--tinta);color:var(--crema);padding:62px 0;}
   .banda h2{color:var(--crema);font-size:clamp(29px,3.3vw,40px);font-weight:400;line-height:1.05;font-family:var(--fuente-cond);text-transform:uppercase;max-width:700px;}
   .banda .lead{margin-top:14px;font-size:18px;line-height:1.55;color:var(--crema-78);max-width:660px;}
-  .fases{margin-top:40px;display:grid;grid-template-columns:repeat(4,1fr);gap:26px;}
+  .fases{margin-top:40px;display:grid;grid-template-columns:1fr 1fr;gap:36px 44px;}
   .fase{border-top:1px solid var(--crema-30);padding-top:16px;display:flex;flex-direction:column;}
   .fase .t{font-family:var(--fuente-cond);text-transform:uppercase;font-size:21px;line-height:1.12;}
   .fase .d{margin:8px 0 16px;font-size:14.5px;line-height:1.55;color:var(--crema-72);}
   /* captura real de esa etapa: mismo tratamiento que la del hero */
-  .fase .shot{margin-top:auto;aspect-ratio:4/5;overflow:hidden;border-radius:10px;border:1px solid var(--crema-20);background:var(--crema);}
-  .fase .shot img{display:block;width:100%;height:100%;object-fit:cover;object-position:top center;}
+  .fase .shot{margin-top:auto;}
+  .fase .shot picture{position:relative;display:block;aspect-ratio:3/4;overflow:hidden;border-radius:10px;border:1px solid var(--crema-20);background:var(--crema);}
+  /* absolute: con height:100% dentro de una caja con aspect-ratio el navegador rompía el ratio */
+  .fase .shot img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:top center;}
 
   /* ---- oferta: seis bloques en dos columnas, sin rayas por fila ---- */
   .oferta-sub{margin-top:16px;font-size:18px;line-height:1.6;color:var(--gris-texto);max-width:720px;}
@@ -2249,11 +2251,14 @@ const LP_CSS = sellar(`
   footer.lpfoot a{color:var(--gris-texto);}
   footer.lpfoot a:hover{color:var(--tinta);}
 
+  @media (min-width:900px){
+    .fase .shot picture{aspect-ratio:16/9;}
+  }
   @media (max-width:900px){
     .herogrid{grid-template-columns:1fr;gap:32px;}
     .shotfig img{max-width:320px;margin-left:0;}
     .shotfig figcaption{margin-left:0;max-width:320px;}
-    .fases{grid-template-columns:1fr 1fr;gap:22px 24px;}
+    .fases{grid-template-columns:1fr 1fr;gap:26px 20px;}
     .dolor{grid-template-columns:1fr;gap:6px;}
     .dolor .t{font-size:22px;}
     .incluye{grid-template-columns:1fr;gap:20px;}
@@ -2519,6 +2524,15 @@ export function termsPage() {
   });
 }
 
+// Captura de un paso: <picture> con la versión de escritorio y la de móvil (misma composición,
+// distinto layout del portal). El CSS decide el recorte del marco por breakpoint.
+function pasoImg(d, m, alt) {
+  return '<div class="shot"><picture>' +
+    '<source media="(min-width:900px)" srcset="' + d + '">' +
+    '<img src="' + m + '" alt="' + alt + '" width="390" height="520" loading="lazy" decoding="async">' +
+    '</picture></div>';
+}
+
 export function landingPage() {
   return `${clientHead("content.fuel: dirección de contenido para marcas personales", LP_CSS + SOLICITUD_CSS, '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&display=swap">')}<body>
   <header class="lpnav">
@@ -2541,7 +2555,7 @@ export function landingPage() {
         </div>
       </div>
       <figure class="shotfig">
-        <img src="${LP_PORTAL_CARD}" width="358" height="610" alt="La pieza del día en el portal: estado, para quién es, guion y botón para soltar la toma.">
+        <img src="${LP_IMG.hero}" width="358" height="610" alt="La pieza del día en el portal: estado, para quién es, guion y botón para soltar la toma.">
         <figcaption>Tu pieza del día, ya escrita. Sueltas la toma y seguimos nosotros.</figcaption>
       </figure>
     </div>
@@ -2562,16 +2576,16 @@ export function landingPage() {
   <section class="banda" id="como">
     <div class="lp">
       <h2>Un motor de contenido en cuatro pasos.</h2>
-      <p class="lead">El mismo proceso cada quincena. Tú no decides nada salvo grabar.</p>
+      <p class="lead">Los tres primeros son el trabajo que te ahorras cada quincena. El cuarto es lo que hace crecer el perfil.</p>
       <div class="fases">
-        <div class="fase"><div class="t">Investigamos</div><div class="d">A ti y a tu nicho: qué funciona ahora mismo en tu mercado, antes de escribir nada.</div>
-          <div class="shot"><img src="${LP_SHOT_AUDIENCIA}" width="390" height="540" loading="lazy" alt="Pestaña Audiencia del portal: comentarios leídos, lo que más pide la comunidad y la demanda agrupada."></div></div>
-        <div class="fase"><div class="t">Guionizamos</div><div class="d">El plan de la quincena, día a día, con tu tono y tu historia.</div>
-          <div class="shot"><img src="${LP_SHOT_GUION}" width="390" height="540" loading="lazy" alt="Estudio con el teleprompter: los bullets de la pieza y tus notas debajo."></div></div>
-        <div class="fase"><div class="t">Grabas, editamos</div><div class="d">Sueltas las tomas en tu portal y te devolvemos los vídeos editados.</div>
-          <div class="shot"><img src="${LP_SHOT_TOMAS}" width="390" height="540" loading="lazy" alt="Mis vídeos: la quincena en curso, los vídeos que tocan y el destino de las tomas."></div></div>
-        <div class="fase"><div class="t">Publicamos, medimos</div><div class="d">Calendarizamos en tus redes y medimos qué funciona. Cada mes, más de eso.</div>
-          <div class="shot"><img src="${LP_SHOT_METRICAS}" width="390" height="540" loading="lazy" alt="Análisis: podio del mes con vistas, likes, comentarios, compartidos y alcance."></div></div>
+        <div class="fase"><div class="t">Investigamos</div><div class="d">Tu nicho y tu comunidad: qué funciona ahora mismo en tu mercado y qué te están pidiendo antes de escribir nada.</div>
+          ${pasoImg(LP_IMG.p1d, LP_IMG.p1m, "Pestaña Audiencia del portal: comentarios leídos, lo que más pide la comunidad y la demanda agrupada.")}</div>
+        <div class="fase"><div class="t">Guionizamos</div><div class="d">El plan de la quincena, día a día, con tu tono y tu historia. Bullets a tu manera o guion palabra por palabra.</div>
+          ${pasoImg(LP_IMG.p2d, LP_IMG.p2m, "Estudio con el teleprompter: los bullets de la pieza, tus notas y el control de velocidad.")}</div>
+        <div class="fase"><div class="t">Editamos y publicamos</div><div class="d">Sueltas las tomas en tu portal y salen editadas, calendarizadas y publicadas en tus redes.</div>
+          ${pasoImg(LP_IMG.p3d, LP_IMG.p3m, "Calendario del mes: cada pieza con su día y su estado, sincronizado con el calendario del cliente.")}</div>
+        <div class="fase clave"><div class="tag">El diferenciador</div><div class="t">Medimos, atribuimos, optimizamos</div><div class="d">Cada vídeo sale con su link: sabemos qué pieza trajo cada contacto, no cuántos likes. Con eso escribimos la quincena siguiente.</div>
+          ${pasoImg(LP_IMG.p4d, LP_IMG.p4m, "Análisis del mes: vistas, alcance, likes y compartidos con la variación frente a los 30 días anteriores.")}</div>
       </div>
     </div>
   </section>
@@ -2579,12 +2593,12 @@ export function landingPage() {
   <section class="lpsec">
     <div class="lp">
       <h2>Un solo servicio. Lo tomas o lo dejas.</h2>
-      <p class="oferta-sub"><b>Investigación, redacción, edición, calendarización y análisis.</b> Tú grabas 20 minutos al día y de los 20 vídeos al mes nos encargamos nosotros, de principio a fin.</p>
+      <p class="oferta-sub"><b>Investigación, redacción, edición, calendarización, medición y atribución.</b> Tú grabas 20 minutos al día y de los 20 vídeos al mes nos encargamos nosotros, de principio a fin. Cada pieza sale con su link: sabemos qué vídeo trajo cada contacto.</p>
       <div class="incluye">
         <div class="inc"><b>Investigamos tu nicho</b>Tus 5 referentes, sus vídeos top y sus anuncios activos, cada mes.</div>
         <div class="inc"><b>Guionizamos 20 piezas</b>Día a día, con tu voz: bullets a tu manera o palabra por palabra.</div>
         <div class="inc"><b>Editamos y publicamos</b>Sueltas las tomas en tu portal. Salen en Instagram, TikTok, Shorts y LinkedIn.</div>
-        <div class="inc"><b>Medimos</b>Cada vídeo con su rendimiento en tu portal, top 3 y comparativa mensual.</div>
+        <div class="inc"><b>Medimos y atribuimos</b>Cada vídeo con su rendimiento y su link. Sabes qué pieza trajo cada contacto, no solo cuántos likes.</div>
         <div class="inc"><b>Optimizamos</b>Sesión mensual: el patrón que te funciona vuelve al plan siguiente, amplificado.</div>
         <div class="inc"><b>Vigilamos el mercado</b>Tendencias y anuncios activos de tu sector. Tú no miras hacia fuera.</div>
       </div>
@@ -2596,6 +2610,7 @@ export function landingPage() {
     <div class="lp">
       <h2>Lo que todo el mundo pregunta.</h2>
       <div class="faq">
+        <details name="faq"><summary>¿Cómo sé que esto está funcionando?</summary><p>Cada pieza sale con su link de atribución, así que cuando alguien llega por ella sabemos qué vídeo lo trajo. En tu portal ves vistas, guardados y alcance de cada vídeo; en la sesión mensual cruzamos esa medición con los contactos que entraron y decidimos qué repetir.</p></details>
         <details name="faq"><summary>¿Me obligáis a leer un guión robótico?</summary><p>No. Cada pieza viene con la información justa para mentalizarte y unos bullets para hacerlo con tus palabras. El guión palabra por palabra es opcional, para los días que no quieres pensar.</p></details>
         <details name="faq"><summary>¿En qué redes publicáis?</summary><p>Instagram (Reels), TikTok, YouTube Shorts y LinkedIn. En el onboarding acordamos dónde vive tu audiencia y qué frecuencia quieres.</p></details>
         <details name="faq"><summary>¿Por qué mínimo 3 meses?</summary><p>Porque el mes 1 arrancamos el motor (investigación, plan, primeros vídeos), el mes 2 optimizamos con datos reales y el mes 3 escalamos lo que funciona. No es un experimento de dos semanas.</p></details>

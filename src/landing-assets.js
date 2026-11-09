@@ -6,9 +6,9 @@
 export const LP_IMG = {
   p1d: "/img/lp/d-p1.webp", p1m: "/img/lp/m-p1.webp",
   // 2 guionizamos: recorte del teleprompter (sin la caja de cámara, que en headless sale vacía)
-  p2d: "/img/lp/d-p2b.webp", p2m: "/img/lp/m-p2.webp",
+  p2d: "/img/lp/d-p2c.webp", p2m: "/img/lp/m-p2.webp",
   // 3 editamos: foto propia (mesa de montaje); la original es 724px, no hay versión 2x
   p3d: "/img/lp/edita2-d.webp", p3m: "/img/lp/edita2-m.webp",
-  p4d: "/img/lp/d-p4.webp", p4m: "/img/lp/m-p4.webp",
+  p4d: "/img/lp/d-p4c.webp", p4m: "/img/lp/m-p4c.webp",
   p5d: "/img/lp/d-p5.webp", p5m: "/img/lp/m-p5.webp",
 };

@@ -1,6 +1,6 @@
 // pages-client.js — App del cliente: rail + HOY · CALENDARIO · ANÁLISIS · FUNCIONALIDADES (tiers)
 import { BRAND_CSS, LOGO_SVG, STAGE_LABELS, STATUS_LABELS, ico, ICO_RUNTIME } from "./brand.js";
-import { LP_PORTAL_CARD } from "./landing-assets.js";
+import { LP_PORTAL_CARD, LP_SHOT_AUDIENCIA, LP_SHOT_GUION, LP_SHOT_TOMAS, LP_SHOT_METRICAS } from "./landing-assets.js";
 
 // clientHead — el esqueleto de brand.js:72-88 con el sello de la familia cliente. BRAND_CSS entra
 // intacto salvo la familia de UI (misma pila, ahora token); el resto de tokens vive en :root.
@@ -2209,9 +2209,12 @@ const LP_CSS = sellar(`
   .banda h2{color:var(--crema);font-size:clamp(29px,3.3vw,40px);font-weight:400;line-height:1.05;font-family:var(--fuente-cond);text-transform:uppercase;max-width:700px;}
   .banda .lead{margin-top:14px;font-size:18px;line-height:1.55;color:var(--crema-78);max-width:660px;}
   .fases{margin-top:40px;display:grid;grid-template-columns:repeat(4,1fr);gap:26px;}
-  .fase{border-top:1px solid var(--crema-30);padding-top:16px;}
+  .fase{border-top:1px solid var(--crema-30);padding-top:16px;display:flex;flex-direction:column;}
   .fase .t{font-family:var(--fuente-cond);text-transform:uppercase;font-size:21px;line-height:1.12;}
-  .fase .d{margin-top:8px;font-size:14.5px;line-height:1.55;color:var(--crema-72);}
+  .fase .d{margin:8px 0 16px;font-size:14.5px;line-height:1.55;color:var(--crema-72);}
+  /* captura real de esa etapa: mismo tratamiento que la del hero */
+  .fase .shot{margin-top:auto;aspect-ratio:4/5;overflow:hidden;border-radius:10px;border:1px solid var(--crema-20);background:var(--crema);}
+  .fase .shot img{display:block;width:100%;height:100%;object-fit:cover;object-position:top center;}
 
   /* ---- oferta: seis bloques en dos columnas, sin rayas por fila ---- */
   .oferta-sub{margin-top:16px;font-size:18px;line-height:1.6;color:var(--gris-texto);max-width:720px;}
@@ -2265,7 +2268,9 @@ const LP_CSS = sellar(`
     .hero .sub{font-size:17px;margin-top:16px;}
     .lpsec{padding:42px 0;}
     .banda{padding:44px 0;}
-    .fases{grid-template-columns:1fr;}
+    .fases{display:flex;gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none;margin:32px -18px 0;padding:0 18px 4px;}
+    .fases::-webkit-scrollbar{display:none;}
+    .fase{flex:0 0 78vw;scroll-snap-align:start;}
     footer.lpfoot .fsp{display:none;}
   }
   /* 390px reales: el nav cabe en una línea (marca + acceso + CTA) */
@@ -2559,10 +2564,14 @@ export function landingPage() {
       <h2>Un motor de contenido en cuatro pasos.</h2>
       <p class="lead">El mismo proceso cada quincena. Tú no decides nada salvo grabar.</p>
       <div class="fases">
-        <div class="fase"><div class="t">Investigamos</div><div class="d">A ti y a tu nicho: qué funciona ahora mismo en tu mercado, antes de escribir nada.</div></div>
-        <div class="fase"><div class="t">Guionizamos</div><div class="d">El plan de la quincena, día a día, con tu tono y tu historia.</div></div>
-        <div class="fase"><div class="t">Grabas, editamos</div><div class="d">Sueltas las tomas en tu portal y te devolvemos los vídeos editados.</div></div>
-        <div class="fase"><div class="t">Publicamos, medimos</div><div class="d">Calendarizamos en tus redes y medimos qué funciona. Cada mes, más de eso.</div></div>
+        <div class="fase"><div class="t">Investigamos</div><div class="d">A ti y a tu nicho: qué funciona ahora mismo en tu mercado, antes de escribir nada.</div>
+          <div class="shot"><img src="${LP_SHOT_AUDIENCIA}" width="390" height="540" loading="lazy" alt="Pestaña Audiencia del portal: comentarios leídos, lo que más pide la comunidad y la demanda agrupada."></div></div>
+        <div class="fase"><div class="t">Guionizamos</div><div class="d">El plan de la quincena, día a día, con tu tono y tu historia.</div>
+          <div class="shot"><img src="${LP_SHOT_GUION}" width="390" height="540" loading="lazy" alt="Estudio con el teleprompter: los bullets de la pieza y tus notas debajo."></div></div>
+        <div class="fase"><div class="t">Grabas, editamos</div><div class="d">Sueltas las tomas en tu portal y te devolvemos los vídeos editados.</div>
+          <div class="shot"><img src="${LP_SHOT_TOMAS}" width="390" height="540" loading="lazy" alt="Mis vídeos: la quincena en curso, los vídeos que tocan y el destino de las tomas."></div></div>
+        <div class="fase"><div class="t">Publicamos, medimos</div><div class="d">Calendarizamos en tus redes y medimos qué funciona. Cada mes, más de eso.</div>
+          <div class="shot"><img src="${LP_SHOT_METRICAS}" width="390" height="540" loading="lazy" alt="Análisis: podio del mes con vistas, likes, comentarios, compartidos y alcance."></div></div>
       </div>
     </div>
   </section>

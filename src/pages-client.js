@@ -325,10 +325,12 @@ const APP_CSS = sellar(`
   .tpbox{border:1.5px solid var(--tinta);border-radius:12px;background:var(--tpbg,var(--carbon));color:var(--tpfg,var(--crema));height:340px;position:relative;margin-top:14px;}
   .tpscroll{position:absolute;inset:0;overflow-y:auto;scrollbar-width:none;}
   .tpscroll::-webkit-scrollbar{display:none;}
+  /* Teleprompter en Helvetica (09-11, orden de Pablo): sans de lectura, no la display del canon.
+     En Mac resuelve Helvetica Neue nativa; en Windows/Android cae a Arial. */
   .tpinner{padding:40px 30px;}
-  .tpline{font-size:var(--tpfs,28px);line-height:1.45;margin-bottom:22px;font-family:var(--display);}
+  .tpline{font-size:var(--tpfs,28px);line-height:1.5;margin-bottom:22px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-weight:400;letter-spacing:0;}
   .tpnote{font-size:14px;opacity:.75;border-left:2px solid var(--tpfg,var(--crema));padding-left:12px;margin:-10px 0 22px;line-height:1.5;}
-  .tpnote textarea{width:100%;background:transparent;color:inherit;border:1px solid var(--tp-borde);border-radius:6px;padding:8px;font-family:var(--fuente-ui);font-size:12.5px;resize:vertical;}
+  .tpnote textarea{width:100%;background:transparent;color:inherit;border:1px solid var(--tp-borde);border-radius:6px;padding:8px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:13px;resize:vertical;}
   .tpctrl{display:flex;align-items:center;gap:14px;padding:12px 4px 0;flex-wrap:wrap;font-family:var(--fuente-ui);font-size:11px;color:var(--gris);}
   .tpctrl input[type=range]{flex:1;min-width:120px;}
   .srcswitch{display:flex;gap:0;border:1.5px solid var(--tinta);border-radius:8px;overflow:hidden;width:max-content;margin-top:14px;}
@@ -345,8 +347,8 @@ const APP_CSS = sellar(`
   .recov .tplayer{position:absolute;left:50%;transform:translateX(-50%);top:52px;width:min(820px,92vw);height:76vh;background:var(--velo-tenue);color:var(--papel);border:1.5px solid var(--crema-20);border-radius:16px;backdrop-filter:none;}
   .recov .tplayer .tpscroll{position:absolute;inset:0;overflow-y:auto;scrollbar-width:none;}
   .recov .tplayer .tpscroll::-webkit-scrollbar{display:none;}
-  .recov .tplayer .tpinner{padding:55% 40px 40px;font-family:var(--fuente-ui);font-weight:500;}
-  .recov .tplayer .tpline{font-size:calc(var(--tpfs,28px) * 1.3);line-height:1.6;margin-bottom:1.2em;text-shadow:0 2px 6px var(--tp-sombra-fuerte),0 0 3px var(--tp-sombra);font-weight:500;}
+  .recov .tplayer .tpinner{padding:55% 40px 40px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-weight:500;}
+  .recov .tplayer .tpline{font-size:calc(var(--tpfs,28px) * 1.3);line-height:1.6;margin-bottom:1.2em;text-shadow:0 2px 6px var(--tp-sombra-fuerte),0 0 3px var(--tp-sombra);font-weight:500;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;}
   .recov .tpbar{position:absolute;left:50%;transform:translateX(-50%);top:8px;width:min(820px,92vw);height:36px;background:var(--velo-barra);border-radius:10px;display:flex;align-items:center;gap:8px;padding:0 12px;color:var(--crema);font-family:var(--fuente-ui);font-size:11px;z-index:6;}
   .recov .tpbar button{background:var(--crema-12);border:1px solid var(--crema-30);color:var(--crema);border-radius:6px;padding:6px 10px;font-family:inherit;font-size:11px;font-weight:600;cursor:pointer;}
   .recov .tpbar button:hover{background:var(--crema-25);}

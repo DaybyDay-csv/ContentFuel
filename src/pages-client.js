@@ -25,7 +25,13 @@ const CLIENT_ROOT = `
     --tp-sombra:rgba(0,0,0,.9); --tp-sombra-fuerte:rgba(0,0,0,.95); --tp-borde:rgba(128,128,128,.4);
     --esmeralda-fondo:#E1E9DB; --esmeralda-borde:#BFD8C5;
     --rojo-fondo:#F6EFEA; --rojo-borde:#EFD8CD;
-    --chip-educar:#ECE9E2; --chip-entretener:#F4E9DD; --chip-conectar:#EAE4DC;
+    /* Etapas: un color sólido por etapa (se asocia de un vistazo). Estados: color suave + punto. */
+    --st-educar:#35485C; --st-entretener:#A8492C; --st-conectar:#7C4A64; --st-convertir:#8A6410;
+    --est-plan:#F1EEE7; --est-plan-t:#6B6259;
+    --est-grab:#E7E2D9; --est-grab-t:#3E332A;
+    --est-edit:#E4E9EE; --est-edit-t:#35485C;
+    --est-prog:#F6ECD4; --est-prog-t:#8A6410;
+    --est-pub:#E1E9DB; --est-pub-t:#12855A;
   }`;
 // cada CSS de página va sellado con su propio :root: un render que monte la página con head() de
 // brand.js en vez de clientHead() recibe igualmente --papel, --fuente-ui y --fuente-cond.
@@ -88,6 +94,17 @@ const APP_CSS = sellar(`
   .fase-d{font-size:13.5px;color:var(--gris);margin-top:3px;}
   .card{border:1.5px solid var(--linea);border-radius:12px;background:var(--papel);padding:30px 34px;margin-top:28px;}
   .chips{display:flex;gap:10px;flex-wrap:wrap;align-items:center;}
+  /* Etapa = recuadro de color sólido · Estado = píldora suave con punto (dos lenguajes, no se confunden) */
+  .fchip{font-family:var(--fuente-ui);font-size:10.5px;font-weight:600;padding:5px 9px;border-radius:5px;color:var(--crema);letter-spacing:.02em;text-transform:none;display:inline-block;white-space:nowrap;}
+  .echip{display:inline-flex;align-items:center;gap:6px;font-family:var(--fuente-ui);font-size:11px;font-weight:600;padding:5px 10px;border-radius:999px;white-space:nowrap;text-transform:none;}
+  .echip i{width:6px;height:6px;border-radius:50%;background:currentColor;display:block;flex:0 0 auto;}
+  .echip.plan{background:var(--est-plan);color:var(--est-plan-t);}
+  .echip.grab{background:var(--est-grab);color:var(--est-grab-t);}
+  .echip.edit{background:var(--est-edit);color:var(--est-edit-t);}
+  .echip.prog{background:var(--est-prog);color:var(--est-prog-t);}
+  .echip.pub{background:var(--est-pub);color:var(--est-pub-t);}
+  .guionbox{max-height:50vh;overflow-y:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--linea);border-radius:10px;background:var(--papel);padding:16px 18px;margin-top:10px;white-space:pre-wrap;font-size:16.5px;line-height:1.65;}
+  .metafila .fchip{margin-right:2px;}
   .chip{font-family:var(--fuente-ui);font-size:11px;font-weight:600;padding:5px 10px;border-radius:4px;background:var(--tinta);color:var(--crema);}
   .chip.ghost{background:transparent;color:var(--gris);border:1px solid var(--linea);}
   .titulo{font-size:30px;font-weight:500;margin-top:16px;line-height:1.2;}
@@ -117,8 +134,13 @@ const APP_CSS = sellar(`
   .progreso i{display:block;height:100%;width:100%;background:var(--tinta);transform:scaleX(var(--p,0));transform-origin:left;transition:transform .2s;}
   .cadena{margin-top:24px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
   .cadena .estado{font-family:var(--fuente-ui);font-size:11px;font-weight:600;padding:6px 12px;border-radius:999px;border:1px solid var(--linea);color:var(--gris);}
-  .cadena .estado.done{border-color:var(--linea);color:var(--gris);background:transparent;}
-  .cadena .estado.actual{background:var(--tinta);border-color:var(--tinta);color:var(--crema);}
+  .cadena .estado.plan{background:var(--est-plan);color:var(--est-plan-t);border-color:transparent;}
+  .cadena .estado.grab{background:var(--est-grab);color:var(--est-grab-t);border-color:transparent;}
+  .cadena .estado.edit{background:var(--est-edit);color:var(--est-edit-t);border-color:transparent;}
+  .cadena .estado.prog{background:var(--est-prog);color:var(--est-prog-t);border-color:transparent;}
+  .cadena .estado.pub{background:var(--est-pub);color:var(--est-pub-t);border-color:transparent;}
+  .cadena .estado.done{border-color:var(--linea);color:var(--gris-suave);background:transparent;}
+  .cadena .estado.actual{border:2px solid currentColor;font-weight:700;}
   .cadena .flecha{color:var(--gris-suave);}
   .proxima{border:1px solid var(--linea);border-radius:10px;padding:18px 22px;margin-top:28px;background:var(--papel);transition:border-color .12s;width:100%;text-align:left;}
   .proxima:hover{border-color:var(--tinta);}
@@ -173,7 +195,8 @@ const APP_CSS = sellar(`
   .podio .novid{width:100%;background:var(--tinta);border-radius:8px;aspect-ratio:16/10;display:flex;align-items:center;justify-content:center;color:var(--gris-suave);font-family:var(--fuente-ui);font-size:11px;margin-bottom:12px;}
   .podio .stats{display:flex;gap:14px;flex-wrap:wrap;margin-top:12px;border-top:1px solid var(--linea);padding-top:12px;}
   .podio .p.p1 .stats{border-color:var(--crema-25);}
-  .podio .stats .s .n{font-size:18px;font-weight:600;}
+  .podio .stats .s .n{font-size:18px;font-weight:600;color:var(--esmeralda);}
+  .podio .p.p1 .stats .s .n{color:#B7D9BF;}
   .podio .stats .s .k{font-family:var(--fuente-ui);font-size:11px;color:var(--gris);margin-top:2px;}
   .podio .p.p1 .stats .s .k{color:var(--crema-72);}
   .lblmid{font-family:var(--fuente-ui);font-size:11px;font-weight:600;color:var(--gris);margin:34px 0 14px;}
@@ -181,7 +204,7 @@ const APP_CSS = sellar(`
   .podio .mm{margin-top:10px;font-family:var(--fuente-ui);font-size:11px;color:var(--gris);}
   .podio .p.p1 .mm{color:var(--gris-suave);}
   .totales{margin-top:22px;display:flex;gap:26px;flex-wrap:wrap;border-top:1px solid var(--linea);padding-top:18px;}
-  .totales .t .n{font-size:30px;font-weight:500;}
+  .totales .t .n{font-size:30px;font-weight:500;color:var(--esmeralda);}
   .totales .t .k{font-family:var(--fuente-ui);font-size:11px;color:var(--gris);margin-top:2px;}
   .nota{margin-top:26px;font-size:15px;color:var(--gris);font-style:italic;}
   .vacio{border:1px dashed var(--linea);border-radius:10px;padding:34px;text-align:center;color:var(--gris);font-size:16px;}
@@ -274,6 +297,7 @@ const APP_CSS = sellar(`
   .modal .lbl{font-family:var(--fuente-ui);font-size:11px;font-weight:600;color:var(--gris);margin-top:16px;}
   .modal details.guion{margin-top:12px;}
   .modal .cta a,.modal .cta button{flex:1;min-width:0;text-align:center;}
+  .modal .cta .pri{background:var(--tinta);color:var(--crema);border-color:var(--tinta);flex:1 0 100%;}
   /* ---- overlay drag&drop global (estilo WeTransfer) ---- */
   #dragov{position:fixed;inset:0;background:var(--velo-fuerte);backdrop-filter:blur(3px);z-index:40;display:none;align-items:center;justify-content:center;padding:28px;}
   #dragov.on{display:flex;}
@@ -348,12 +372,16 @@ const APP_CSS = sellar(`
   .pchead{display:block;width:100%;background:none;border:none;text-align:left;padding:16px 16px 14px;cursor:pointer;color:inherit;font-family:inherit;}
   .pctit{font-size:19px;font-weight:500;line-height:1.3;margin-top:10px;}
   .pcchips{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px;}
-  .fchip{font-family:var(--fuente-ui);font-size:11px;font-weight:600;padding:5px 9px;border-radius:4px;}
   .pcwhy{margin-top:10px;font-size:14px;color:var(--gris);line-height:1.5;}
   .pcmas{display:inline-block;margin-top:12px;font-family:var(--fuente-ui);font-size:11px;font-weight:600;color:var(--gris);}
-  .pcmas i{display:inline-block;font-style:normal;transition:transform .15s;}
+  .pcmas i{display:inline-block;font-style:normal;}
   .pchead:hover .pcmas{color:var(--tinta);}
-  .pcard.abierta .pcmas i{transform:rotate(180deg);}
+  /* Acción de subida por tarjeta: elegir el vídeo al que van las tomas sin salir de la lista */
+  .pcacc{padding:0 16px 16px;}
+  .pbtn2{width:100%;padding:11px 14px;border-radius:8px;border:1.5px solid var(--tinta);background:transparent;color:var(--tinta);font-family:var(--fuente-ui);font-size:11px;font-weight:600;cursor:pointer;}
+  .pcard.sel{border-color:var(--tinta);border-width:2px;}
+  .pcard.sel .pbtn2{background:var(--tinta);color:var(--crema);}
+  .pcard.sel .pchead{background:var(--crema);border-radius:12px 12px 0 0;}
   .pcdet{border-top:1px solid var(--linea);padding:16px;}
   .pcdet .bloque{margin-top:14px;}
   .pcdet .bloque:first-child{margin-top:0;}
@@ -362,6 +390,9 @@ const APP_CSS = sellar(`
   .pcdet .bullets li{font-size:15px;}
   .pcdet .copiar{width:100%;margin-top:16px;}
   .proxcard{margin-top:14px;}
+  .proxdest{margin-top:14px;font-family:var(--fuente-ui);font-size:12px;color:var(--tinta);}
+  .proxdest b{font-weight:600;}
+  .proxdest:empty{display:none;}
   .proxcard select{width:100%;margin-top:14px;padding:13px 14px;border:1.5px solid var(--linea);border-radius:10px;background:var(--papel);font-family:var(--fuente-ui);font-size:16px;}
   .proxaviso{margin-top:12px;padding:10px 12px;border:1px solid var(--rojo-borde);border-radius:8px;color:var(--rojo);font-family:var(--fuente-ui);font-size:13px;line-height:1.5;}
   .proxdropbloq{opacity:.45;pointer-events:none;}
@@ -566,6 +597,10 @@ export function appPage() {
     const GARANTIA = ${JSON.stringify(GARANTIA)};
     const FMT = ${JSON.stringify(FMT)};
     const DOT = {educar:'var(--gris)', entretener:'var(--rojo)', conectar:'var(--tinta)', convertir:'var(--oro)'};
+    // Color por etapa (recuadro sólido) y por estado (píldora suave): el cliente asocia color → significado.
+    const ETAPA_C = { educar:'var(--st-educar)', entretener:'var(--st-entretener)', conectar:'var(--st-conectar)', convertir:'var(--st-convertir)' };
+    const EST_CLS = { planned:'plan', grabado:'grab', editing:'edit', scheduled:'prog', published:'pub' };
+    const EST_TXT = { planned:'planificado', grabado:'grabado', editing:'en edición', scheduled:'programado', published:'publicado' };
     const MESES_C = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
     const fmtFecha = (day) => {
       if (!day) return '';
@@ -586,6 +621,14 @@ export function appPage() {
     function toast(msg){ const t = $('#toast'); t.textContent = msg; t.style.display = 'block'; setTimeout(() => t.style.display = 'none', 3200); }
 
     // ---------- HOY ----------
+    function chipEtapa(stage) {
+      if (!stage || !STAGE[stage]) return '';
+      return '<span class="fchip" style="background:' + (ETAPA_C[stage] || 'var(--tinta)') + ';">' + STAGE[stage].toLowerCase() + '</span>';
+    }
+    function chipEstadoChip(p) {
+      const cls = EST_CLS[p.status] || 'plan';
+      return '<span class="echip ' + cls + '"><i></i>' + (EST_TXT[p.status] || STATUS[p.status] || esc(p.status)) + '</span>';
+    }
     function chipEstado(p) {
       // Rediseño HOY: una lectura única (estadotit) + la cadena completa en tenue debajo (oculta en móvil).
       // Numeración: regla única índice+1 (planned=PASO 1, grabado=2, editing=3, scheduled=4); published lleva fecha, no número.
@@ -596,11 +639,12 @@ export function appPage() {
         ? 'Publicado: ' + esc(fmtFecha(p.day))
         : (lectura[p.status] || esc(p.status)) + ' · Paso ' + (idx + 1) + ' de 5';
       const nombres = ['Planificado','Grabado','En edición','Programado','Publicado'];
+      const clases = ['plan','grab','edit','prog','pub'];
       const cadena = nombres.map((n,i) =>
-        '<span class="estado' + (i === idx ? ' actual' : (idx > i ? ' done' : '')) + '">' + n + '</span>' +
+        '<span class="estado ' + clases[i] + (i === idx ? ' actual' : (idx > i ? ' done' : '')) + '">' + n + '</span>' +
         (i < 4 ? '<span class="flecha">→</span>' : '')
       ).join('');
-      return '<span class="estadotit">' + cabeza + '</span><div class="cadena cadenacompleta">' + cadena + '</div>';
+      return '<span class="estadotit">' + chipEstadoChip(p) + ' ' + cabeza + '</span><div class="cadena cadenacompleta">' + cadena + '</div>';
     }
     function tarjetaPieza(p) {
       // Rediseño HOY: la tarjeta es una hoja de ruta dirigida por p.status/p.asset (mismos datos, sin endpoints nuevos).
@@ -613,8 +657,8 @@ export function appPage() {
       // Va ENCIMA del texto del guion (cabecera de la caja): copiable/alcanzable sin recorrer el guion en móvil.
       const acciones = (p.script || puedeGrabar || publicado)
         ? '<div class="acciones" style="margin-top:12px;">' +
-          (p.script ? '<button class="copiar" type="button">Copiar guión</button>' : '') +
-          (puedeGrabar ? '<button class="copiar primario" type="button" id="irestudio">Abrir el estudio</button>' : '') +
+          (p.script ? '<button class="copiar primario" type="button" id="verguion">Ver guión</button>' : '') +
+          (puedeGrabar ? '<button class="copiar' + (p.script ? '' : ' primario') + '" type="button" id="irestudio">Abrir el estudio</button>' : '') +
           (publicado ? '<a href="#" data-ir="analisis" class="copiar" style="text-decoration:none;">Ver resultados</a>' : '') +
           '</div>'
         : '';
@@ -627,21 +671,42 @@ export function appPage() {
           '<div class="progreso"><i id="pbar"></i></div></div>' +
           '<input type="file" id="fileinp" accept="video/*,.mp4,.mov" multiple style="display:none">';
       return '<div class="card">' +
-        '<div class="metafila">' + (STAGE[p.stage] ? STAGE[p.stage].toLowerCase() : "") + ' · ' + esc(fmtFecha(p.day)) + ' · ' + (FMT[p.format] || esc(p.format || '')) + '</div>' +
+        '<div class="metafila" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' + chipEtapa(p.stage) +
+          '<span>' + esc(fmtFecha(p.day)) + ' · ' + (FMT[p.format] || esc(p.format || '')) + '</span></div>' +
         chipEstado(p) +
         '<div class="titulo">' + esc(p.title) + '</div>' +
         (p.why ? '<div class="bloque"><div class="k">Para quién lo grabas</div><div class="v" style="font-size:19px;">' + esc(p.why) + '</div></div>' : '') +
         (p.staging ? '<div class="bloque"><div class="k">Puesta en escena</div><div class="v">' + esc(p.staging) + '</div></div>' : '') +
-        (p.script
-          ? '<div class="bloque"><div class="k">Guión</div>' + acciones +
-            '<div class="scriptopen" id="scripttxt">' + esc(p.script) + '</div></div>'
-          : (acciones ? '<div class="bloque">' + acciones + '</div>' : '')) +
+        (acciones ? '<div class="bloque">' + acciones + '</div>' : '') +
         (p.bullets && p.bullets.length ? '<details style="margin-top:18px;"><summary style="cursor:pointer;font-family:var(--fuente-ui);font-size:11px;font-weight:600;color:var(--gris);">Si prefieres tus palabras (bullets)</summary>' +
           '<ul class="bullets" style="margin-top:12px;">' +
           p.bullets.map((b) => '<li>' + esc(b) + '</li>').join('') + '</ul></details>' : '') +
         entrega +
         (p.asset ? '<div class="bloque"><div class="k">Tus tomas</div><div class="v" style="font-size:13px;">' + esc(p.asset.filename) + ': ' + esc(fmtFecha(String(p.asset.uploaded_at).slice(0, 10))) + ' · si sueltas otro vídeo, se añade como toma nueva</div></div>' : '') +
         '<div style="margin-top:18px;"><a href="#" data-ir="calendario" class="verplan">Ver el resto del plan</a></div></div>';
+    }
+    // Pop-up de guion: leerlo cómodo sin alargar la página y saltar al estudio de un toque.
+    function abrirGuionModal(p) {
+      if (!p) return;
+      $('#modal').innerHTML =
+        '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">' + chipEtapa(p.stage) +
+          '<span class="echip ' + (EST_CLS[p.status] || 'plan') + '"><i></i>' + (EST_TXT[p.status] || '') + '</span>' +
+          '<span class="chip ghost">' + esc(fmtFecha(p.day)) + '</span></div>' +
+        '<h3>' + esc(p.title) + '</h3>' +
+        (p.why ? '<p style="font-size:16px;">' + esc(p.why) + '</p>' : '') +
+        (p.script
+          ? '<div class="lbl" style="margin-top:16px;">Guión palabra por palabra</div><div class="guionbox" id="gscript">' + esc(p.script) + '</div>'
+          : '<p>Esta pieza va con bullets: ábrela en el estudio para desarrollarla con tus palabras.</p>') +
+        '<div class="cta">' +
+        '<button id="gest" class="pri">Abrir en estudio</button>' +
+        (p.script ? '<button id="gcopy">Copiar</button>' : '') +
+        '<button id="gclose">Cerrar</button></div>';
+      $('#overlay').classList.add('on');
+      $('#overlay').scrollTop = 0;
+      $('#gclose').onclick = () => $('#overlay').classList.remove('on');
+      const gc = $('#gcopy');
+      if (gc) gc.onclick = () => navigator.clipboard.writeText($('#gscript').textContent).then(() => toast('Guión copiado'));
+      $('#gest').onclick = () => { ST.pieceId = p.id; $('#overlay').classList.remove('on'); abrirTab('estudio'); };
     }
     function renderHoy() {
       const p = S.today, nx = S.next;
@@ -713,8 +778,8 @@ export function appPage() {
       const proxC = $('#proxcal'); if (proxC) proxC.onclick = () => abrirTab('calendario');
       const ire = $('#irestudio');
       if (ire) ire.onclick = () => { ST.pieceId = p.id; abrirTab('estudio'); }; // ST.pieceId ANTES de abrirTab: renderStudio solo aplica default si !ST.pieceId (sticky); stLoadPiece resetea notas/scriptOverride
-      const copia = document.querySelector('.copiar');
-      if (copia && $('#scripttxt')) copia.onclick = () => { navigator.clipboard.writeText($('#scripttxt').textContent).then(() => toast('Guión copiado')); }; // con guion, el primer .copiar del DOM es COPIAR GUIÓN
+      const vg = $('#verguion');
+      if (vg) vg.onclick = () => abrirGuionModal(p);
     }
 
     // ---------- drop y subida (multi-toma) ----------
@@ -819,13 +884,17 @@ export function appPage() {
         // la mitad de quincena no activa (o cualquier mes ajeno a la Q en curso) se pinta vacía con el estilo «locked» de .dia.q2
         const quincena = (!esMesQ || !enQActiva(d)) ? ' q2' : '';
         cells += '<div class="dia' + quincena + (ds === hoy ? ' hoy' : '') + '"><span>' + d + '</span>' +
-          ps.map((p) => '<div class="pieza' + (p.status === 'scheduled' ? ' programada' : p.status === 'published' ? ' publicada' : '') + '" data-det="' + p.id + '" title="Ver detalle">' + (STAGE[p.stage] ? STAGE[p.stage].toLowerCase() + ': ' : '') + esc(corto(p.title)) +
-            // T6.8: pieza forzada a «en edición» (hook /api/hooks/editing o lazy) marcada en el día
-            '<span class="st' + (p.status === 'editing' ? ' editando' : '') + '">' + ((STATUS[p.status] || p.status).toLowerCase()) + '</span></div>').join('') + '</div>';
+          ps.map((p) => {
+            const est = EST_CLS[p.status] || 'plan';
+            return '<div class="pieza' + (p.status === 'scheduled' ? ' programada' : p.status === 'published' ? ' publicada' : '') + '" style="border-top-color:var(--est-' + est + '-t)" data-det="' + p.id + '" title="Ver detalle">' +
+              (STAGE[p.stage] ? '<b style="color:' + (ETAPA_C[p.stage] || 'var(--tinta)') + ';">' + STAGE[p.stage].toLowerCase() + ':</b> ' : '') + esc(corto(p.title)) +
+              // T6.8: pieza forzada a «en edición» (hook /api/hooks/editing o lazy) marcada en el día
+              '<span class="st' + (p.status === 'editing' ? ' editando' : '') + '" style="color:var(--est-' + est + '-t)">' + (EST_TXT[p.status] || (STATUS[p.status] || p.status).toLowerCase()) + '</span></div>';
+          }).join('') + '</div>';
       }
       $('#view').innerHTML = sincBanner + badges + '<div class="mesnav"><button id="pmes">←</button><div class="m">' + MESES[m-1] + ' ' + y + '</div><button id="nmes">→</button></div>' +
         '<div class="cal">' + cells + '</div>' +
-        '<div class="leyenda">' + Object.keys(STAGE).filter((k) => piezas.some((p) => p.stage === k && p.day.slice(0, 7) === mesQ && enQActiva(Number(p.day.slice(8, 10))))).map((k) => '<span>' + STAGE[k].toLowerCase() + '</span>').join('') + '</div>';
+        '<div class="leyenda">' + Object.keys(STAGE).filter((k) => piezas.some((p) => p.stage === k && p.day.slice(0, 7) === mesQ && enQActiva(Number(p.day.slice(8, 10))))).map((k) => '<span style="display:inline-flex;align-items:center;gap:6px;"><i style="width:9px;height:9px;border-radius:2px;background:' + (ETAPA_C[k] || 'var(--tinta)') + ';display:inline-block;"></i>' + STAGE[k].toLowerCase() + '</span>').join('') + '</div>';
       $('#pmes').onclick = () => { const d = new Date(Date.UTC(y, m - 2, 1)); S.mes = [d.getUTCFullYear(), d.getUTCMonth() + 1]; renderCal(); };
       $('#nmes').onclick = () => { const d = new Date(Date.UTC(y, m, 1)); S.mes = [d.getUTCFullYear(), d.getUTCMonth() + 1]; renderCal(); };
       document.querySelectorAll('[data-det]').forEach((el) => el.onclick = () => abrirDetallePieza(Number(el.dataset.det)));
@@ -1007,17 +1076,17 @@ export function appPage() {
     }
     function deltasMes(con) {
       if (S.periodo !== 'MES') return '';
+      // Comparación como-para-como: los 30 días anteriores, no el mes natural anterior. Antes se
+      // comparaba una ventana móvil de 30 días contra el mes completo y salían caídas falsas.
       const hoy = S.plan.today;
-      const [y, m] = hoy.split('-').map(Number);
-      const pm = m === 1 ? 12 : m - 1, py = m === 1 ? y - 1 : y;
-      const pref = py + '-' + String(pm).padStart(2, '0');
-      const prev = S.analysis.filter((p) => p.metrics && p.day.startsWith(pref));
+      const shift = (dias) => { const t = new Date(hoy + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + dias); return t.toISOString().slice(0, 10); };
+      const prev = S.analysis.filter((p) => p.metrics && p.day >= shift(-60) && p.day <= shift(-31));
       if (!prev.length) return '';
       const s1 = { views: 0, reach: 0 }, s0 = { views: 0, reach: 0 };
       con.forEach((p) => { s1.views += p.metrics.views || 0; s1.reach += p.metrics.reach || 0; });
       prev.forEach((p) => { s0.views += p.metrics.views || 0; s0.reach += p.metrics.reach || 0; });
       const dlt = (a, b) => b > 0 ? Math.round((a - b) / b * 100) : null;
-      const chip = (l, v) => v === null ? '' : '<span class="delta' + (v >= 0 ? ' up' : ' down') + '">' + (v >= 0 ? '▲ +' : '▼ ') + v + '% ' + l + ' vs mes anterior</span>';
+      const chip = (l, v) => v === null ? '' : '<span class="delta' + (v >= 0 ? ' up' : ' down') + '">' + (v >= 0 ? '▲ +' : '▼ ') + v + '% ' + l + ' vs los 30 días anteriores</span>';
       return '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;">' + chip('vistas', dlt(s1.views, s0.views)) + chip('alcance', dlt(s1.reach, s0.reach)) + '</div>';
     }
     function wireAcciones() {
@@ -1236,34 +1305,29 @@ export function appPage() {
       const a = (S.assets || []).find((x) => String(x.id) === String(id));
       return a && a.takes ? a.takes.length : 0;
     }
-    const FCHIP_BG = { educar:'var(--chip-educar)', entretener:'var(--chip-entretener)', conectar:'var(--chip-conectar)', convertir:'var(--linea)' };
     function tarjetaProx(p, esHoy) {
       const n = tomaCount(p.id);
-      const estTxt = (p.status === 'editing' || p.status === 'scheduled') ? 'En edición'
-        : (n > 0 ? 'Tomas subidas (' + n + ')' : 'Sin tomas');
+      const destino = String(S.proxSel || S.upPiece) === String(p.id);
       let why = p.why || '';
       if (why.length > 96) why = why.slice(0, 94).replace(/\s+\S*$/, '') + '…';
       const hayGuion = !!(p.script || (p.bullets && p.bullets.length));
-      return '<div class="pcard">' +
-        '<button type="button" class="pchead" data-pchead="' + p.id + '" aria-expanded="false">' +
+      // Sin acordeón: la tarjeta NO crece. El guion y el detalle se leen en pop-up (abrirDetallePieza)
+      // y la acción de subir se resuelve aquí mismo eligiendo esta pieza como destino de las tomas.
+      return '<div class="pcard' + (destino ? ' sel' : '') + '" data-pcard="' + p.id + '">' +
+        '<button type="button" class="pchead" data-pchead="' + p.id + '" aria-haspopup="dialog">' +
           '<div class="metafila">' + esc(fmtFecha(p.day)) + ' · ' + (FMT[p.format] || esc(p.format || '')) + '</div>' +
           '<div class="pctit">' + esc(p.title) + '</div>' +
           '<div class="pcchips">' +
-            '<span class="fchip" style="color:' + (DOT[p.stage] || 'var(--gris)') + ';background:' + (FCHIP_BG[p.stage] || 'var(--chip-educar)') + ';">' + (STAGE[p.stage] ? STAGE[p.stage].toLowerCase() : "") + '</span>' +
-            '<span class="chip ghost">' + estTxt + '</span>' +
+            chipEtapa(p.stage) + chipEstadoChip(p) +
+            (n > 0 ? '<span class="chip ghost">' + n + (n > 1 ? ' tomas' : ' toma') + '</span>' : '') +
             (esHoy ? '<span class="chip">Hoy</span>' : '') +
           '</div>' +
           (why ? '<p class="pcwhy">' + esc(why) + '</p>' : '') +
-          '<span class="pcmas">' + (hayGuion ? 'Ver guion y detalle ' : 'Ver detalle ') + '<i>▾</i></span>' +
+          '<span class="pcmas">' + (hayGuion ? 'Ver guion y detalle' : 'Ver detalle') + ' ↗</span>' +
         '</button>' +
-        '<div class="pcdet" hidden>' +
-          (p.format ? '<div class="bloque"><div class="k">Formato</div><div class="v">' + (FMT[p.format] || esc(p.format)) + '</div></div>' : '') +
-          (p.why ? '<div class="bloque"><div class="k">Para quién lo grabas</div><div class="v">' + esc(p.why) + '</div></div>' : '') +
-          (p.script ? '<div class="bloque"><div class="k">Guión palabra por palabra</div><div class="scriptopen">' + esc(p.script) + '</div></div>' : '') +
-          (p.bullets && p.bullets.length ? '<div class="bloque"><div class="k">Si prefieres tus palabras</div><ul class="bullets">' + p.bullets.map((b) => '<li>' + esc(b) + '</li>').join('') + '</ul></div>' : '') +
-          (p.caption ? '<div class="bloque"><div class="k">Caption</div><div class="v">' + esc(p.caption) + '</div></div>' : '') +
-          '<button type="button" class="copiar primario" data-grabar="' + p.id + '" data-ptitle="' + esc(p.title) + '">Grabar y subir tomas de este vídeo</button>' +
-        '</div></div>';
+        '<div class="pcacc"><button type="button" class="pbtn2" data-subirt="' + p.id + '">' +
+          (destino ? 'Destino de subida ✓' : 'Subir tomas aquí') + '</button></div>' +
+      '</div>';
     }
     function htmlProxDropbox(prox) {
       const hoy = S.today;
@@ -1281,11 +1345,29 @@ export function appPage() {
       return '<div class="card proxcard" id="proxup">' +
         '<div class="bloque" style="margin-top:0;"><div class="k">Sube las tomas de tu vídeo</div>' +
         '<div class="v" style="font-size:15px;color:var(--gris);">Elige a qué vídeo pertenecen, suéltalas aquí y quedan con el equipo de edición.</div></div>' +
+        '<div class="proxdest" id="proxdest"></div>' +
         '<select id="proxdia" aria-label="Elige el vídeo">' + opts + '</select>' +
         '<div id="proxaviso" class="proxaviso" hidden></div>' +
         '<div class="drop" id="proxdrop" role="button" tabindex="0"><div class="d1">Arrastra las tomas aquí</div><div class="d2">o toca para elegirlas</div><div class="progreso"><i id="proxbar"></i></div></div>' +
         '<input type="file" id="proxinp" accept="video/*,.mp4,.mov" multiple style="display:none">' +
         '</div>';
+    }
+    // Marca en qué pieza caen las tomas: se refleja en el selector del uploader y en las tarjetas.
+    function marcarDestinoTomas(id, silencioso) {
+      S.proxSel = String(id);
+      setUploadPiece(Number(id));
+      const sel = $('#proxdia');
+      if (sel && sel.querySelector('option[value="' + id + '"]')) { sel.value = String(id); sel.dispatchEvent(new Event('change')); }
+      document.querySelectorAll('[data-pcard]').forEach((c) => c.classList.toggle('sel', c.dataset.pcard === String(id)));
+      document.querySelectorAll('[data-subirt]').forEach((x) => { x.textContent = x.dataset.subirt === String(id) ? 'Destino de subida ✓' : 'Subir tomas aquí'; });
+      const p = (S.plan.pieces || []).find((x) => String(x.id) === String(id));
+      const dest = $('#proxdest');
+      if (dest) dest.innerHTML = p ? 'Vas a subir tomas de: <b>' + esc(p.title) + '</b>' : '';
+      if (!silencioso) {
+        const up = $('#proxup');
+        if (up) up.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (p) toast('Sube aquí las tomas de «' + p.title + '»');
+      }
     }
     function wireProxDrop() {
       const sel = $('#proxdia'), drop = $('#proxdrop'), inp = $('#proxinp'), av = $('#proxaviso');
@@ -1295,6 +1377,11 @@ export function appPage() {
         const bloq = !!(p && (p.status === 'editing' || p.status === 'scheduled'));
         if (av) { av.hidden = !bloq; if (bloq) av.textContent = '«' + p.title + '» ya está en edición: el equipo la está preparando. Si crees que falta algo, escríbenos.'; }
         drop.classList.toggle('proxdropbloq', bloq);
+        const dest = $('#proxdest');
+        if (dest) dest.innerHTML = p ? 'Vas a subir tomas de: <b>' + esc(p.title) + '</b>' : '';
+        document.querySelectorAll('[data-pcard]').forEach((c) => c.classList.toggle('sel', c.dataset.pcard === String(sel.value)));
+        // el botón de la tarjeta refleja el destino también en el primer render (no solo al pulsarlo)
+        document.querySelectorAll('[data-subirt]').forEach((x) => { x.textContent = x.dataset.subirt === String(sel.value) ? 'Destino de subida ✓' : 'Subir tomas aquí'; });
       };
       // setUploadPiece SOLO en acción del usuario (change/botón de tarjeta): el primer render
       // no debe machacar una preselección externa (p. ej. «Subir este vídeo» del detalle modal,
@@ -1374,11 +1461,10 @@ export function appPage() {
               ? '<div class="fbx"><button class="fbb' + (p.vote === 'mas' ? ' on' : '') + '" data-fbp="' + p.id + '" data-v="mas">▲ Más como esta</button>' +
                 '<button class="fbb' + (p.vote === 'menos' ? ' on' : '') + '" data-fbp="' + p.id + '" data-v="menos">▼ Menos así</button></div>' : '';
             html += '<div class="vcard">' +
-              '<div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap;">' +
-              '<div class="mono" style="font-size:11px;color:var(--gris);">' + esc(fmtFecha(p.day)) + ' · ' + (FMT[p.format] || esc(p.format || '')) + '</div>' +
-              (enEdicion
-                ? '<span class="qlock">' + ico('candado') + ' Bloqueado en edición</span>'
-                : '<span class="chip ghost">' + ((STATUS[p.status] || esc(p.status)).toLowerCase()) + '</span>') + '</div>' +
+              '<div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;">' +
+              '<div class="mono" style="font-size:11px;color:var(--gris);display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' + chipEtapa(p.stage) + esc(fmtFecha(p.day)) + ' · ' + (FMT[p.format] || esc(p.format || '')) + '</div>' +
+              '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">' + chipEstadoChip(p) +
+              (enEdicion ? '<span class="qlock">' + ico('candado') + ' Bloqueado</span>' : '') + '</div></div>' +
               '<div style="font-size:18px;font-weight:500;line-height:1.3;" data-det="' + p.id + '" title="Ver detalle" class="titlink">' + esc(p.title) + '</div>' +
               p.takes.map((t, i) => {
                 const nombre = p.takes.length > 1 ? 'Toma ' + (i + 1) + ' · ' : '';
@@ -1410,26 +1496,10 @@ export function appPage() {
       }
       document.querySelectorAll('[data-det]').forEach((el) => el.onclick = () => abrirDetallePieza(Number(el.dataset.det)));
       wireAcciones();
-      // próximos vídeos: acordeón por tarjeta + botón que preselecciona la pieza en el dropbox
-      document.querySelectorAll('[data-pchead]').forEach((h) => h.onclick = () => {
-        const det = h.parentElement.querySelector('.pcdet');
-        const abrir = det.hidden;
-        det.hidden = !abrir;
-        h.setAttribute('aria-expanded', String(abrir));
-        h.parentElement.classList.toggle('abierta', abrir);
-      });
-      document.querySelectorAll('[data-grabar]').forEach((b) => b.onclick = () => {
-        const sel = $('#proxdia');
-        setUploadPiece(Number(b.dataset.grabar));
-        S.proxSel = b.dataset.grabar;
-        if (sel && sel.querySelector('option[value="' + b.dataset.grabar + '"]')) {
-          sel.value = b.dataset.grabar;
-          sel.dispatchEvent(new Event('change'));
-        }
-        const up = $('#proxup');
-        if (up) up.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        toast('Pieza elegida en el dropbox: ' + b.dataset.ptitle);
-      });
+      // próximos vídeos: la tarjeta abre el detalle en pop-up (no alarga la página) y el botón
+      // de la tarjeta elige esa pieza como destino de las tomas sin salir de la lista.
+      document.querySelectorAll('[data-pchead]').forEach((h) => h.onclick = () => abrirDetallePieza(Number(h.dataset.pchead)));
+      document.querySelectorAll('[data-subirt]').forEach((b) => b.onclick = () => marcarDestinoTomas(b.dataset.subirt));
       wireProxDrop();
       document.querySelectorAll('#view video').forEach((v) => {
         if (!v.dataset.errbound) {
@@ -1478,7 +1548,8 @@ export function appPage() {
       const esWa = (S.me.contact || '').indexOf('https://wa.me') === 0;
       const msg = 'Oye Pablo, sobre mi pieza del ' + fmtFecha(p.day) + ' («' + p.title + '»)';
       const linkPablo = esWa ? S.me.contact + '?text=' + encodeURIComponent(msg) : (S.me.contact || '#');
-      let html = '<div class="metafila">' + (STAGE[p.stage] ? STAGE[p.stage].toLowerCase() : "") + ' · ' + esc(fmtFecha(p.day)) + ' · ' + (FMT[p.format] || esc(p.format || '')) + '</div>' +
+      let html = '<div class="metafila" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' + chipEtapa(p.stage) +
+        '<span>' + esc(fmtFecha(p.day)) + ' · ' + (FMT[p.format] || esc(p.format || '')) + '</span></div>' +
         chipEstado(p) +
         '<h3 style="margin-top:12px;">' + esc(p.title) + '</h3>' +
         (p.why ? '<div class="lbl" style="margin-top:14px;">Para quién lo grabas</div><p style="margin-top:6px;font-size:17px;line-height:1.5;">' + esc(p.why) + '</p>' : '') +
@@ -1490,9 +1561,9 @@ export function appPage() {
           '<button class="pbtn' + (vote === 'menos' ? ' on' : '') + '" data-fbp="' + p.id + '" data-v="menos">▼ Menos así</button></div>' : '');
       $('#modal').innerHTML = html +
         '<div class="cta">' +
+        (p.script || (p.bullets && p.bullets.length) ? '<button id="mtelep" class="pri">Ir al teleprompter</button>' : '') +
+        (p.status === 'planned' || p.status === 'grabado' ? '<button id="msubir">Subir tomas</button>' : '') +
         '<a href="' + esc(linkPablo) + '" target="_blank" rel="noopener">Hablar con Pablo</a>' +
-        (p.script || (p.bullets && p.bullets.length) ? '<button id="mtelep">Abrir teleprompter</button>' : '') +
-        (p.status === 'planned' ? '<button id="msubir">Subir este vídeo</button>' : '') +
         '<button id="mclose">Cerrar</button></div>';
       $('#overlay').classList.add('on');
       $('#overlay').scrollTop = 0;
@@ -1511,7 +1582,9 @@ export function appPage() {
         setUploadPiece(p.id);
         $('#overlay').classList.remove('on');
         abrirTab('videos');
-        toast('Pieza pre-seleccionada en el uploader');
+        marcarDestinoTomas(p.id, true);
+        const up = $('#proxup');
+        if (up) up.scrollIntoView({ behavior: 'smooth', block: 'start' });
       };
       wireAcciones();
     }
@@ -1520,7 +1593,8 @@ export function appPage() {
     const ST = { pieceId:null, source:'bullets', notes:[], scriptOverride:'',
                  camStream:null, camId:'', micId:'', mirror:true, speed:40, fontSize:26, dark:true,
                  sessionOpen:false, recording:false, mode:'camara',
-                 screenStream:null, raf:null, recorder:null, chunks:[], blob:null, t0:0, timer:null, saveT:null };
+                 screenStream:null, raf:null, recorder:null, chunks:[], blob:null, t0:0, timer:null, saveT:null,
+                 tpTimer:null, recTimer:null };
 
     function stPiece() { return (S.plan.pieces || []).find((p) => p.id === Number(ST.pieceId)) || null; }
     function stScript() { return ST.scriptOverride || (stPiece() ? stPiece().script : '') || ''; }
@@ -1563,6 +1637,10 @@ export function appPage() {
     }
     function stRenderPiece() {
       const p = stPiece();
+      // Si la pieza no trae bullets pero sí guion, el teleprompter abre en modo guion: si no, la caja
+      // salía vacía y «Previsualizar» no tenía nada que mover.
+      if (p && ST.source === 'bullets' && !(p.bullets || []).length && p.script) ST.source = 'guion';
+      document.querySelectorAll('#stsrc button').forEach((b) => b.classList.toggle('on', b.dataset.src === ST.source));
       $('#tpcontent').innerHTML = p
         ? '<div class="lblmid" style="margin:14px 0 0;">Teleprompter</div>' +
           '<div class="tpbox" id="tpbox"><div class="tpscroll" id="tpscroll"><div class="tpinner" id="tpinner">' + stTpInner(false) + '</div></div></div>' +
@@ -1581,23 +1659,30 @@ export function appPage() {
           if (n) n.t = t.value; else ST.notes.push({ i, t: t.value });
           stQueueSave();
         }));
-        cancelAnimationFrame(ST.raf);
-        let playing = false, last = 0;
-        const loop = (ts) => {
+        clearInterval(ST.tpTimer);
+        // Timer propio (no requestAnimationFrame): con rAF, si la pestaña no está componiendo
+        // (navegador in-app, ventana tapada) no llega ni un frame y el botón parece muerto.
+        // Y pos es un acumulador float: scrollTop se redondea a píxel entero en iOS/Safari, así que
+        // «scrollTop += 40px/s * 1/60s» (=0,66px) se quedaba clavado en 0.
+        let playing = false, last = 0, pos = 0;
+        ST.tpTimer = setInterval(() => {
           const sc = $('#tpscroll');
-          if (!sc || !document.contains(sc)) return; // la vista se re-renderizó: parar
+          if (!sc || !document.contains(sc)) { clearInterval(ST.tpTimer); return; } // vista re-renderizada: parar
+          const now = performance.now();
           if (playing) {
-            const dt = (ts - last) / 1000; last = ts;
-            sc.scrollTop += ST.speed * dt;
-            if (sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2) { playing = false; $('#tpplay').textContent = 'Previsualizar'; }
-          } else last = ts;
-          ST.raf = requestAnimationFrame(loop);
-        };
-        ST.raf = requestAnimationFrame(loop);
+            const dt = Math.min(0.15, (now - last) / 1000); last = now;
+            const max = Math.max(0, sc.scrollHeight - sc.clientHeight);
+            pos = Math.min(max, pos + ST.speed * dt);
+            sc.scrollTop = pos;
+            if (pos >= max - 1) { playing = false; $('#tpplay').textContent = 'Previsualizar'; }
+          } else { last = now; pos = sc.scrollTop; }
+        }, 33);
         $('#tpplay').onclick = () => {
           const sc = $('#tpscroll');
+          if (!sc) return;
+          if (sc.scrollHeight - sc.clientHeight < 4) { toast('El texto cabe entero: no hay nada que desplazar'); return; }
           playing = !playing;
-          if (playing) { sc.scrollTop = 0; last = performance.now(); $('#tpplay').textContent = 'Pausa'; }
+          if (playing) { pos = 0; sc.scrollTop = 0; last = performance.now(); $('#tpplay').textContent = 'Pausa'; }
           else $('#tpplay').textContent = 'Previsualizar';
         };
         $('#stspeed').oninput = (e) => { ST.speed = Number(e.target.value); $('#stspeedv').textContent = ST.speed + ' px/s'; };
@@ -1719,23 +1804,24 @@ export function appPage() {
     function stRecScrollStart() {
       ST.playing = true;
       const sc = $('#recov .tpscroll'); if (sc) sc.scrollTop = 0;
-      let last = performance.now();
-      cancelAnimationFrame(ST.raf);
-      const loop = (ts) => {
-        if (!ST.sessionOpen) return;
+      let last = performance.now(), pos = 0; // float + timer: mismo motivo que en stRenderPiece
+      clearInterval(ST.recTimer);
+      ST.recTimer = setInterval(() => {
+        if (!ST.sessionOpen) { clearInterval(ST.recTimer); return; }
         if (ST.playing) {
-          const dt = (ts - last) / 1000; last = ts;
-          const sc = $('#recov .tpscroll');
-          if (sc) {
-            sc.scrollTop += ST.speed * dt;
-            if (sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2) { ST.playing = false; $('#rcplay').textContent = 'Scroll'; }
+          const now = performance.now();
+          const dt = Math.min(0.15, (now - last) / 1000); last = now;
+          const sc2 = $('#recov .tpscroll');
+          if (sc2) {
+            const max = Math.max(0, sc2.scrollHeight - sc2.clientHeight);
+            pos = Math.min(max, pos + ST.speed * dt);
+            sc2.scrollTop = pos;
+            if (pos >= max - 2) { ST.playing = false; $('#rcplay').textContent = 'Scroll'; }
           }
-        } else last = ts;
-        ST.raf = requestAnimationFrame(loop);
-      };
-      ST.raf = requestAnimationFrame(loop);
+        } else last = performance.now();
+      }, 33);
     }
-    function stRecScrollStop() { ST.playing = false; cancelAnimationFrame(ST.raf); }
+    function stRecScrollStop() { ST.playing = false; clearInterval(ST.recTimer); }
     function stFmtT(s) { return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); }
     function stOpenSession(stream, mode) {
       ST.mode = mode; ST.sessionOpen = true; ST.recording = false;
@@ -1915,7 +2001,11 @@ export function appPage() {
         document.querySelectorAll('#stsrc button').forEach((x) => x.classList.toggle('on', x.dataset.src === ST.source));
         stRenderPiece(); stRenderScript();
       });
-      stCam(true).then(async () => { await stEnumerate(); stLoadPiece(); });
+      // El guion y el teleprompter se pintan YA: no dependen de la cámara. Antes se cargaban en el
+      // .then() de stCam y, si el permiso de cámara se quedaba esperando (móvil o navegador in-app),
+      // la columna del texto quedaba vacía y el botón «Previsualizar» no llegaba a existir.
+      stLoadPiece();
+      stCam(true).then(() => stEnumerate()).catch(() => {});
       $('#stcamid').onchange = async (e) => { ST.camId = e.target.value; await stCam(true, ST.camId); await stEnumerate(); };
       $('#stmicid').onchange = (e) => { ST.micId = e.target.value; stCam(true, ST.camId); };
       $('#stmirror').onchange = (e) => { ST.mirror = e.target.checked; $('#stcam').classList.toggle('espejo', ST.mirror); };
@@ -1964,7 +2054,7 @@ export function appPage() {
     function stCleanup() {
       if (ST.sessionOpen || ST.recording) return; // grabando: la cámara es necesaria
       stStopCam();
-      cancelAnimationFrame(ST.raf);
+      clearInterval(ST.tpTimer); clearInterval(ST.recTimer);
       clearTimeout(ST.saveT);
     }
 

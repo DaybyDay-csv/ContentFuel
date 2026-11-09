@@ -42,6 +42,96 @@ const CLIENT_ROOT = `
 // brand.js en vez de clientHead() recibe igualmente --papel, --fuente-ui y --fuente-cond.
 const sellar = (css) => `${CLIENT_STAMP}${CLIENT_ROOT}${css}`;
 
+// ---- SEO ----
+// Canónico, robots y sociales en un solo sitio. La imagen OG vive en /og.png (src/seo-assets.js).
+const CANON = "https://content-fuel.com";
+const OG_IMAGE = CANON + "/og.png";
+const escAttr = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+function seoMeta({ title, desc, path = "/", robots = "index,follow", type = "website" }) {
+  const url = CANON + (path === "/" ? "/" : path.replace(/\/$/, ""));
+  const t = escAttr(title || "content.fuel");
+  const d = escAttr(desc || "");
+  return `<meta name="description" content="${d}">
+<link rel="canonical" href="${url}">
+<meta name="robots" content="${robots}">
+<meta property="og:type" content="${type}">
+<meta property="og:site_name" content="content.fuel">
+<meta property="og:locale" content="es_ES">
+<meta property="og:url" content="${url}">
+<meta property="og:title" content="${t}">
+<meta property="og:description" content="${d}">
+<meta property="og:image" content="${OG_IMAGE}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="content.fuel: tu equipo de contenido para tu marca personal">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="${t}">
+<meta name="twitter:description" content="${d}">
+<meta name="twitter:image" content="${OG_IMAGE}">`;
+}
+
+// Datos estructurados de la landing: organización + servicio + las preguntas que se ven en la página.
+function landingJsonLd() {
+  const data = {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Organization",
+        "@id": CANON + "/#organizacion",
+        name: "content.fuel",
+        url: CANON + "/",
+        logo: CANON + "/favicon.svg",
+        image: OG_IMAGE,
+        email: "contact@content-fuel.com",
+        description: "Servicio de contenido para marcas personales: investigación del nicho, guion, edición y publicación en redes.",
+        areaServed: { "@type": "Country", name: "España" }
+      },
+      {
+        "@type": "Service",
+        "@id": CANON + "/#servicio",
+        name: "Contenido para marcas personales",
+        serviceType: "Investigación, guion, edición y publicación de contenido en redes sociales",
+        provider: { "@id": CANON + "/#organizacion" },
+        areaServed: { "@type": "Country", name: "España" },
+        description: "Investigamos el nicho del cliente, escribimos con su voz, editamos y publicamos 20 vídeos al mes en Instagram, TikTok, YouTube Shorts y LinkedIn. El cliente graba 20 minutos al día."
+      },
+      {
+        "@type": "FAQPage",
+        "@id": CANON + "/#faq",
+        mainEntity: [
+          {
+            "@type": "Question",
+            name: "¿Cómo sé que esto está funcionando?",
+            acceptedAnswer: { "@type": "Answer", text: "Cada pieza sale con su link de atribución, así que cuando alguien llega por ella sabemos qué vídeo lo trajo. En tu portal ves vistas, guardados y alcance de cada vídeo; en la sesión mensual cruzamos esa medición con los contactos que entraron y decidimos qué repetir." }
+          },
+          {
+            "@type": "Question",
+            name: "¿Me obligáis a leer un guión robótico?",
+            acceptedAnswer: { "@type": "Answer", text: "No. Cada pieza viene con la información justa para mentalizarte y unos bullets para hacerlo con tus palabras. El guión palabra por palabra es opcional, para los días que no quieres pensar." }
+          },
+          {
+            "@type": "Question",
+            name: "¿En qué redes publicáis?",
+            acceptedAnswer: { "@type": "Answer", text: "Instagram (Reels), TikTok, YouTube Shorts y LinkedIn. En el onboarding acordamos dónde vive tu audiencia y qué frecuencia quieres." }
+          },
+          {
+            "@type": "Question",
+            name: "¿Por qué mínimo 3 meses?",
+            acceptedAnswer: { "@type": "Answer", text: "Porque el mes 1 arrancamos el motor (investigación, plan, primeros vídeos), el mes 2 optimizamos con datos reales y el mes 3 escalamos lo que funciona. No es un experimento de dos semanas." }
+          },
+          {
+            "@type": "Question",
+            name: "¿Cuánto tiempo necesito yo al día?",
+            acceptedAnswer: { "@type": "Answer", text: "Entre 10 y 20 minutos de grabación. Del resto nos encargamos nosotros." }
+          }
+        ]
+      }
+    ]
+  };
+  return `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>`;
+}
+
 function clientHead(title, extraCss = "", meta = "") {
   return `<!doctype html>
 <html lang="es">
@@ -483,7 +573,7 @@ const FEATURES = [
 ];
 
 export function loginPage() {
-  return `${clientHead("Acceso · content.fuel", APP_CSS)}<body>
+  return `${clientHead("Acceso · content.fuel", APP_CSS, seoMeta({ title: "Acceso · content.fuel", desc: "Acceso privado al portal de clientes de content.fuel.", path: "/login", robots: "noindex,nofollow" }))}<body>
   <main style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px;padding:24px;">
     <div style="color:var(--tinta)">${LOGO_SVG}</div>
     <h1 style="font-family:var(--display);font-weight:700;font-size:36px;letter-spacing:-.01em;">content.fuel</h1>
@@ -506,7 +596,7 @@ export function loginPage() {
 }
 
 export function appPage() {
-  return `${clientHead("content.fuel", APP_CSS)}<body>
+  return `${clientHead("Portal · content.fuel", APP_CSS, seoMeta({ title: "Portal · content.fuel", desc: "Portal privado de clientes de content.fuel.", path: "/app", robots: "noindex,nofollow" }))}<body>
   <aside class="rail">
     <div class="brand">${LOGO_SVG}<span>content.fuel</span></div>
     <nav>
@@ -2426,9 +2516,11 @@ ${body}
 }
 
 export function privacyPage() {
-  const meta = `<meta name="description" content="Qué datos personales trata content.fuel en este portal, con qué base legal, con quién los comparte, cuánto tiempo los guarda y cómo ejercer tus derechos (RGPD y LOPDGDD).">
-  <meta name="robots" content="index, follow">
-  <link rel="canonical" href="https://content-fuel.com/privacidad">`;
+  const meta = seoMeta({
+    title: "Política de privacidad · content.fuel",
+    desc: "Qué datos personales trata content.fuel, con qué base legal, con quién los comparte, cuánto tiempo los guarda y cómo ejercer tus derechos (RGPD y LOPDGDD).",
+    path: "/privacidad"
+  });
   const body = `
       <h2>Quién trata tus datos</h2>
       <p>El responsable es Pablo Santirso, que ejerce por cuenta propia bajo la marca content.fuel. Este portal, el equipo detrás y la persona responsable de tus datos son los mismos.</p>
@@ -2525,9 +2617,11 @@ export function privacyPage() {
 }
 
 export function termsPage() {
-  const meta = `<meta name="description" content="Condiciones de uso del portal de content.fuel y marco general del servicio de contenido para marcas personales de content.fuel: alcance, precios y pagos, propiedad intelectual, confidencialidad y jurisdicción.">
-  <meta name="robots" content="index, follow">
-  <link rel="canonical" href="https://content-fuel.com/terminos">`;
+  const meta = seoMeta({
+    title: "Términos y condiciones · content.fuel",
+    desc: "Condiciones de uso del portal de content.fuel y marco del servicio: alcance, precios y pagos, propiedad intelectual, confidencialidad y jurisdicción.",
+    path: "/terminos"
+  });
   const body = `
       <h2>Qué regulan estos términos</h2>
       <p>Estos términos y condiciones regulan el uso de este portal y el marco general del servicio de content.fuel. Al usar el portal los aceptas; si contratamos, además firmamos (o aceptamos por email) una propuesta concreta, que prevalece sobre esta página en todo lo que las contradiga.</p>
@@ -2632,7 +2726,11 @@ function panelLoop() {
 }
 
 export function landingPage() {
-  return `${clientHead("content.fuel: dirección de contenido para marcas personales", LP_CSS + SOLICITUD_CSS, '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&display=swap">')}<body>
+  return `${clientHead("content.fuel — contenido para marcas personales y redes sociales", LP_CSS + SOLICITUD_CSS, seoMeta({
+    title: "content.fuel — contenido para marcas personales y redes sociales",
+    desc: "Investigamos tu nicho, escribimos con tu voz, editamos y publicamos. 20 vídeos al mes en Instagram, TikTok, Shorts y LinkedIn. Tú grabas 20 minutos al día.",
+    path: "/"
+  }) + landingJsonLd() + '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&display=swap">')}<body>
   <header class="lpnav">
     <div class="lp">
       <div class="brand">${LOGO_SVG}<span>content.fuel</span></div>
@@ -2822,7 +2920,12 @@ const MAG_TIPO_LBL = { pdf: "PDF", doc: "Documento", xls: "Hoja de cálculo", im
 export function magnetPage({ slug, nombre, descripcion, tipo, filename, client_name, pixel_id, ga4_id }) {
   const pixel = pixel_id ? `<script>!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init','${pixel_id}');fbq('track','PageView');</script>` : "";
   const ga4 = ga4_id ? `<script async src="https://www.googletagmanager.com/gtag/js?id=${ga4_id}"></script><script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','${ga4_id}');</script>` : "";
-  return `${clientHead("content.fuel: " + String(nombre || "Recurso").slice(0, 60), MAGNET_CSS)}${pixel}${ga4}<body>
+  return `${clientHead("content.fuel: " + String(nombre || "Recurso").slice(0, 60), MAGNET_CSS, seoMeta({
+    title: "content.fuel: " + String(nombre || "Recurso").slice(0, 60),
+    desc: String(descripcion || "Recurso gratuito de content.fuel para marcas personales.").slice(0, 200),
+    path: "/m/" + String(slug || ""),
+    robots: "noindex,follow"
+  }))}${pixel}${ga4}<body>
   <div class="mp">
     <div class="brand">${LOGO_SVG}<span>content.fuel</span></div>
     <h1>${esc(String(nombre || "Tu recurso está listo"))}</h1>

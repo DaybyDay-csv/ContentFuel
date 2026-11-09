@@ -9,7 +9,7 @@ export const LP_IMG = {
   // 1 investigamos · 2 guionizamos · 3 editamos (foto) · 4 publicamos (calendario) · 5 medimos
   p1d: "/img/lp/p1final.webp", p1m: "/img/lp/m1.webp",
   p2d: "/img/lp/p2final.webp", p2m: "/img/lp/m2.webp",
-  p3d: "/img/lp/edita-d.webp", p3m: "/img/lp/edita-m.webp",
+  p3d: "/img/lp/edita2-d.webp", p3m: "/img/lp/edita2-m.webp",
   p4d: "/img/lp/p3final.webp", p4m: "/img/lp/m3.webp",
   p5d: "/img/lp/p4final.webp", p5m: "/img/lp/m4.webp",
 };

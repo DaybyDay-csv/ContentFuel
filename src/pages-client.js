@@ -142,6 +142,11 @@ function clientHead(title, extraCss = "", meta = "") {
 <title>${title}</title>
 ${meta}
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png">
+<link rel="shortcut icon" href="/favicon.ico" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,400;0,6..96,500;0,6..96,700;1,6..96,500;1,6..96,700&family=Inter:wght@400;500;600;700;800&display=swap">
@@ -2477,6 +2482,7 @@ const SOLICITUD_CSS = sellar(`
   .formgrid .hp{position:absolute;left:-9999px;height:0;width:0;opacity:0;}
   .pcta{padding:15px 22px;border:none;border-radius:10px;background:var(--tinta);color:var(--crema);font-family:var(--fuente-ui);font-size:12px;font-weight:600;cursor:pointer;}
   .pcta:hover{background:var(--carbon);}
+  .fnotar{margin-top:12px;font-family:var(--fuente-ui);font-size:11.5px;line-height:1.55;color:var(--gris-texto);}
   .fmsg{font-size:15.5px;margin-top:14px;min-height:24px;}
   .fmsg.ok{color:var(--esmeralda-texto);font-weight:500;}
   .fmsg.bad{color:var(--rojo);}
@@ -2725,9 +2731,270 @@ function panelLoop() {
     '</div></div>';
 }
 
+// ---------- FORMULARIO + FOOTER COMPARTIDOS (landing y páginas SEO) ----------
+const LP_FORM_SCRIPT = `<script>
+    document.getElementById('sform').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const f = ev.target, msg = document.getElementById('fmsg');
+      msg.className = 'fmsg'; msg.textContent = 'Enviando…';
+      try {
+        const r = await fetch('/api/lead', { method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(Object.fromEntries(new FormData(f).entries())) });
+        if (r.ok) {
+          f.style.display = 'none';
+          msg.className = 'fmsg ok';
+          msg.textContent = 'Recibido. Te escribo hoy mismo para cerrar día y hora de la llamada. Pablo';
+        } else {
+          const d = await r.json().catch(() => ({}));
+          msg.className = 'fmsg bad';
+          msg.textContent = d.error || 'No se pudo enviar. Escríbeme a contact@content-fuel.com';
+        }
+      } catch (_) {
+        msg.className = 'fmsg bad';
+        msg.textContent = 'No se pudo enviar. Escríbeme a contact@content-fuel.com';
+      }
+    });
+  </script>`;
+
+const solicitudSeccion = () => `
+  <section class="lpsec" id="solicitud">
+    <div class="lp peticion">
+      <div>
+        <h2>Solicita tu llamada de cualificación.</h2>
+        <p class="oferta-sub">Cuéntame qué marca estás construyendo y te llamo para ver si encaja.</p>
+        <p class="peticion-nota">20 minutos por teléfono. Sin compromiso y sin discurso: te digo si content.fuel encaja contigo o no.</p>
+      </div>
+      <form id="sform" class="formgrid" autocomplete="on">
+        <div class="campo"><label for="f-nombre">Tu nombre</label><input id="f-nombre" name="nombre" required maxlength="80" autocomplete="name"></div>
+        <div class="campo"><label for="f-email">Tu email</label><input id="f-email" name="email" type="email" required maxlength="120" autocomplete="email" placeholder="nombre@tumarca.com"></div>
+        <div class="campo"><label for="f-tel">WhatsApp o teléfono <span class="opt">(opcional)</span></label><input id="f-tel" name="telefono" maxlength="40" inputmode="tel" autocomplete="tel" placeholder="+34 600 000 000"></div>
+        <div class="campo"><label for="f-ig">Instagram <span class="opt">(opcional)</span></label><input id="f-ig" name="instagram" maxlength="60" placeholder="@tumarca"></div>
+        <div class="campo full"><label for="f-marca">Tu marca personal y tu nicho</label><input id="f-marca" name="marca" required maxlength="120" placeholder="Coaching de fuerza para mujeres de 40 a 60"></div>
+        <div class="campo full"><label for="f-msg">Algo que deba saber antes de la llamada <span class="opt">(opcional)</span></label><textarea id="f-msg" name="mensaje" rows="3" maxlength="1000" placeholder="Publico a rachas y quiero tres vídeos por semana."></textarea></div>
+        <input name="web" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
+        <div class="full"><button class="pcta" type="submit">Solicitar llamada</button>
+          <p class="fnotar">Garantía de arranque: si entregas tus tomas en 7 días y no tienes el plan de contenido hecho, te devolvemos el trimestre íntegro.</p></div>
+      </form>
+      <p class="fmsg" id="fmsg" aria-live="polite"></p>
+    </div>
+  </section>`;
+
+const lpFooter = () => `
+  <footer class="lpfoot">
+    <div class="lp">
+      <span>content.fuel</span>
+      <div class="fsp"></div>
+      <a href="/delegar-redes-sociales">Delegar redes sociales</a>
+      <a href="/servicio-de-contenido-para-redes-sociales">Servicio de contenido</a>
+      <a href="/login">Acceso clientes</a>
+      <a href="https://wa.me/34644387715" target="_blank" rel="noopener">WhatsApp</a>
+      <a href="/privacidad">Privacidad</a>
+      <a href="/terminos">Términos</a>
+    </div>
+  </footer>`;
+
+const lpNav = () => `
+  <header class="lpnav">
+    <div class="lp">
+      <a class="brand" href="/" style="text-decoration:none">${LOGO_SVG}<span>content.fuel</span></a>
+      <div class="sp"></div>
+      <a href="/login">Acceso clientes</a>
+      <a class="cta" href="#solicitud">Solicitar llamada</a>
+    </div>
+  </header>`;
+
+// FAQPage en JSON-LD a partir de pares [pregunta, respuesta] que están visibles en la página.
+function ldFaq(path, pairs) {
+  return {
+    "@type": "FAQPage",
+    "@id": CANON + path + "#faq",
+    mainEntity: pairs.map(([q, a]) => ({
+      "@type": "Question",
+      name: q,
+      acceptedAnswer: { "@type": "Answer", text: a }
+    }))
+  };
+}
+const ldOrgRef = () => ({ "@id": CANON + "/#organizacion" });
+
+// ---------- PÁGINA SEO: /delegar-redes-sociales ----------
+const DELEGAR_FAQ = [
+  ["¿Voy a sonar robótico?", "No. Cada pieza viene con la información justa para mentalizarte y unos bullets para hacerlo con tus palabras. El guion palabra por palabra es opcional, para los días que no quieres pensar."],
+  ["¿Puedo revisar el guion antes de grabar?", "Sí. Cada día tienes tu pieza en el portal con el guion delante: cambias lo que quieras y grabas. Nada sale sin pasar por ti."],
+  ["¿Qué necesito para empezar?", "Un móvil para grabar, 20 minutos al día y un compromiso mínimo de 3 meses: el primer mes montamos el motor, el segundo optimizamos con datos reales y el tercero escalamos lo que funciona."],
+  ["¿Qué pasa si un día no puedo grabar?", "Avisas y movemos la pieza. El plan de la quincena se reordena, no se rompe."],
+  ["¿Cuánto cuesta?", "Un solo precio mensual con mínimo de 3 meses, sin letra pequeña. En la llamada de 20 minutos te enseño el desglose completo."]
+];
+
+export function delegarPage() {
+  const path = "/delegar-redes-sociales";
+  const ld = JSON.stringify({
+    "@context": "https://schema.org",
+    "@graph": [
+      { "@type": "WebPage", "@id": CANON + path + "#pagina", url: CANON + path, name: "Delegar las redes sociales de tu marca personal", isPartOf: { "@id": CANON + "/#organizacion" }, about: ldOrgRef(), description: "Cómo delegar las redes sociales de una marca personal sin perder la voz: tú grabas, nosotros investigamos, escribimos, editamos y publicamos." },
+      ldOrgRef(),
+      ldFaq(path, DELEGAR_FAQ)
+    ]
+  }).replace(/</g, "\\u003c");
+  return `${clientHead("Delegar redes sociales de tu marca personal — content.fuel", LP_CSS + SOLICITUD_CSS, seoMeta({
+    title: "Delegar redes sociales de tu marca personal — content.fuel",
+    desc: "Cómo delegar tus redes sociales sin perder tu voz: tú grabas 20 minutos al día; investigación, guion, edición y publicación corren de nuestra cuenta.",
+    path
+  }) + `<script type="application/ld+json">${ld}</script>`)}<body>
+  ${lpNav()}
+  <section class="hero" style="padding-bottom:44px">
+    <div class="lp" style="max-width:860px">
+      <h1>Delegar las redes sociales, sin sonar a plantilla.</h1>
+      <p class="sub">Publicar cada día no es tu trabajo: es el nuestro. Tú pones la cara 20 minutos; nosotros investigamos, escribimos, editamos y publicamos.</p>
+      <div class="ctas"><a class="p" href="#solicitud">Solicitar llamada</a><a class="s" href="#reparto">Cómo es el reparto</a></div>
+    </div>
+  </section>
+
+  <section class="lpsec">
+    <div class="lp">
+      <h2>Qué delegas y qué no.</h2>
+      <div class="dolores">
+        <div class="dolor"><div class="t">Delegas el qué se publica.</div><div class="d">Investigamos tu nicho y tu comunidad cada mes: los vídeos top de tus referentes, sus anuncios activos y lo que tu audiencia está pidiendo. Con eso se decide el plan, no con la corazonada.</div></div>
+        <div class="dolor"><div class="t">Delegas escribir, editar y publicar.</div><div class="d">La quincena llega guionizada día a día con tu tono. Tú grabas, nosotros cortamos, subtitulamos, calendarizamos y publicamos en Instagram, TikTok, Shorts y LinkedIn.</div></div>
+        <div class="dolor"><div class="t">Delegas la medición.</div><div class="d">Cada pieza sale con su link de atribución. Sabes qué vídeo trajo cada contacto, no solo cuántos likes hizo.</div></div>
+        <div class="dolor"><div class="t">No delegas tu cara ni el último sí.</div><div class="d">Grabas tú, y cada guion pasa por ti antes. La voz no se delega: se estudia. Antes de escribir tu primera pieza leemos tus vídeos, tu comunidad y tus referentes para que suene a ti, no a nosotros.</div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="banda" id="reparto">
+    <div class="lp">
+      <h2>Cómo es el reparto.</h2>
+      <p class="lead">Una línea horizontal: tú arriba, nosotros debajo de todo.</p>
+      <div class="fases">
+        <div class="fase"><div class="t">Tú: 20 minutos al día</div><div class="d">Abres el portal, lees la pieza del día y la grabas con el teleprompter delante. Sueltas la toma y te olvidas.</div></div>
+        <div class="fase"><div class="t">Nosotros: la quincena entera</div><div class="d">5 referentes vigilados, 20 guiones al mes, edición, calendario, publicación e informe mensual con atribución por vídeo.</div></div>
+        <div class="fase"><div class="t">Los dos: la sesión mensual</div><div class="d">Cruzamos rendimiento y contactos. El patrón que te funciona vuelve al plan siguiente, amplificado.</div></div>
+        <div class="fase"><div class="t">La garantía</div><div class="d">Si entregas tus tomas en los primeros 7 días y no tienes el plan hecho y la segunda quincena editada, te devolvemos el trimestre íntegro.</div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="lpsec">
+    <div class="lp">
+      <h2>Cuándo tiene sentido delegar.</h2>
+      <p class="lead">Tres señales, y con dos ya va la cosa en serio.</p>
+      <div class="dolores">
+        <div class="dolor"><div class="t">Publicas a rachas.</div><div class="d">Dos semanas de fuego y un mes de silencio. La constancia no puede depender de tu ánimo ni de tu agenda.</div></div>
+        <div class="dolor"><div class="t">Investigar te come la mañana.</div><div class="d">Decidir qué grabar te cuesta más tiempo que grabarlo. Y aun así sales tarde a lo que sí factura.</div></div>
+        <div class="dolor"><div class="t">Hay vistas, pero no sabes de dónde vienen los clientes.</div><div class="d">Nadie te está diciendo qué vídeo trajo el último contacto. Sin eso, publicas a ciegas.</div></div>
+      </div>
+      <div class="ctas" style="margin-top:30px"><a class="p" href="#solicitud">Solicitar llamada</a></div>
+    </div>
+  </section>
+
+  <section class="banda">
+    <div class="lp">
+      <h2>Lo que todo el mundo pregunta.</h2>
+      <div class="faq">
+        ${DELEGAR_FAQ.map(([q, a]) => `<details name="faq"><summary>${q}</summary><p>${a}</p></details>`).join("\n        ")}
+      </div>
+    </div>
+  </section>
+  ${solicitudSeccion()}
+  ${lpFooter()}
+  ${LP_FORM_SCRIPT}
+</body></html>`;
+}
+
+// ---------- PÁGINA SEO: /servicio-de-contenido-para-redes-sociales ----------
+const SERVICIO_FAQ = [
+  ["¿Qué incluye exactamente el servicio?", "Investigación de tu nicho cada mes, 20 guiones al día con tu voz, edición profesional, calendarización y publicación en tus redes, y un informe con la atribución de cada vídeo. Una sola factura, sin extras."],
+  ["¿Cuántos vídeos al mes son?", "20 piezas al mes, repartidas en la frecuencia que acordemos en el onboarding. El plan se construye quincena a quincena: 7 días de grabación, 7 de edición y 1 de calendarización."],
+  ["¿Por qué mínimo 3 meses?", "Porque el mes 1 arrancamos el motor (investigación, plan, primeros vídeos), el mes 2 optimizamos con datos reales y el mes 3 escalamos lo que funciona. No es un experimento de dos semanas."],
+  ["¿Cómo sé qué vídeo trae clientes?", "Cada pieza sale con su link de atribución: cuando alguien llega por ella, sabemos qué vídeo lo trajo. En la sesión mensual cruzamos esa medición con tus contactos y decidimos qué repetir."],
+  ["¿Quién escribe los guiones?", "Nosotros, después de estudiar tus vídeos, tu comunidad y tus referentes. Puedes pedirlos en bullets para improvisar con soltura o palabra por palabra para los días que no quieres pensar; lo eliges pieza a pieza."]
+];
+
+export function servicioPage() {
+  const path = "/servicio-de-contenido-para-redes-sociales";
+  const ld = JSON.stringify({
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Service",
+        "@id": CANON + path + "#servicio",
+        name: "Servicio de creación de contenido para redes sociales",
+        serviceType: "Agencia de contenido para redes sociales",
+        provider: ldOrgRef(),
+        areaServed: { "@type": "Country", name: "España" },
+        description: "Investigación del nicho, guion con la voz del cliente, edición, calendarización y publicación de 20 vídeos al mes en Instagram, TikTok, YouTube Shorts y LinkedIn. El cliente graba 20 minutos al día."
+      },
+      ldOrgRef(),
+      ldFaq(path, SERVICIO_FAQ)
+    ]
+  }).replace(/</g, "\\u003c");
+  return `${clientHead("Agencia de contenido para redes sociales — content.fuel", LP_CSS + SOLICITUD_CSS, seoMeta({
+    title: "Agencia de contenido para redes sociales — content.fuel",
+    desc: "Servicio de creación de contenido para redes sociales: investigación, guion, edición y publicación de 20 vídeos al mes en Instagram, TikTok, Shorts y LinkedIn.",
+    path
+  }) + `<script type="application/ld+json">${ld}</script>`)}<body>
+  ${lpNav()}
+  <section class="hero" style="padding-bottom:44px">
+    <div class="lp" style="max-width:860px">
+      <h1>Agencia de contenido para redes sociales.</h1>
+      <p class="sub">Un solo servicio, una sola factura: investigamos, guionizamos, editamos, publicamos y medimos 20 vídeos al mes. Tú grabas 20 minutos al día.</p>
+      <div class="ctas"><a class="p" href="#solicitud">Solicitar llamada</a><a class="s" href="#incluye">Qué incluye</a></div>
+    </div>
+  </section>
+
+  <section class="lpsec" id="incluye">
+    <div class="lp">
+      <h2>Qué hace una agencia de contenido (la nuestra, al detalle).</h2>
+      <div class="incluye">
+        <div class="inc"><b>Investigamos tu nicho</b>Tus 5 referentes, sus vídeos top y sus anuncios activos, cada mes. Más lo que tu comunidad pide en comentarios.</div>
+        <div class="inc"><b>Guionizamos 20 piezas</b>Día a día, con tu voz: bullets a tu manera o palabra por palabra. Lo eliges pieza a pieza.</div>
+        <div class="inc"><b>Editamos y publicamos</b>Cortes, subtítulos y ritmo. Sueltas las tomas en tu portal y salen en Instagram, TikTok, Shorts y LinkedIn.</div>
+        <div class="inc"><b>Medimos y atribuimos</b>Cada vídeo con su rendimiento y su link. Sabes qué pieza trajo cada contacto, no solo cuántos likes.</div>
+        <div class="inc"><b>Optimizamos</b>Sesión mensual: el patrón que te funciona vuelve al plan siguiente, amplificado.</div>
+        <div class="inc"><b>Vigilamos el mercado</b>Tendencias y anuncios activos de tu sector. Tú no miras hacia fuera.</div>
+      </div>
+      <div class="garantia"><b>Garantía de arranque, 7 días.</b> Si entregas tus tomas en los primeros 7 días y nosotros no te tenemos el plan de contenido hecho y la segunda quincena editada, te devolvemos el trimestre íntegro. El primer paso lo pones tú; el resto corre de nuestra cuenta.</div>
+    </div>
+  </section>
+
+  <section class="banda">
+    <div class="lp">
+      <h2>Para quién es. Y para quién no.</h2>
+      <div class="dolores">
+        <div class="dolor"><div class="t">Es para ti si vendes con tu nombre.</div><div class="d">Fundadores, consultores, asesores y expertos cuya marca personal es el canal de captación. Vendes confianza, y la confianza se construye publicando.</div></div>
+        <div class="dolor"><div class="t">Es para ti si el contenido se te acumula.</div><div class="d">Sabes que toca publicar, pero entre la operación y los clientes no hay hueco para investigar, escribir y editar.</div></div>
+        <div class="dolor"><div class="t">No es para ti si buscas un community manager.</div><div class="d">Responder mensajes y comentarios de vez en cuando es otra cosa, y más barata. Nosotros fabricamos el contenido completo, con vídeo diario.</div></div>
+        <div class="dolor"><div class="t">Tampoco si no puedes grabar.</div><div class="d">El sistema necesita tu cara 20 minutos al día. Sin eso no hay pieza que valga. Es la única parte que no compramos.</div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="lpsec">
+    <div class="lp">
+      <h2>En qué redes publicamos.</h2>
+      <p class="lead">Instagram (Reels), TikTok, YouTube Shorts y LinkedIn. En el onboarding acordamos dónde vive tu audiencia y qué frecuencia quiere cada red.</p>
+      <div class="ctas" style="margin-top:26px"><a class="p" href="#solicitud">Solicitar llamada</a><a class="s" href="/delegar-redes-sociales">O leer cuándo delegar</a></div>
+    </div>
+  </section>
+
+  <section class="banda">
+    <div class="lp">
+      <h2>Lo que todo el mundo pregunta.</h2>
+      <div class="faq">
+        ${SERVICIO_FAQ.map(([q, a]) => `<details name="faq"><summary>${q}</summary><p>${a}</p></details>`).join("\n        ")}
+      </div>
+    </div>
+  </section>
+  ${solicitudSeccion()}
+  ${lpFooter()}
+  ${LP_FORM_SCRIPT}
+</body></html>`;
+}
+
 export function landingPage() {
-  return `${clientHead("content.fuel — contenido para marcas personales y redes sociales", LP_CSS + SOLICITUD_CSS, seoMeta({
-    title: "content.fuel — contenido para marcas personales y redes sociales",
+  return `${clientHead("content.fuel: contenido para marcas personales y redes sociales", LP_CSS + SOLICITUD_CSS, seoMeta({
+    title: "content.fuel: contenido para marcas personales y redes sociales",
     desc: "Investigamos tu nicho, escribimos con tu voz, editamos y publicamos. 20 vídeos al mes en Instagram, TikTok, Shorts y LinkedIn. Tú grabas 20 minutos al día.",
     path: "/"
   }) + landingJsonLd() + '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&display=swap">')}<body>
@@ -2750,7 +3017,8 @@ export function landingPage() {
           <a class="s" href="#como">Cómo funciona</a>
         </div>
       </div>
-      <div class="herocard" role="img" aria-label="Ejemplo real de una pieza del portal: el estado, el hook y el arranque del guion del día.">
+      <!-- ejemplo real de pieza: el cliente entra y ve cómo se escribe aquí dentro -->
+      <div class="herocard">
         <div class="hmeta"><span class="hchip">convertir</span> 9 nov · Reel</div>
         <div class="hk">Lo que te toca grabar hoy</div>
         <div class="htit">Tus primeras 2 semanas conmigo, día a día</div>
@@ -2834,60 +3102,9 @@ export function landingPage() {
     </div>
   </section>
 
-  <section class="lpsec" id="solicitud">
-    <div class="lp peticion">
-      <div>
-        <h2>Solicita tu llamada de cualificación.</h2>
-        <p class="oferta-sub">Cuéntame qué marca estás construyendo y te llamo para ver si encaja.</p>
-        <p class="peticion-nota">20 minutos por teléfono. Sin compromiso y sin discurso: te digo si content.fuel encaja contigo o no.</p>
-      </div>
-      <form id="sform" class="formgrid" autocomplete="on">
-        <div class="campo"><label for="f-nombre">Tu nombre</label><input id="f-nombre" name="nombre" required maxlength="80" autocomplete="name"></div>
-        <div class="campo"><label for="f-email">Tu email</label><input id="f-email" name="email" type="email" required maxlength="120" autocomplete="email" placeholder="nombre@tumarca.com"></div>
-        <div class="campo"><label for="f-tel">WhatsApp o teléfono <span class="opt">(opcional)</span></label><input id="f-tel" name="telefono" maxlength="40" inputmode="tel" autocomplete="tel" placeholder="+34 600 000 000"></div>
-        <div class="campo"><label for="f-ig">Instagram <span class="opt">(opcional)</span></label><input id="f-ig" name="instagram" maxlength="60" placeholder="@tumarca"></div>
-        <div class="campo full"><label for="f-marca">Tu marca personal y tu nicho</label><input id="f-marca" name="marca" required maxlength="120" placeholder="Coaching de fuerza para mujeres de 40 a 60"></div>
-        <div class="campo full"><label for="f-msg">Algo que deba saber antes de la llamada <span class="opt">(opcional)</span></label><textarea id="f-msg" name="mensaje" rows="3" maxlength="1000" placeholder="Publico a rachas y quiero tres vídeos por semana."></textarea></div>
-        <input name="web" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
-        <div class="full"><button class="pcta" type="submit">Solicitar llamada</button></div>
-      </form>
-      <p class="fmsg" id="fmsg" aria-live="polite"></p>
-    </div>
-  </section>
-
-  <footer class="lpfoot">
-    <div class="lp">
-      <span>content.fuel</span>
-      <div class="fsp"></div>
-      <a href="/login">Acceso clientes</a>
-      <a href="https://wa.me/34644387715" target="_blank" rel="noopener">WhatsApp</a>
-      <a href="/privacidad">Privacidad</a>
-      <a href="/terminos">Términos</a>
-    </div>
-  </footer>
-  <script>
-    document.getElementById('sform').addEventListener('submit', async (ev) => {
-      ev.preventDefault();
-      const f = ev.target, msg = document.getElementById('fmsg');
-      msg.className = 'fmsg'; msg.textContent = 'Enviando…';
-      try {
-        const r = await fetch('/api/lead', { method: 'POST', headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(Object.fromEntries(new FormData(f).entries())) });
-        if (r.ok) {
-          f.style.display = 'none';
-          msg.className = 'fmsg ok';
-          msg.textContent = 'Recibido. Te escribo hoy mismo para cerrar día y hora de la llamada. Pablo';
-        } else {
-          const d = await r.json().catch(() => ({}));
-          msg.className = 'fmsg bad';
-          msg.textContent = d.error || 'No se pudo enviar. Escríbeme a contact@content-fuel.com';
-        }
-      } catch (_) {
-        msg.className = 'fmsg bad';
-        msg.textContent = 'No se pudo enviar. Escríbeme a contact@content-fuel.com';
-      }
-    });
-  </script>
+  ${solicitudSeccion()}
+  ${lpFooter()}
+  ${LP_FORM_SCRIPT}
 </body></html>`;
 }
 

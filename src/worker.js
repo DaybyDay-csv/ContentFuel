@@ -60,9 +60,10 @@
 //                    App Review los DMs solo llegan a cuentas con rol → modo manual interino.
 
 import { head, ico, FAVICON_SVG } from "./brand.js";
-import { loginPage, appPage, landingPage, privacyPage, termsPage, magnetPage } from "./pages-client.js";
+import { loginPage, appPage, landingPage, privacyPage, termsPage, magnetPage, delegarPage, servicioPage } from "./pages-client.js";
 import { adminLoginPage, adminPage } from "./pages-admin.js";
 import { OG_PNG_B64 } from "./seo-assets.js";
+import { FAVICON_ICO, FAVICON_16_PNG, FAVICON_32_PNG, APPLE_TOUCH_ICON_PNG, ICON_192_PNG, ICON_512_PNG, MASKABLE_512_PNG, WEBMANIFEST } from "./icons-assets.js";
 
 // ---- SEO ----
 // Fecha de última revisión del contenido indexable: bumpear a mano al tocar landing o legales.
@@ -80,12 +81,25 @@ Sitemap: https://content-fuel.com/sitemap.xml
 const SITEMAP_XML = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://content-fuel.com/</loc><lastmod>${SEO_LASTMOD}</lastmod><changefreq>monthly</changefreq><priority>1.0</priority></url>
+  <url><loc>https://content-fuel.com/delegar-redes-sociales</loc><lastmod>${SEO_LASTMOD}</lastmod><changefreq>monthly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://content-fuel.com/servicio-de-contenido-para-redes-sociales</loc><lastmod>${SEO_LASTMOD}</lastmod><changefreq>monthly</changefreq><priority>0.9</priority></url>
   <url><loc>https://content-fuel.com/privacidad</loc><lastmod>${SEO_LASTMOD}</lastmod><changefreq>yearly</changefreq><priority>0.2</priority></url>
   <url><loc>https://content-fuel.com/terminos</loc><lastmod>${SEO_LASTMOD}</lastmod><changefreq>yearly</changefreq><priority>0.2</priority></url>
 </urlset>
 `;
 let OG_BYTES = null;
 const ogBytes = () => (OG_BYTES ||= Uint8Array.from(atob(OG_PNG_B64), (c) => c.charCodeAt(0)));
+// Kit de iconos oficial (branding/renders11/web-icons): caché larga, son estáticos.
+const b64Bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const ICONS = {
+  "/favicon.ico": [FAVICON_ICO, "image/x-icon"],
+  "/favicon-16.png": [FAVICON_16_PNG, "image/png"],
+  "/favicon-32.png": [FAVICON_32_PNG, "image/png"],
+  "/apple-touch-icon.png": [APPLE_TOUCH_ICON_PNG, "image/png"],
+  "/icon-192.png": [ICON_192_PNG, "image/png"],
+  "/icon-512.png": [ICON_512_PNG, "image/png"],
+  "/maskable-512.png": [MASKABLE_512_PNG, "image/png"],
+};
 
 const enc = new TextEncoder();
 const JSONH = { "content-type": "application/json; charset=utf-8" };
@@ -1875,12 +1889,19 @@ async function handle(req, env, ctx) {
     return new Response(landingPage(), { headers: { "content-type": "text/html; charset=utf-8" } });
   }
   if (method === "GET" && pathname === "/favicon.svg") return new Response(FAVICON_SVG, { headers: { "content-type": "image/svg+xml; charset=utf-8", "cache-control": "public, max-age=86400" } });
+  if (method === "GET" && ICONS[pathname]) {
+    const bytes = b64Bytes(ICONS[pathname][0]);
+    return new Response(bytes, { headers: { "content-type": ICONS[pathname][1], "cache-control": "public, max-age=2592000", "content-length": String(bytes.length) } });
+  }
+  if (method === "GET" && pathname === "/site.webmanifest") return new Response(WEBMANIFEST, { headers: { "content-type": "application/manifest+json; charset=utf-8", "cache-control": "public, max-age=86400" } });
   if (method === "GET" && pathname === "/og.png") return new Response(ogBytes(), { headers: { "content-type": "image/png", "cache-control": "public, max-age=604800", "content-length": String(ogBytes().length) } });
   if (method === "GET" && pathname === "/robots.txt") return new Response(ROBOTS_TXT, { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=86400" } });
   if (method === "GET" && pathname === "/sitemap.xml") return new Response(SITEMAP_XML, { headers: { "content-type": "application/xml; charset=utf-8", "cache-control": "public, max-age=86400" } });
   if (method === "GET" && pathname === "/login") return new Response(loginPage(), { headers: { "content-type": "text/html; charset=utf-8" } });
   if (method === "GET" && pathname === "/privacidad") return new Response(privacyPage(), { headers: { "content-type": "text/html; charset=utf-8" } });
   if (method === "GET" && pathname === "/terminos") return new Response(termsPage(), { headers: { "content-type": "text/html; charset=utf-8" } });
+  if (method === "GET" && pathname === "/delegar-redes-sociales") return new Response(delegarPage(), { headers: { "content-type": "text/html; charset=utf-8" } });
+  if (method === "GET" && pathname === "/servicio-de-contenido-para-redes-sociales") return new Response(servicioPage(), { headers: { "content-type": "text/html; charset=utf-8" } });
   if (method === "GET" && pathname === "/app") {
     // Magic link: /app?token=<token de sesión> — valida, fija cookie y redirige limpio
     const tk = new URL(req.url).searchParams.get("token");

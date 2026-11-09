@@ -1,15 +1,13 @@
-// Capturas reales del portal para la landing (escritorio 1066x600 y móvil 390x520) y las dos
-// piezas de foto/diagrama del paso "Editamos".
-// Los ficheros viven en R2 bajo landing/ y se sirven por GET /img/lp/<name>.webp con caché
-// inmutable, así el HTML de la landing no carga megas de base64.
-// Regenerar: captura de /app (viewport 1280 escritorio / 390 móvil) + ffmpeg crop +
-// libwebp -quality 80/82 + `wrangler r2 object put portal-drops/landing/<name>.webp`.
+// Capturas del portal para la landing, a 2x (escritorio 2094x1178 / 16:9, móvil 780x1040 / 3:4).
+// Viven en R2 bajo landing/ y se sirven por GET /img/lp/<name>.webp con caché inmutable.
+// Regenerar: proxy local con la cookie de sesión + Chrome headless --force-device-scale-factor=2
+// (viewports 1280 y 390) + ffmpeg crop + libwebp q88 + wrangler r2 object put (CLAVE NUEVA:
+// la caché es immutable y una misma clave nunca se sobreescribe).
 export const LP_IMG = {
-  hero: "/img/lp/hero.webp",
-  // 1 investigamos · 2 guionizamos · 3 editamos (foto) · 4 publicamos (calendario) · 5 medimos
-  p1d: "/img/lp/p1final.webp", p1m: "/img/lp/m1.webp",
-  p2d: "/img/lp/p2final.webp", p2m: "/img/lp/m2.webp",
+  p1d: "/img/lp/d-p1.webp", p1m: "/img/lp/m-p1.webp",
+  p2d: "/img/lp/d-p2.webp", p2m: "/img/lp/m-p2.webp",
+  // 3 editamos: foto propia (mesa de montaje); la original es 724px, no hay versión 2x
   p3d: "/img/lp/edita2-d.webp", p3m: "/img/lp/edita2-m.webp",
-  p4d: "/img/lp/p3final.webp", p4m: "/img/lp/m3.webp",
-  p5d: "/img/lp/p4final.webp", p5m: "/img/lp/m4.webp",
+  p4d: "/img/lp/d-p4.webp", p4m: "/img/lp/m-p4.webp",
+  p5d: "/img/lp/d-p5.webp", p5m: "/img/lp/m-p5.webp",
 };

@@ -2198,6 +2198,20 @@ const LP_CSS = sellar(`
   .shotfig img{display:block;width:100%;max-width:322px;height:auto;margin-left:auto;border:1px solid var(--linea);border-radius:14px;background:var(--papel);box-shadow:0 20px 48px var(--sombra-calida);}
   .shotfig figcaption{margin:12px 0 0 auto;max-width:322px;font-family:var(--fuente-ui);font-size:11.5px;line-height:1.5;color:var(--gris-texto);}
 
+  /* ---- tarjeta del hero: el producto en DOM (nítida a cualquier escala), no una captura ---- */
+  .herocard{max-width:384px;margin-left:auto;background:var(--papel);border:1px solid var(--linea);border-radius:14px;padding:26px 26px 24px;box-shadow:0 20px 48px var(--sombra-calida);}
+  .hmeta{display:flex;align-items:center;gap:10px;font-family:var(--fuente-ui);font-size:11.5px;color:var(--gris-texto);}
+  .hchip{background:var(--st-convertir);color:var(--crema);border-radius:5px;padding:4px 8px;font-family:var(--fuente-ui);font-size:10.5px;font-weight:600;}
+  .hk{margin-top:18px;font-family:var(--fuente-ui);font-size:11px;font-weight:600;color:var(--gris-texto);}
+  .htit{margin-top:6px;font-size:25px;font-weight:400;line-height:1.25;font-family:var(--display);}
+  .hscript{margin-top:16px;background:var(--carbon);color:var(--crema);border-radius:10px;padding:18px 18px 6px;}
+  .hpart{padding-bottom:14px;}
+  .hkbd{display:block;font-family:var(--fuente-ui);font-size:11px;font-weight:600;color:var(--oro);margin-bottom:5px;}
+  .hpart p{font-family:var(--fuente-tp);font-size:15.5px;line-height:1.55;}
+  .hcta{display:flex;gap:10px;margin-top:18px;}
+  .hbtn{flex:1;text-align:center;background:var(--tinta);color:var(--crema);border-radius:8px;padding:12px 10px;font-family:var(--fuente-ui);font-size:11px;font-weight:600;}
+  .hbtn.sec{background:transparent;color:var(--tinta);border:1.5px solid var(--tinta);}
+
   /* ---- secciones claras ---- */
   .lpsec{padding:56px 0;border-top:1px solid var(--linea);}
   .lpsec h2{font-size:clamp(29px,3.3vw,40px);font-weight:400;line-height:1.05;font-family:var(--fuente-cond);text-transform:uppercase;max-width:1000px;text-wrap:balance;}
@@ -2293,8 +2307,7 @@ const LP_CSS = sellar(`
   }
   @media (max-width:900px){
     .herogrid{grid-template-columns:minmax(0,1fr);gap:32px;}
-    .shotfig img{max-width:320px;margin-left:0;}
-    .shotfig figcaption{margin-left:0;max-width:320px;}
+    .herocard{margin-left:0;max-width:420px;}
     .fases{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:26px 20px;}
     .panelbox{aspect-ratio:3/4;}
     .fase.ancho{grid-template-columns:minmax(0,1fr);gap:20px;}
@@ -2315,9 +2328,10 @@ const LP_CSS = sellar(`
     .hero .sub{font-size:17px;margin-top:16px;}
     .lpsec{padding:42px 0;}
     .banda{padding:44px 0;}
-    .fases{display:flex;gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none;margin:32px -18px 0;padding:0 18px 4px;}
+    .fases{display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none;margin:32px 0 4px;padding:0 2px 6px;}
     .fases::-webkit-scrollbar{display:none;}
-    .fase{flex:0 0 78vw;scroll-snap-align:start;}
+    .fase{flex:0 0 min(340px,86vw);scroll-snap-align:start;}
+    .fase.ancho{flex:0 0 min(340px,86vw);}
     footer.lpfoot .fsp{display:none;}
   }
   /* 390px reales: el nav cabe en una línea (marca + acceso + CTA) */
@@ -2571,7 +2585,9 @@ export function termsPage() {
 function pasoImg(d, m, alt) {
   return '<div class="shot"><picture>' +
     '<source media="(min-width:900px)" srcset="' + d + '">' +
-    '<img src="' + m + '" alt="' + alt + '" width="390" height="520" loading="lazy" decoding="async">' +
+    // sin lazy: son el contenido principal de la banda (~380 KB en total) y el lazy se queda
+    // cojo en navegadores in-app con scroll programático
+    '<img src="' + m + '" alt="' + alt + '" width="390" height="520" decoding="async">' +
     '</picture></div>';
 }
 
@@ -2636,10 +2652,16 @@ export function landingPage() {
           <a class="s" href="#como">Cómo funciona</a>
         </div>
       </div>
-      <figure class="shotfig">
-        <img src="${LP_IMG.hero}" width="358" height="610" alt="La pieza del día en el portal: estado, para quién es, guion y botón para soltar la toma.">
-        <figcaption>Tu pieza del día, ya escrita. Sueltas la toma y seguimos nosotros.</figcaption>
-      </figure>
+      <div class="herocard" role="img" aria-label="Ejemplo real de una pieza del portal: el estado, el hook y el arranque del guion del día.">
+        <div class="hmeta"><span class="hchip">convertir</span> 9 nov · Reel</div>
+        <div class="hk">Lo que te toca grabar hoy</div>
+        <div class="htit">Tus primeras 2 semanas conmigo, día a día</div>
+        <div class="hscript">
+          <div class="hpart"><span class="hkbd">Hook</span><p>Me he pasado cien días construyendo esto delante de todos vosotros. Hoy abro las cuentas: qué ha funcionado, qué no, y lo que viene.</p></div>
+          <div class="hpart"><span class="hkbd">Arranque</span><p>Las dos primeras semanas deciden si un perfil despega o se queda en ruido. Te enseño las mías día a día: qué grabé, qué publicó y qué números sacó.</p></div>
+        </div>
+        <div class="hcta"><span class="hbtn">Abrir en estudio</span><span class="hbtn sec">Ver guion</span></div>
+      </div>
     </div>
   </section>
 

@@ -1,5 +1,6 @@
 // pages-client.js — App del cliente: rail + HOY · CALENDARIO · ANÁLISIS · FUNCIONALIDADES (tiers)
 import { BRAND_CSS, LOGO_SVG, STAGE_LABELS, STATUS_LABELS, ico, ICO_RUNTIME } from "./brand.js";
+import { LP_PORTAL_CARD } from "./landing-assets.js";
 
 // clientHead — el esqueleto de brand.js:72-88 con el sello de la familia cliente. BRAND_CSS entra
 // intacto salvo la familia de UI (misma pila, ahora token); el resto de tokens vive en :root.
@@ -2165,67 +2166,116 @@ export function appPage() {
 
 // ---------- LANDING PÚBLICA (GET /) ----------
 const LP_CSS = sellar(`
-  .lp{max-width:1060px;margin:0 auto;padding:0 28px;}
-  header.lpnav{display:flex;align-items:center;gap:14px;padding:26px 0;}
+  .lp{max-width:1060px;margin:0 auto;padding:0 28px;--gris-texto:#5C5147;}
+  /* ---- nav: una línea, 80px de alto máximo ---- */
+  header.lpnav{padding:16px 0;}
+  header.lpnav .lp{display:flex;align-items:center;gap:14px;}
   header.lpnav .brand{display:flex;align-items:center;gap:10px;color:var(--tinta);}
   header.lpnav .brand span{font-family:var(--fuente-ui);font-size:11.5px;font-weight:600;}
   header.lpnav .sp{flex:1;}
-  header.lpnav a{font-family:var(--fuente-ui);font-size:11px;font-weight:600;text-decoration:none;color:var(--gris);}
-  header.lpnav a.cta{color:var(--crema);background:var(--tinta);padding:11px 16px;border-radius:8px;}
-  .hero{padding:64px 0 70px;}
-  .hero h1{font-size:64px;font-weight:400;line-height:1.02;letter-spacing:0;max-width:940px;font-family:var(--fuente-cond);text-transform:uppercase;}
-  .hero h1 em{font-style:normal;}
-  .hero .sub{margin-top:26px;font-size:21px;color:var(--gris);max-width:720px;line-height:1.5;}
-  .hero .ctas{margin-top:34px;display:flex;gap:14px;flex-wrap:wrap;}
-  .hero .ctas a{text-decoration:none;border-radius:10px;padding:15px 22px;font-family:var(--fuente-ui);font-size:12px;font-weight:600;}
+  header.lpnav a{font-family:var(--fuente-ui);font-size:11px;font-weight:600;text-decoration:none;color:var(--gris-texto);}
+  header.lpnav a:hover{color:var(--tinta);}
+  header.lpnav a.cta{color:var(--crema);background:var(--tinta);padding:11px 16px;border-radius:10px;}
+  header.lpnav a.cta:hover{background:var(--carbon);color:var(--crema);}
+
+  /* ---- hero: split asimétrico con captura real del portal (no hay columna muerta) ---- */
+  .hero{padding:40px 0 62px;}
+  .herogrid{display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,.88fr);gap:54px;align-items:center;}
+  .hero h1{font-size:clamp(33px,3.55vw,46px);font-weight:400;line-height:1.03;font-family:var(--fuente-cond);text-transform:uppercase;max-width:620px;}
+  .hero .sub{margin-top:20px;font-size:19px;line-height:1.55;color:var(--gris-texto);max-width:500px;}
+  .hero .ctas{margin-top:28px;display:flex;gap:12px;flex-wrap:wrap;}
+  .hero .ctas a{text-decoration:none;border-radius:10px;padding:14px 20px;font-family:var(--fuente-ui);font-size:12px;font-weight:600;transition:background .12s ease,transform .12s ease;}
+  .hero .ctas a:active{transform:translateY(1px);}
   .hero .ctas a.p{background:var(--tinta);color:var(--crema);}
+  .hero .ctas a.p:hover{background:var(--carbon);}
   .hero .ctas a.s{background:transparent;color:var(--tinta);border:1.5px solid var(--tinta);}
+  .hero .ctas a.s:hover{background:var(--papel);}
+  .shotfig{margin:0;}
+  .shotfig img{display:block;width:100%;max-width:322px;height:auto;margin-left:auto;border:1px solid var(--linea);border-radius:14px;background:var(--papel);box-shadow:0 20px 48px rgba(65,51,38,.15);}
+  .shotfig figcaption{margin:12px 0 0 auto;max-width:322px;font-family:var(--fuente-ui);font-size:11.5px;line-height:1.5;color:var(--gris-texto);}
+
+  /* ---- secciones claras ---- */
   .lpsec{padding:56px 0;border-top:1px solid var(--linea);}
-  .lpsec h2{font-size:42px;font-weight:400;margin-top:16px;line-height:1.02;font-family:var(--fuente-cond);text-transform:uppercase;letter-spacing:0;}
-  .lpsec h2 em{font-style:normal;}
-  .pasos{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;margin-top:36px;}
-  .paso{border-top:2px solid var(--tinta);padding-top:16px;}
-  .paso .n{font-family:var(--fuente-ui);font-size:12px;font-weight:600;color:var(--gris);}
-  .paso .t{font-size:22px;font-weight:500;margin-top:8px;}
-  .paso .d{margin-top:8px;font-size:15px;line-height:1.5;color:var(--gris);}
-  .oferta-sub{margin-top:14px;font-size:19px;color:var(--gris);max-width:760px;line-height:1.5;}
-  .ofertagrid{display:grid;grid-template-columns:1fr 1fr;gap:0 46px;margin-top:30px;}
-  .oitem{font-size:16.5px;line-height:1.55;padding:12px 0;border-bottom:1px solid var(--linea);}
-  .oitem b{font-weight:600;}
-  .ofertaprecio{margin-top:26px;border:2.5px solid var(--tinta);border-radius:16px;background:var(--tinta);color:var(--crema);padding:28px 34px;display:flex;gap:36px;align-items:center;flex-wrap:wrap;}
-  .ofertaprecio .op{font-size:54px;font-weight:400;white-space:nowrap;}
-  .ofertaprecio .op small{font-size:19px;color:var(--crema-72);}
-  .ofertaprecio .od{font-family:var(--fuente-ui);font-size:13px;line-height:1.6;color:var(--crema-78);flex:1;min-width:220px;}
-  .ofertaprecio .operma{font-family:var(--fuente-ui);font-size:13.5px;line-height:1.7;border-left:1px solid var(--crema-25);padding-left:26px;}
-  .ofertaprecio .operma b{color:var(--crema);font-weight:600;}
-  .ofertaprecio .pt{font-family:var(--fuente-ui);font-size:11px;font-weight:600;color:var(--crema-72);margin-bottom:4px;}
-  .garantia{margin-top:26px;border:1.5px dashed var(--tinta);border-radius:12px;padding:20px 24px;font-size:17px;line-height:1.5;background:var(--papel);}
+  .lpsec h2{font-size:clamp(29px,3.3vw,40px);font-weight:400;line-height:1.05;font-family:var(--fuente-cond);text-transform:uppercase;max-width:1000px;text-wrap:balance;}
+
+  /* dolores: lista editorial apilada, sin tarjetas ni numeritos */
+  .dolores{margin-top:34px;display:grid;gap:24px;}
+  .dolor{display:grid;grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);gap:36px;align-items:baseline;}
+  .dolor .t{font-size:25px;font-weight:500;line-height:1.15;}
+  .dolor .d{font-size:16.5px;line-height:1.6;color:var(--gris-texto);}
+
+  /* ---- banda oscura: el proceso (rompe el ritmo crema de la página) ---- */
+  .banda{background:var(--tinta);color:var(--crema);padding:62px 0;}
+  .banda h2{color:var(--crema);font-size:clamp(29px,3.3vw,40px);font-weight:400;line-height:1.05;font-family:var(--fuente-cond);text-transform:uppercase;max-width:700px;}
+  .banda .lead{margin-top:14px;font-size:18px;line-height:1.55;color:var(--crema-78);max-width:660px;}
+  .fases{margin-top:40px;display:grid;grid-template-columns:repeat(4,1fr);gap:26px;}
+  .fase{border-top:1px solid var(--crema-30);padding-top:16px;}
+  .fase .t{font-family:var(--fuente-cond);text-transform:uppercase;font-size:21px;line-height:1.12;}
+  .fase .d{margin-top:8px;font-size:14.5px;line-height:1.55;color:var(--crema-72);}
+
+  /* ---- oferta: seis bloques en dos columnas, sin rayas por fila ---- */
+  .oferta-sub{margin-top:16px;font-size:18px;line-height:1.6;color:var(--gris-texto);max-width:720px;}
+  .oferta-sub b{color:var(--tinta);font-weight:600;}
+  .incluye{margin-top:32px;display:grid;grid-template-columns:1fr 1fr;gap:26px 52px;}
+  .inc{font-size:15.5px;line-height:1.6;color:var(--gris-texto);}
+  .inc b{display:block;margin-bottom:3px;font-size:15px;font-weight:600;color:var(--tinta);}
+  .inc b::before{content:"";display:inline-block;width:6px;height:6px;margin-right:9px;vertical-align:2px;background:var(--oro);}
+  .garantia{margin-top:34px;padding:20px 24px;border-left:3px solid var(--oro);border-radius:0 14px 14px 0;background:var(--papel);font-size:16.5px;line-height:1.6;color:var(--tinta);}
   .garantia b{font-weight:600;}
-  .faq{margin-top:30px;}
-  .faq details{border-bottom:1px solid var(--linea);padding:16px 0;}
-  .faq summary{cursor:pointer;font-size:18px;font-weight:500;list-style:none;}
-  .faq summary::marker{display:none;}
-  .faq p{margin-top:10px;font-size:15.5px;line-height:1.55;color:var(--gris);}
-  footer.lp{padding:40px 0 60px;border-top:1px solid var(--linea);display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;font-family:var(--fuente-ui);font-size:11px;color:var(--gris);}
-  footer.lp a{color:var(--gris);}
-  @media (max-width:800px){
-    .pasos{grid-template-columns:1fr;}
-    .lp{padding:0 18px;}
-    header.lpnav{flex-wrap:wrap;row-gap:8px;padding:20px 0;}
-    header.lpnav a.cta{padding:10px 14px;font-size:11px;}
-    .hero{padding:44px 0 48px;}
-    .hero h1{font-size:42px;}
-    .hero .sub{font-size:18px;margin-top:18px;}
-    .lpsec{padding:44px 0;}
-    .lpsec h2{font-size:34px;}
-    .ofertagrid{grid-template-columns:1fr;}
-    .ofertaprecio{padding:22px 20px;gap:20px;}
-    .ofertaprecio .op{font-size:44px;}
-    .ofertaprecio .operma{border-left:none;border-top:1px solid var(--crema-25);padding-left:0;padding-top:14px;width:100%;}
-    .garantia{padding:16px 18px;font-size:15.5px;}
-    .faq summary{font-size:16.5px;}
-    footer.lp{flex-direction:column;align-items:flex-start;gap:10px;}
+
+  /* ---- faq ---- */
+  .faq{margin-top:26px;}
+  .faq p{max-width:78ch;}
+  .faq details{border-top:1px solid var(--linea);padding:17px 0;}
+  .faq details:last-of-type{border-bottom:1px solid var(--linea);}
+  .faq summary{cursor:pointer;list-style:none;display:flex;gap:16px;justify-content:space-between;align-items:baseline;font-size:18px;font-weight:500;}
+  .faq summary::-webkit-details-marker{display:none;}
+  .faq summary::after{content:"+";font-family:var(--fuente-ui);font-size:17px;line-height:1;color:var(--gris-texto);}
+  .faq details[open] summary::after{content:"-";}
+  .faq p{margin-top:11px;font-size:15.5px;line-height:1.6;color:var(--gris-texto);}
+
+  /* ---- solicitud: copy a la izquierda, formulario a la derecha ---- */
+  .peticion{display:grid;grid-template-columns:minmax(0,.86fr) minmax(0,1.14fr);gap:56px;align-items:start;}
+  .peticion .formgrid{margin-top:0;max-width:none;}
+  .peticion-nota{margin-top:18px;font-family:var(--fuente-ui);font-size:12px;line-height:1.65;color:var(--gris-texto);}
+
+  /* ---- footer ---- */
+  footer.lpfoot{padding:34px 0 54px;border-top:1px solid var(--linea);}
+  footer.lpfoot .lp{display:flex;gap:18px;flex-wrap:wrap;align-items:center;font-family:var(--fuente-ui);font-size:11px;color:var(--gris-texto);}
+  footer.lpfoot .fsp{flex:1;}
+  footer.lpfoot a{color:var(--gris-texto);}
+  footer.lpfoot a:hover{color:var(--tinta);}
+
+  @media (max-width:900px){
+    .herogrid{grid-template-columns:1fr;gap:32px;}
+    .shotfig img{max-width:320px;margin-left:0;}
+    .shotfig figcaption{margin-left:0;max-width:320px;}
+    .fases{grid-template-columns:1fr 1fr;gap:22px 24px;}
+    .dolor{grid-template-columns:1fr;gap:6px;}
+    .dolor .t{font-size:22px;}
+    .incluye{grid-template-columns:1fr;gap:20px;}
+    .peticion{grid-template-columns:1fr;gap:26px;}
   }
+  @media (max-width:600px){
+    .lp{padding:0 18px;}
+    header.lpnav{padding:14px 0;}
+    header.lpnav a.cta{padding:10px 13px;}
+    .hero{padding:26px 0 44px;}
+    .hero h1{font-size:34px;}
+    .hero .sub{font-size:17px;margin-top:16px;}
+    .lpsec{padding:42px 0;}
+    .banda{padding:44px 0;}
+    .fases{grid-template-columns:1fr;}
+    footer.lpfoot .fsp{display:none;}
+  }
+  /* 390px reales: el nav cabe en una línea (marca + acceso + CTA) */
+  @media (max-width:430px){
+    header.lpnav .lp{gap:9px;}
+    header.lpnav .brand span{font-size:11px;}
+    header.lpnav a{font-size:10px;}
+    header.lpnav a.cta{padding:9px 11px;font-size:10px;}
+  }
+  @media (prefers-reduced-motion: reduce){ .hero .ctas a{transition:none;} }
 `);
 
 const LEGAL_CSS = sellar(`
@@ -2259,10 +2309,15 @@ const LEGAL_CSS = sellar(`
 `);
 
 const SOLICITUD_CSS = sellar(`
-  .formgrid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:26px;max-width:780px;}
-  .formgrid input,.formgrid textarea{padding:13px 14px;border:1px solid var(--linea);border-radius:8px;background:var(--papel);font-size:15px;font-family:inherit;color:inherit;width:100%;}
+  .formgrid{display:grid;grid-template-columns:1fr 1fr;gap:18px 16px;margin-top:28px;max-width:780px;}
+  .campo{display:flex;flex-direction:column;gap:7px;min-width:0;}
+  .campo label{font-family:var(--fuente-ui);font-size:11px;font-weight:600;color:var(--tinta);}
+  .campo label .opt{font-weight:500;color:var(--gris-texto);}
+  .formgrid input,.formgrid textarea{padding:13px 14px;border:1px solid var(--linea);border-radius:10px;background:var(--papel);font-size:15px;font-family:inherit;color:inherit;width:100%;}
+  .formgrid input::placeholder,.formgrid textarea::placeholder{color:#6E665C;}
   .formgrid input:focus,.formgrid textarea:focus{border-color:var(--tinta);outline:2px solid var(--oro);outline-offset:2px;}
   .formgrid .full{grid-column:1/-1;}
+  .campo.full{grid-column:1/-1;}
   .formgrid .hp{position:absolute;left:-9999px;height:0;width:0;opacity:0;}
   .pcta{padding:15px 22px;border:none;border-radius:10px;background:var(--tinta);color:var(--crema);font-family:var(--fuente-ui);font-size:12px;font-weight:600;cursor:pointer;}
   .pcta:hover{background:var(--carbon);}
@@ -2461,60 +2516,75 @@ export function termsPage() {
 
 export function landingPage() {
   return `${clientHead("content.fuel: dirección de contenido para marcas personales", LP_CSS + SOLICITUD_CSS, '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&display=swap">')}<body>
-  <div class="lp">
-    <header class="lpnav">
+  <header class="lpnav">
+    <div class="lp">
       <div class="brand">${LOGO_SVG}<span>content.fuel</span></div>
       <div class="sp"></div>
       <a href="/login">Acceso clientes</a>
-      <a class="cta" href="#solicitud">Solicitar llamada de cualificación</a>
-    </header>
-    <section class="hero">
-      <h1>content.fuel: tu equipo de contenido para tu <em>marca personal</em>.</h1>
-      <p class="sub">Analizamos tu nicho, escribimos tus guiones con tu voz, editamos tus vídeos y los publicamos en tus redes. Tú apareces y grabas 20 minutos al día.</p>
-      <div class="ctas">
-        <a class="p" href="#solicitud">Solicitar llamada de cualificación</a>
-        <a class="s" href="#como">Cómo funciona</a>
+      <a class="cta" href="#solicitud">Solicitar llamada</a>
+    </div>
+  </header>
+
+  <section class="hero">
+    <div class="lp herogrid">
+      <div>
+        <h1>Tu equipo de contenido para tu marca personal.</h1>
+        <p class="sub">Investigamos tu nicho, escribimos con tu voz, editamos y publicamos. Tú grabas 20 minutos al día.</p>
+        <div class="ctas">
+          <a class="p" href="#solicitud">Solicitar llamada</a>
+          <a class="s" href="#como">Cómo funciona</a>
+        </div>
       </div>
-    </section>
-    <section class="lpsec">
+      <figure class="shotfig">
+        <img src="${LP_PORTAL_CARD}" width="358" height="610" alt="La pieza del día en el portal: estado, para quién es, guion y botón para soltar la toma.">
+        <figcaption>Tu pieza del día, ya escrita. Sueltas la toma y seguimos nosotros.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="lpsec">
+    <div class="lp">
       <h2>Hacer contenido en vídeo, cada día, no escala.</h2>
-      <div class="pasos">
-        <div class="paso"><div class="n">01</div><div class="t">No sabes qué grabar</div><div class="d">Con nosotros cada día tienes tu pieza lista: el tema, el ángulo y el guion con tu voz.</div></div>
-        <div class="paso"><div class="n">02</div><div class="t">No tienes tiempo</div><div class="d">Tú grabas 20 minutos al día. Investigar, escribir, editar y publicar es nuestro trabajo.</div></div>
-        <div class="paso"><div class="n">03</div><div class="t">Sales flojo en cámara</div><div class="d">Edición profesional y guiones pensados para que decirlo te salga fácil. Se nota.</div></div>
-        <div class="paso"><div class="n">04</div><div class="t">Publicas a rachas</div><div class="d">Calendarizamos y publicamos por ti, quincena a quincena. La constancia deja de depender de tu ánimo.</div></div>
+      <div class="dolores">
+        <div class="dolor"><div class="t">No sabes qué grabar.</div><div class="d">Cada día tienes tu pieza lista: el tema, el ángulo y el guion con tu voz.</div></div>
+        <div class="dolor"><div class="t">No tienes tiempo.</div><div class="d">Tú grabas 20 minutos. Investigar, escribir, editar y publicar es nuestro trabajo.</div></div>
+        <div class="dolor"><div class="t">Sales flojo en cámara.</div><div class="d">Guiones pensados para que decirlo te salga fácil, y edición profesional detrás.</div></div>
+        <div class="dolor"><div class="t">Publicas a rachas.</div><div class="d">Calendarizamos y publicamos por ti, quincena a quincena. La constancia deja de depender de tu ánimo.</div></div>
       </div>
-    </section>
+    </div>
+  </section>
 
-    <section class="lpsec" id="como">
-      <h2>Un motor de contenido en 4 fases.</h2>
-      <div class="pasos">
-        <div class="paso"><div class="n">01</div><div class="t">Investigamos</div><div class="d">A ti y a tu nicho: qué funciona ahora mismo en tu mercado, antes de escribir nada.</div></div>
-        <div class="paso"><div class="n">02</div><div class="t">Guionizamos</div><div class="d">El plan del mes, día a día, con tu tono y tu historia. Bullets a tu manera o guión palabra por palabra.</div></div>
-        <div class="paso"><div class="n">03</div><div class="t">Editamos</div><div class="d">Grabas y sueltas el vídeo en tu portal privado. Te lo devolvemos editado.</div></div>
-        <div class="paso"><div class="n">04</div><div class="t">Publicamos y analizamos</div><div class="d">Calendarizamos en tus redes y medimos qué funciona. Cada mes, más de lo que funciona.</div></div>
+  <section class="banda" id="como">
+    <div class="lp">
+      <h2>Un motor de contenido en cuatro pasos.</h2>
+      <p class="lead">El mismo proceso cada quincena. Tú no decides nada salvo grabar.</p>
+      <div class="fases">
+        <div class="fase"><div class="t">Investigamos</div><div class="d">A ti y a tu nicho: qué funciona ahora mismo en tu mercado, antes de escribir nada.</div></div>
+        <div class="fase"><div class="t">Guionizamos</div><div class="d">El plan de la quincena, día a día, con tu tono y tu historia.</div></div>
+        <div class="fase"><div class="t">Grabas, editamos</div><div class="d">Sueltas las tomas en tu portal y te devolvemos los vídeos editados.</div></div>
+        <div class="fase"><div class="t">Publicamos, medimos</div><div class="d">Calendarizamos en tus redes y medimos qué funciona. Cada mes, más de eso.</div></div>
       </div>
-    </section>
+    </div>
+  </section>
 
-    <section class="lpsec">
-      <h2>Un solo servicio. <em>Lo tomas o lo dejas.</em></h2>
-      <p class="oferta-sub"><b>Investigación, redacción, edición, calendarización, análisis y optimización.</b> Esto es lo que funciona, completo: tú grabas 20 minutos al día y de los 20 vídeos al mes nos encargamos nosotros, de principio a fin.</p>
-      <div class="ofertagrid">
-        <div class="ofcol">
-          <div class="oitem"><b>Analizamos tu nicho</b>: tus 5 referentes, sus videos top y sus anuncios activos, cada mes.</div>
-          <div class="oitem"><b>Guionizamos 20 piezas</b>: día a día, con tu voz: bullets a tu manera o palabra por palabra.</div>
-          <div class="oitem"><b>Editamos y publicamos</b>: sueltas las tomas en tu portal y tus vídeos salen en Instagram, TikTok, Shorts y LinkedIn.</div>
-        </div>
-        <div class="ofcol">
-          <div class="oitem"><b>Analizamos</b>: cada vídeo con su rendimiento en tu portal, top 3 y comparativa mensual.</div>
-          <div class="oitem"><b>Optimizamos</b>: sesión mensual: el patrón que te funciona vuelve al plan siguiente, amplificado.</div>
-          <div class="oitem"><b>Vigilamos tu nicho</b>: tendencias y anuncios de tu mercado. Tú no miras hacia fuera.</div>
-        </div>
+  <section class="lpsec">
+    <div class="lp">
+      <h2>Un solo servicio. Lo tomas o lo dejas.</h2>
+      <p class="oferta-sub"><b>Investigación, redacción, edición, calendarización y análisis.</b> Tú grabas 20 minutos al día y de los 20 vídeos al mes nos encargamos nosotros, de principio a fin.</p>
+      <div class="incluye">
+        <div class="inc"><b>Investigamos tu nicho</b>Tus 5 referentes, sus vídeos top y sus anuncios activos, cada mes.</div>
+        <div class="inc"><b>Guionizamos 20 piezas</b>Día a día, con tu voz: bullets a tu manera o palabra por palabra.</div>
+        <div class="inc"><b>Editamos y publicamos</b>Sueltas las tomas en tu portal. Salen en Instagram, TikTok, Shorts y LinkedIn.</div>
+        <div class="inc"><b>Medimos</b>Cada vídeo con su rendimiento en tu portal, top 3 y comparativa mensual.</div>
+        <div class="inc"><b>Optimizamos</b>Sesión mensual: el patrón que te funciona vuelve al plan siguiente, amplificado.</div>
+        <div class="inc"><b>Vigilamos el mercado</b>Tendencias y anuncios activos de tu sector. Tú no miras hacia fuera.</div>
       </div>
-      <div class="garantia"><b>Garantía de arranque, 7 días:</b> si tú entregas tus tomas en los primeros 7 días y nosotros no te tenemos el plan de contenido hecho, contenido de la segunda quincena editado y listo para publicar, <b>te devolvemos el trimestre íntegro</b>. Sin letra pequeña: el primer paso lo pones tú, todo lo demás corre de nuestra cuenta.</div>
-    </section>
+      <div class="garantia"><b>Garantía de arranque, 7 días.</b> Si entregas tus tomas en los primeros 7 días y nosotros no te tenemos el plan de contenido hecho y la segunda quincena editada, te devolvemos el trimestre íntegro. El primer paso lo pones tú; el resto corre de nuestra cuenta.</div>
+    </div>
+  </section>
 
-    <section class="lpsec">
+  <section class="lpsec">
+    <div class="lp">
       <h2>Lo que todo el mundo pregunta.</h2>
       <div class="faq">
         <details name="faq"><summary>¿Me obligáis a leer un guión robótico?</summary><p>No. Cada pieza viene con la información justa para mentalizarte y unos bullets para hacerlo con tus palabras. El guión palabra por palabra es opcional, para los días que no quieres pensar.</p></details>
@@ -2522,32 +2592,40 @@ export function landingPage() {
         <details name="faq"><summary>¿Por qué mínimo 3 meses?</summary><p>Porque el mes 1 arrancamos el motor (investigación, plan, primeros vídeos), el mes 2 optimizamos con datos reales y el mes 3 escalamos lo que funciona. No es un experimento de dos semanas.</p></details>
         <details name="faq"><summary>¿Cuánto tiempo necesito yo al día?</summary><p>Entre 10 y 20 minutos de grabación. Del resto nos encargamos nosotros.</p></details>
       </div>
-    </section>
+    </div>
+  </section>
 
-    <section class="lpsec" id="solicitud">
-      <h2>Solicita tu llamada de cualificación.</h2>
-      <p class="oferta-sub">Cuéntame qué marca estás construyendo y te llamo para ver si content.fuel encaja contigo. Sin compromiso y sin discurso: 20 minutos y una respuesta clara, sí o no.</p>
+  <section class="lpsec" id="solicitud">
+    <div class="lp peticion">
+      <div>
+        <h2>Solicita tu llamada de cualificación.</h2>
+        <p class="oferta-sub">Cuéntame qué marca estás construyendo y te llamo para ver si encaja.</p>
+        <p class="peticion-nota">20 minutos por teléfono. Sin compromiso y sin discurso: te digo si content.fuel encaja contigo o no.</p>
+      </div>
       <form id="sform" class="formgrid" autocomplete="on">
-        <input name="nombre" placeholder="Tu nombre" required maxlength="80" autocomplete="name">
-        <input name="email" type="email" placeholder="Tu email" required maxlength="120" autocomplete="email">
-        <input name="telefono" placeholder="WhatsApp o teléfono (opcional)" maxlength="40" inputmode="tel" autocomplete="tel">
-        <input name="instagram" placeholder="Instagram (opcional)" maxlength="60">
-        <input name="marca" class="full" placeholder="Tu marca personal y tu nicho" required maxlength="120">
-        <textarea name="mensaje" class="full" rows="3" placeholder="Algo que deba saber antes de la llamada (opcional)" maxlength="1000"></textarea>
+        <div class="campo"><label for="f-nombre">Tu nombre</label><input id="f-nombre" name="nombre" required maxlength="80" autocomplete="name"></div>
+        <div class="campo"><label for="f-email">Tu email</label><input id="f-email" name="email" type="email" required maxlength="120" autocomplete="email" placeholder="nombre@tumarca.com"></div>
+        <div class="campo"><label for="f-tel">WhatsApp o teléfono <span class="opt">(opcional)</span></label><input id="f-tel" name="telefono" maxlength="40" inputmode="tel" autocomplete="tel" placeholder="+34 600 000 000"></div>
+        <div class="campo"><label for="f-ig">Instagram <span class="opt">(opcional)</span></label><input id="f-ig" name="instagram" maxlength="60" placeholder="@tumarca"></div>
+        <div class="campo full"><label for="f-marca">Tu marca personal y tu nicho</label><input id="f-marca" name="marca" required maxlength="120" placeholder="Coaching de fuerza para mujeres de 40 a 60"></div>
+        <div class="campo full"><label for="f-msg">Algo que deba saber antes de la llamada <span class="opt">(opcional)</span></label><textarea id="f-msg" name="mensaje" rows="3" maxlength="1000" placeholder="Publico a rachas y quiero tres vídeos por semana."></textarea></div>
         <input name="web" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
-        <div class="full"><button class="pcta" type="submit">Solicitar llamada de cualificación</button></div>
+        <div class="full"><button class="pcta" type="submit">Solicitar llamada</button></div>
       </form>
       <p class="fmsg" id="fmsg" aria-live="polite"></p>
-    </section>
+    </div>
+  </section>
 
-      <footer class="lp">
+  <footer class="lpfoot">
+    <div class="lp">
       <span>content.fuel</span>
+      <div class="fsp"></div>
       <a href="/login">Acceso clientes</a>
       <a href="https://wa.me/34644387715" target="_blank" rel="noopener">WhatsApp</a>
       <a href="/privacidad">Privacidad</a>
       <a href="/terminos">Términos</a>
-    </footer>
-  </div>
+    </div>
+  </footer>
   <script>
     document.getElementById('sform').addEventListener('submit', async (ev) => {
       ev.preventDefault();
@@ -2559,7 +2637,7 @@ export function landingPage() {
         if (r.ok) {
           f.style.display = 'none';
           msg.className = 'fmsg ok';
-          msg.textContent = 'Recibido. Te escribo hoy mismo para cerrar día y hora de la llamada.: Pablo';
+          msg.textContent = 'Recibido. Te escribo hoy mismo para cerrar día y hora de la llamada. Pablo';
         } else {
           const d = await r.json().catch(() => ({}));
           msg.className = 'fmsg bad';

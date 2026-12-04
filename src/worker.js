@@ -1301,6 +1301,32 @@ async function hmacHex(env, msg) {
   const sig = await crypto.subtle.sign("HMAC", key, enc.encode(msg));
   return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
+// Firma HMAC con un secreto EXPLÍCITO (webhook de Meta, F3). hmacHex(env, msg) firma siempre con
+// env.SOCIAL_KEY: llamarlo con un string como primer argumento haría env.SOCIAL_KEY === undefined y
+// la clave caería al literal público «contentfuel-local» (todo evento real daría 401). Por eso el
+// webhook usa este helper y no hmacHex.
+async function hmacHexCon(secret, msg) {
+  const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign("HMAC", key, enc.encode(msg));
+  return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+// base64url → bytes (signed_request de Meta: "<sig>.<payload>").
+const b64urlBytes = (s) => Uint8Array.from(atob(String(s).replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+// Puerto literal de repo/fewchat-upstream/src/meta.ts:263-275: valida el HMAC del payload y devuelve
+// {user_id} o null (no base64 / no JSON → null, nunca lanza). Firma con hmacHexCon, no con hmacHex.
+async function parseSignedRequest(secret, sr) {
+  const [sig, payload] = String(sr || "").split(".");
+  if (!secret || !sig || !payload) return null;
+  try {
+    const expected = await hmacHexCon(secret, payload);
+    const got = [...b64urlBytes(sig)].map((b) => b.toString(16).padStart(2, "0")).join("");
+    if (got !== expected) return null;
+    const data = JSON.parse(new TextDecoder().decode(b64urlBytes(payload)));
+    return data.user_id ? { user_id: String(data.user_id) } : null;
+  } catch (_) {
+    return null;
+  }
+}
 async function magnetFileUrl(env, slug) {
   const exp = Math.floor(Date.now() / 1000) + 24 * 3600;
   const sig = await hmacHex(env, slug + ":" + exp);
@@ -1987,6 +2013,43 @@ async function pondPayload(db, clientId) {
 // (leads.ana_form / onboarding.ana_form) + onboarding. Sin dato, «no consta» — nunca inventar.
 const FICHA_COLS = ["nicho", "voz", "diferenciador", "historia", "preferencias", "experiencia", "canales", "strategy", "contacto", "notas"];
 
+// Página pública de confirmación del callback data-deletion de Meta (F3). Se sirve en
+// /borrado-datos, junto a /privacidad y /terminos y antes del 404 final. Es estática a propósito:
+// no refleja ningún parámetro de la URL (el código de confirmación se entrega en la respuesta JSON).
+function borradoDatosPage() {
+  const css = `
+  .bdel{max-width:720px;margin:0 auto;padding:56px 22px 80px;}
+  .bdel .marca{font-family:var(--display);font-size:22px;margin-bottom:28px;}
+  .bdel h1{font-size:clamp(28px,4vw,40px);margin-bottom:14px;}
+  .bdel .lead{font-size:17px;line-height:1.6;color:var(--tinta);margin-bottom:26px;}
+  .bdel h2{font-size:18px;margin:26px 0 8px;}
+  .bdel p,.bdel li{font-size:15px;line-height:1.65;}
+  .bdel ul{margin:8px 0 0 20px;}
+  .bdel a{color:var(--bronce);}
+  .bdel .pie{margin-top:36px;padding-top:18px;border-top:1px solid var(--linea);font-size:14px;color:var(--piedra);}
+  `;
+  return `${head("Borrado de datos · content.fuel", css)}
+<body>
+  <main class="bdel">
+    <p class="marca">content.fuel</p>
+    <h1>Solicitud de borrado de datos recibida</h1>
+    <p class="lead">Hemos recibido la solicitud de eliminación de datos asociada a la aplicación de Instagram de content.fuel.</p>
+    <h2>Qué ocurre ahora</h2>
+    <p>La cuenta de Instagram afectada queda desconectada del portal y se dejan de tratar sus datos a través de la app. Los datos personales asociados a esa conexión se eliminan en un plazo máximo de <b>30 días</b>, salvo los que la ley obligue a conservar (por ejemplo, facturación).</p>
+    <h2>Qué datos se eliminan</h2>
+    <ul>
+      <li>El identificador de la cuenta de Instagram y el token de acceso guardados en el portal.</li>
+      <li>Los comentarios y conversaciones capturados por la app para esa cuenta.</li>
+      <li>Las interacciones de campaña y los leads generados desde esa cuenta que no estén vinculados a una relación contractual.</li>
+    </ul>
+    <h2>Si tienes dudas</h2>
+    <p>Escribe a <b>contact@content-fuel.com</b> indicando el código de confirmación que te devolvió Meta al registrar la solicitud. Contestamos en un mes como máximo, como marca el RGPD.</p>
+    <p><a href="/">Volver a content.fuel</a> · <a href="/privacidad">Política de privacidad</a></p>
+    <p class="pie">content.fuel · Pablo Santirso · contact@content-fuel.com</p>
+  </main>
+</body></html>`;
+}
+
 export default {
   async fetch(req, env, ctx) {
     // ctx real del runtime: sin él, todo waitUntil muere al devolver la respuesta (resync calendario)
@@ -2415,6 +2478,7 @@ async function handle(req, env, ctx) {
   if (method === "GET" && pathname === "/login") return new Response(loginPage(), { headers: { "content-type": "text/html; charset=utf-8" } });
   if (method === "GET" && pathname === "/privacidad") return new Response(privacyPage(), { headers: { "content-type": "text/html; charset=utf-8" } });
   if (method === "GET" && pathname === "/terminos") return new Response(termsPage(), { headers: { "content-type": "text/html; charset=utf-8" } });
+  if (method === "GET" && pathname === "/borrado-datos") return new Response(borradoDatosPage(), { headers: { "content-type": "text/html; charset=utf-8" } });
   if (method === "GET" && pathname === "/delegar-redes-sociales") return new Response(delegarPage(), { headers: { "content-type": "text/html; charset=utf-8" } });
   if (method === "GET" && pathname === "/servicio-de-contenido-para-redes-sociales") return new Response(servicioPage(), { headers: { "content-type": "text/html; charset=utf-8" } });
   if (method === "GET" && pathname === "/app") {
@@ -2446,6 +2510,76 @@ async function handle(req, env, ctx) {
     }
     const s = await requireRole(db, req, "admin");
     return new Response(s ? adminPage() : adminLoginPage(), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+  }
+  // ---------- webhook de Meta (F3): comentarios en tiempo real + callbacks de baja/borrado ----------
+  // Las tres rutas van ANTES del guard genérico /api/ (el `if (pathname.startsWith("/api/"))` de más
+  // abajo): si cayeran detrás, Meta recibiría 401 en todas y la app no pasaría revisión. GET es el
+  // handshake del panel; POST firma X-Hub-Signature-256 en tiempo constante y solo ENCOLA (el envío
+  // sigue en drainColaDM, cron n8n). Nada del flujo de campañas cambia: el webhook solo añade una
+  // vía de ingesta instantánea junto al cron de 15 min, que queda como red de seguridad.
+  if (method === "GET" && pathname === "/api/meta") {
+    // Verificación del App Dashboard (port index.ts:34-37)
+    const u = new URL(req.url);
+    const ok = u.searchParams.get("hub.mode") === "subscribe" && u.searchParams.get("hub.verify_token") === env.META_VERIFY_TOKEN;
+    return ok ? new Response(u.searchParams.get("hub.challenge") || "") : new Response("forbidden", { status: 403 });
+  }
+  if (method === "POST" && pathname === "/api/meta") {
+    const raw = await req.text();
+    if (!env.META_APP_SECRET) return err("Webhook no configurado", 503);
+    const sig = req.headers.get("X-Hub-Signature-256") || "";
+    // OJO: el hmacHex del worker es hmacHex(env, msg) y firma con env.SOCIAL_KEY. Llamarlo con un
+    // string como primer argumento haría env.SOCIAL_KEY === undefined y la clave caería al literal
+    // público «contentfuel-local»: todo evento real daría 401 y un signed_request forjado pasaría.
+    // Por eso se firma con hmacHexCon(secret, msg), que recibe el secreto explícito.
+    const expected = await hmacHexCon(env.META_APP_SECRET, raw);
+    const got = sig.startsWith("sha256=") ? sig.slice(7) : "";
+    let diff = got.length === expected.length ? 0 : 1;
+    if (!diff) for (let i = 0; i < got.length; i++) diff |= got.charCodeAt(i) ^ expected.charCodeAt(i);
+    if (diff) return new Response("bad signature", { status: 401 }); // comparación en tiempo constante: port meta.ts:250-258
+    const payload = JSON.parse(raw); // body ya validado por firma; si Meta mandase basura, el catch global devuelve 500 y Meta reintenta
+    // parseo de comentarios (port meta.ts:487-501): object=instagram, entry[].changes[].field=comments
+    const p = payload || {};
+    if (p.object !== "instagram" || !Array.isArray(p.entry)) return new Response("ok");
+    const porCuenta = new Map(); // client_id → [{id_externo, media_ref, autor, texto, comentario_ts}]
+    for (const entry of p.entry) {
+      const cuenta = await db.prepare("SELECT client_id, ig_user_id FROM social_accounts WHERE ig_user_id = ? AND platform = 'instagram' AND status = 'activa'").bind(String(entry.id || "")).first();
+      if (!cuenta) continue; // cuenta que no gestionamos (o la propia app): ignorar
+      for (const ch of entry.changes || []) {
+        const v = ch.value || {};
+        const id = v.id || v.comment_id;
+        if ((ch.field !== "comments" && ch.field !== "live_comments") || !id || !v.from?.id || !v.text) continue;
+        if (String(v.from.id) === String(entry.id)) continue; // comentarios propios (nuestras respuestas públicas futuras)
+        const fila = porCuenta.get(cuenta.client_id) || [];
+        fila.push({
+          id_externo: String(id),
+          media_ref: String(v.media?.id || ""),
+          autor: v.from.username || "",
+          texto: String(v.text).slice(0, 2000),
+          comentario_ts: String(v.created_time || v.timestamp || "").slice(0, 19).replace("T", " "),
+        });
+        porCuenta.set(cuenta.client_id, fila);
+      }
+    }
+    const resumen = [];
+    for (const [clientId, items] of porCuenta) {
+      const camp = await procesarCampañas(db, env, clientId, items); // encola; nada se envía aquí (fast path barato)
+      resumen.push({ client_id: clientId, nuevas: camp.nuevas });
+    }
+    return new Response("ok"); // 200 SIEMPRE: un error no-2xx hace que Meta reintente en bucle
+  }
+  // Callbacks de baja y borrado de datos (requisito de Meta; port index.ts:269-283 y meta.ts:262-275).
+  // Mismo orden crítico que el webhook: ANTES del guard /api/ o Meta recibe 401.
+  if ((pathname === "/api/meta/deauthorize" || pathname === "/api/meta/data-deletion") && method === "POST") {
+    const form = await req.formData().catch(() => null);
+    const sr = form ? String(form.get("signed_request") || "") : null;
+    const live = await parseSignedRequest(env.META_APP_SECRET, sr);
+    if (!live) return new Response("bad signed_request", { status: 400 });
+    // baja real: desconectar la cuenta IG del cliente propietario de ese user_id
+    const sa = await db.prepare("SELECT client_id FROM social_accounts WHERE ig_user_id = ? AND platform = 'instagram'").bind(live.user_id).first();
+    if (sa) await db.prepare("UPDATE social_accounts SET status = 'caducada', updated_at = datetime('now') WHERE client_id = ? AND platform = 'instagram'").bind(sa.client_id).run();
+    if (pathname === "/api/meta/deauthorize") return new Response("ok");
+    const code = crypto.randomUUID();
+    return Response.json({ url: `${env.PUBLIC_BASE}/borrado-datos?code=${code}`, confirmation_code: code });
   }
   if (method === "GET" && pathname === "/api/health") return j({ ok: true, time: new Date().toISOString(), r2: !!env.DROPS });
 

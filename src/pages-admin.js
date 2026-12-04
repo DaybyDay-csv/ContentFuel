@@ -3266,7 +3266,7 @@ export function adminPage() {
           if (!f) { btn.disabled = false; return fb('#bandeja_fb', 'Crea antes un flujo en «Agente de setting»', false); }
           const r = await api('/api/admin/setting/conversaciones', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ flujo_id: f.id, ig_username: i.ig_username, interaccion_id: i.id }) });
           const cv = r.conversacion || {};
-          fb('#bandeja_fb', 'Conversación de setting #' + cv.id + ' lista (flujo ' + f.id + ')' + (Number(cv.interaccion_id) === Number(i.id) ? ' · interacción ' + i.id : ' — reutilizada; su interacción se actualiza en F6') + '. Ábrela en «Agente de setting».', true);
+          fb('#bandeja_fb', 'Conversación de setting #' + cv.id + ' lista (flujo ' + f.id + ')' + (Number(cv.interaccion_id) === Number(i.id) ? ' · interacción ' + i.id : ' · interacción ' + (cv.interaccion_id || '—')) + '. Ábrela en «Agente de setting».', true);
           btn.disabled = false;
         } catch (e) { btn.disabled = false; fb('#bandeja_fb', e.message, false); }
       };
@@ -3283,15 +3283,16 @@ export function adminPage() {
           const txt = esc(m.texto);
           return '<div class="set-bubble ' + (ent ? 'in' : 'out') + '">' + txt +
             (!ent && conCopiar ? '<div class="set-bubble-tools"><button data-copy="' + (m.id || 0) + '">Copiar</button>' +
-              (m.enviado ? ' · enviado' : ' · <button data-sent="' + (m.id || 0) + '">Marcar enviado</button>') + '</div>' : '') +
+              (m.enviado ? ' · enviado' : ' · <button data-sent="' + (m.id || 0) + '">Marcar enviado</button>') +
+              (m.fallback ? ' · fallback' : '') + '</div>' : '') +
             '</div>';
         }).join('') + '</div>';
     }
     async function abrirSetting() {
       S.view = 'setting'; S.cid = null; S.D = null; S.lid = null; S.lead = null;
-      S.set = { on: false, calendario: '', flujos: [], campanas: [], flujo: null, convs: [], conv: null, mensajes: [], sim: { nodo: 'saludo', hist: [], datos: {} }, arbolEdit: { nodos: [] }, selNodo: '', pan: { x: 20, y: 10, z: 0.85 }, panFlujo: null };
+      S.set = { on: false, calendario: '', precios: '', avisos: [], flujos: [], campanas: [], flujo: null, convs: [], conv: null, mensajes: [], sim: { nodo: 'saludo', hist: [], datos: {} }, arbolEdit: { nodos: [] }, selNodo: '', pan: { x: 20, y: 10, z: 0.85 }, panFlujo: null };
       const d = await api('/api/admin/setting');
-      S.set.on = !!d.on; S.set.calendario = d.calendario || ''; S.set.flujos = d.flujos || [];
+      S.set.on = !!d.on; S.set.calendario = d.calendario || ''; S.set.precios = d.precios || ''; S.set.flujos = d.flujos || [];
       try { S.set.campanas = (await api('/api/admin/campanas')).campanas || []; } catch (e) { S.set.campanas = []; }
       renderSetting();
     }
@@ -3307,7 +3308,10 @@ export function adminPage() {
         '<span class="hint">' + (st.on ? 'genera en conversaciones reales' : 'solo simulador') + '</span></div></div>' +
         '<section class="set-compact"><h2>Enlace del calendario</h2><p class="hint">Se inyecta en el nodo de reserva cuando el agente manda el hueco.</p>' +
         '<div class="row c4"><div style="grid-column:span 3;"><input id="set_cal" value="' + esc(st.calendario || '') + '" placeholder="https://cal.com/... o tu enlace de Google Appointment"></div>' +
-          '<div><button class="btn sec" id="set_cal_save">Guardar enlace</button><div class="fb" id="set_cal_fb"></div></div></div></section>';
+          '<div><button class="btn sec" id="set_cal_save">Guardar enlace</button><div class="fb" id="set_cal_fb"></div></div></div></section>' +
+        '<section class="set-compact"><h2>Tabla de precios (fuente única)</h2><p class="hint">La única tabla que el guardarraíl admite en las respuestas (D2, catálogo de Stripe). Una cifra con € o «euros» fuera de aquí bloquea la respuesta y cae a la guía del nodo.</p>' +
+        '<div class="row c4"><div style="grid-column:span 3;"><textarea id="set_precios" style="min-height:70px;">' + esc(st.precios || '') + '</textarea></div>' +
+          '<div><button class="btn sec" id="set_precios_save">Guardar tabla</button><div class="fb" id="set_precios_fb"></div></div></div></section>';
 
       // --- flujos ---
       html += '<section><h2>Flujos</h2><p class="hint">Un flujo por keyword y recurso. Al abrirlo se edita el árbol y se simula.</p>' +
@@ -3352,6 +3356,7 @@ export function adminPage() {
             '<div style="align-self:end;"><button class="btn sec" id="set_nn_add">+ Añadir nodo</button></div>' +
             '<div style="grid-column:span 2;align-self:end;text-align:right;"><button class="btn" id="set_save">Guardar flujo y árbol</button></div></div>' +
           '<div class="fb" id="set_fb" style="margin-top:8px;"></div>' +
+          ((st.avisos && st.avisos.length) ? '<p class="hint" style="margin-top:6px;color:#8a5a00;">⚠ ' + esc(st.avisos.join(' ')) + '</p>' : '') +
           '<div id="set_node_editor" class="set-nodo-edit">' + setNodeEditorHTML(st.arbolEdit, st.selNodo) + '</div>' +
           '</section>' +
 
@@ -3376,8 +3381,9 @@ export function adminPage() {
               st.convs.map((c) => '<tr><td>' + c.id + '</td><td>' + esc(c.ig_username || '—') + '</td><td class="rend">' + esc(c.nodo_id || '') + '</td><td class="rend">' + esc(c.estado) + '</td><td>' + esc(String(c.ultimo || '').slice(0, 70)) + '</td>' +
                 '<td><button class="btn sec mini" data-opencv="' + c.id + '">Abrir</button></td></tr>').join('') + '</table>'
             : '<p class="hint">Aún no hay conversaciones de este flujo.</p>') +
-          (st.conv ? '<div style="margin-top:16px;"><div style="display:flex;justify-content:space-between;align-items:center;"><b>Conversación #' + st.conv.id + ' · ' + esc(st.conv.ig_username || 'sin usuario') + '</b>' +
-            '<span class="hint">nodo: ' + esc(st.conv.nodo_id || '') + ' · ' + esc(st.conv.estado) + '</span></div>' +
+          (st.conv ? '<div style="margin-top:16px;"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><b>Conversación #' + st.conv.id + ' · ' + esc(st.conv.ig_username || 'sin usuario') + '</b>' +
+            '<span class="hint">nodo: ' + esc(st.conv.nodo_id || '') + ' · ' + esc(st.conv.estado) + '</span>' +
+            ((st.conv.estado === 'derivada' || st.conv.estado === 'cerrada') ? '<button class="btn sec mini" id="set_cv_reabrir">Reabrir</button>' : '') + '</div>' +
             '<div style="margin-top:10px;">' + setChatHTML(st.mensajes, 'Sin mensajes.', true, 'set_cv_chat') + '</div>' +
             '<div style="display:flex;gap:8px;margin-top:10px;"><input id="set_cv_in" placeholder="Pega la respuesta del lead…" style="flex:1;"><button class="btn" id="set_cv_send">Redactar respuesta</button></div>' +
             '<div style="margin-top:8px;"><button class="btn sec mini" id="set_cv_close">Cerrar conversación</button></div>' +
@@ -3408,6 +3414,13 @@ export function adminPage() {
         catch (e) { fb('#set_cal_fb', e.message, false); }
         calSave.disabled = false;
       };
+      const preciosSave = $('#set_precios_save');
+      if (preciosSave) preciosSave.onclick = async () => {
+        preciosSave.disabled = true;
+        try { const r = await api('/api/admin/setting/on', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ precios: $('#set_precios').value }) }); S.set.precios = r.precios || ''; fb('#set_precios_fb', 'Guardado', true); }
+        catch (e) { fb('#set_precios_fb', e.message, false); }
+        preciosSave.disabled = false;
+      };
       const campSel = $('#set_nc_camp');
       if (campSel) campSel.innerHTML = '<option value="">— sin campaña —</option>' + (st.campanas || []).map((cp) => '<option value="' + cp.id + '">' + esc(cp.client_name + ' · ' + cp.keyword) + '</option>').join('');
       const crear = $('#set_nc_crear');
@@ -3415,7 +3428,7 @@ export function adminPage() {
         crear.disabled = true;
         try {
           const r = await api('/api/admin/setting/flujos', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_id: Number($('#set_nc_client').value), campana_id: Number($('#set_nc_camp').value) || null, nombre: $('#set_nc_nombre').value }) });
-          await abrirSetting(); await abrirFlujo(r.id);
+          await abrirSetting(); await abrirFlujo(r.id, r.avisos);
         } catch (e) { crear.disabled = false; fb('#set_nc_fb', e.message, false); }
       };
       document.querySelectorAll('[data-openflujo]').forEach((b) => b.onclick = () => abrirFlujo(Number(b.dataset.openflujo)));
@@ -3512,16 +3525,17 @@ export function adminPage() {
         setHarvest();
         guardar.disabled = true;
         try {
-          await api('/api/admin/setting/flujo/' + S.set.flujo.id, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+          const r = await api('/api/admin/setting/flujo/' + S.set.flujo.id, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
             nombre: $('#set_f_nombre').value, estado: $('#set_f_estado').value, modo: $('#set_f_modo').value,
             tono: $('#set_f_tono').value, contexto: $('#set_f_contexto').value, arbol: { nodos: S.set.arbolEdit.nodos },
           }) });
-          fb('#set_fb', 'Guardado', true); await abrirFlujo(S.set.flujo.id);
+          fb('#set_fb', 'Guardado', true); await abrirFlujo(S.set.flujo.id, r.avisos);
         } catch (e) { guardar.disabled = false; fb('#set_fb', e.message, false); }
       };
       const simSend = $('#set_sim_send');
       if (simSend) simSend.onclick = async () => {
         const inp = $('#set_sim_in'); const texto = (inp.value || '').trim(); if (!texto) return;
+        setHarvest(); setHarvestCampos(); // el repintado no descarta lo editado (admin-ui-09)
         inp.value = ''; simSend.disabled = true;
         const sim = S.set.sim;
         sim.hist.push({ direccion: 'in', texto });
@@ -3532,12 +3546,13 @@ export function adminPage() {
             body: JSON.stringify({ nodo: sim.nodo, historial: sim.hist.slice(0, -1), entrada: texto, datos: sim.datos }) });
           sim.hist.push({ direccion: 'out', texto: r.reply });
           sim.nodo = r.nodo; sim.datos = r.datos || {};
+          setHarvest(); setHarvestCampos();
           renderSetting();
           const meta = document.querySelector('#set_sim_meta');
           if (meta) meta.textContent = 'nodo: ' + sim.nodo + ' · confianza ' + Math.round((r.confianza || 0) * 100) + '%' + (r.fallback ? ' · fallback' : '');
           const nextIn = document.getElementById('set_sim_in');
           if (nextIn) nextIn.focus();
-        } catch (e) { renderSetting(); fb('#set_sim_fb', e.message, false); }
+        } catch (e) { setHarvest(); setHarvestCampos(); renderSetting(); fb('#set_sim_fb', e.message, false); }
       };
       const simReset = $('#set_sim_reset');
       if (simReset) simReset.onclick = () => { S.set.sim = { nodo: 'saludo', hist: [], datos: {} }; renderSetting(); };
@@ -3566,6 +3581,12 @@ export function adminPage() {
       if (cvClose) cvClose.onclick = async () => {
         try { await api('/api/admin/setting/conversacion/' + S.set.conv.id + '/cerrar', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }); await abrirConversacion(S.set.conv.id); }
         catch (e) { fb('#set_cv_fb2', e.message, false); }
+      };
+      const cvReabrir = $('#set_cv_reabrir');
+      if (cvReabrir) cvReabrir.onclick = async () => {
+        cvReabrir.disabled = true;
+        try { await api('/api/admin/setting/conversacion/' + S.set.conv.id + '/reabrir', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }); await abrirConversacion(S.set.conv.id); }
+        catch (e) { cvReabrir.disabled = false; fb('#set_cv_fb2', e.message, false); }
       };
       document.querySelectorAll('[data-copy]').forEach((b) => b.onclick = () => {
         const id = Number(b.dataset.copy);
@@ -3732,6 +3753,15 @@ export function adminPage() {
         siguiente: ((row.querySelector('[data-rsiguiente]') || {}).value || '').trim(),
       })).filter((r) => r.cuando && r.siguiente);
     }
+    // tono y contexto no viven en arbolEdit: se recogen a S.set.flujo antes de repintar para que
+    // el simulador no descarte lo escrito (admin-ui-09; setHarvest solo cubre el editor de nodo).
+    function setHarvestCampos() {
+      if (!S.set || !S.set.flujo) return;
+      const tn = document.getElementById('set_f_tono');
+      const cx = document.getElementById('set_f_contexto');
+      if (tn) S.set.flujo.tono = tn.value;
+      if (cx) S.set.flujo.contexto = cx.value;
+    }
     // --- lienzo tipo pizarra: pan con arrastre, rueda para desplazar, ctrl/⌘+rueda para zoom ---
     function setApplyPan() {
       const cv = document.getElementById('set_tree_canvas');
@@ -3765,12 +3795,13 @@ export function adminPage() {
       S.set.pan.y = Math.round((wrap.clientHeight - h * z) / 2);
       setApplyPan();
     }
-    async function abrirFlujo(id) {
+    async function abrirFlujo(id, avisos) {
       const [d, cv] = await Promise.all([
         api('/api/admin/setting/flujo/' + id),
         api('/api/admin/setting/flujo/' + id + '/conversaciones').catch(() => ({ conversaciones: [] })),
       ]);
       S.set.flujo = d.flujo; S.set.convs = cv.conversaciones || []; S.set.conv = null; S.set.mensajes = [];
+      S.set.avisos = avisos || []; // avisos de alta/guardado de este flujo (C6.3.9); al abrir otro, se limpian
       try {
         const a = JSON.parse(d.flujo.arbol || "{}");
         S.set.arbolEdit = Array.isArray(a.nodos) ? a : { nodos: [] };

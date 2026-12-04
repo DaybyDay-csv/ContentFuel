@@ -1366,6 +1366,43 @@ async function drainColaDM(db, env, clientId) {
   return { enviadas, procesadas: (filas || []).length };
 }
 
+// Follow-up SOLO si el lead respondió DENTRO DE LAS ÚLTIMAS 24 H. Port del principio documentado
+// en fewchat (repo/fewchat-upstream/src/comments.ts:176-183): la respuesta privada NO abre la
+// ventana; solo el mensaje del lead. `followup_due` puede caer hasta 168 h después
+// (worker.js:966-971), así que no basta con «existe respuesta»: hay que exigir que la ÚLTIMA
+// entrada del lead sea de hace ≤24 h (un follow-up fuera de ventana lo rechaza Meta). Sale por
+// IGSID (enviarDMig de C1.2), no gasta private reply.
+async function procesarFollowups(db, env, clientId) {
+  const { results } = await db.prepare(
+    `SELECT i.id, i.igsid, i.campana_id, c.mensajes, c.link_id
+     FROM campana_interacciones i JOIN campanas c ON c.id = i.campana_id
+     WHERE i.client_id = ? AND i.followup_estado = 'pendiente' AND i.followup_due != ''
+       AND i.followup_due <= datetime('now') AND i.igsid != ''
+       AND (NULLIF(i.apertura_respondida,'') IS NOT NULL
+            OR EXISTS (SELECT 1 FROM dm_mensajes m WHERE m.interaccion_id = i.id AND m.direccion = 'in'))
+       AND COALESCE(
+             (SELECT MAX(m.created_at) FROM dm_mensajes m WHERE m.interaccion_id = i.id AND m.direccion = 'in'),
+             i.apertura_respondida
+           ) > datetime('now', '-24 hours')
+     LIMIT 20`
+  ).bind(clientId).all();
+  let enviados = 0;
+  for (const i of results || []) {
+    const paso = (JSON.parse(i.mensajes || "[]") || []).find((x) => x.paso === "followup" && Number(x.retraso_h) > 0);
+    if (!paso || !paso.texto) { await db.prepare("UPDATE campana_interacciones SET followup_estado = 'sin_texto' WHERE id = ?").bind(i.id).run(); continue; }
+    const l = i.link_id ? await db.prepare("SELECT slug FROM links WHERE id = ?").bind(i.link_id).first() : null;
+    const texto = l ? paso.texto.split("{link}").join(env.PUBLIC_BASE + "/l/" + l.slug).slice(0, 900) : paso.texto.slice(0, 900);
+    const sa = await db.prepare("SELECT token_enc, ig_user_id FROM social_accounts WHERE client_id = ? AND platform = 'instagram' AND status = 'activa'").bind(clientId).first();
+    if (!sa) break;
+    const token = await decryptToken(env, sa.token_enc);
+    const r = await enviarDMig(env, token, sa.ig_user_id, i.igsid, texto);
+    await db.prepare("UPDATE campana_interacciones SET followup_estado = ?, dm_error = ? WHERE id = ?")
+      .bind(r.ok ? "hecho" : "error", r.ok ? "" : String(r.error).slice(0, 200), i.id).run();
+    if (r.ok) enviados++;
+  }
+  return enviados;
+}
+
 // ¿La interacción tiene caja de apertura AÚN SIN ENVIAR? Solo las filas recién encoladas llegan
 // aquí con apertura_enviada=0: tras enviar la apertura, C1.4 las deja en 'pendiente' (fuera de la
 // cola), así que este cron nunca reencola la entrega por su cuenta — la entrega sale cuando la
@@ -1458,7 +1495,9 @@ async function ga4Event(db, env, clientId, nombre, params) {
 // redacta el mensaje. v1 = copiloto: nada sale a Meta; Ana copia el texto y lo manda.
 // Fase 2 (modo 'auto') necesitará webhook de mensajes + App Review; el modelo ya lo soporta.
 const SETTING_INICIO = "saludo";
-const SETTING_PRECIOS = "999 €/mes; mínimo 3 meses = 2.997 €; 6 meses 899 €/mes; 12 meses 849 €/mes";
+// SEED de la tabla de precios (D2: catálogo de Stripe). La fuente en caliente es
+// app_config.setting_precios (editable en el panel); esto solo vale mientras esa clave esté vacía.
+const SETTING_PRECIOS = "999 €/mes en el trimestral especial (2.997 € cada 3 meses); trimestral estándar 3.330 € (1.110 €/mes); semestral 5.661 € (cada 6 meses); anual 10.656 € (cada 12 meses); YouTube Extra 2.670 € (8 vídeos), 1.470 € (4 vídeos) y 150 € (vídeo suelto); mantenimiento de atribución 243 € (especial), 270 € (estándar) y 790 € (setup CRM)";
 const SETTING_DERIVAR = "derivar";
 
 function settingArbolDe(flujo) {
@@ -1479,17 +1518,17 @@ function settingArbolTexto(flujo) {
       (n.guia ? " || guía: " + n.guia : "") + (ramas ? " || ramas: " + ramas : "");
   }).join("\n");
 }
-// guardarraíl de precio: si el texto habla de € solo puede usar las cifras de SETTING_PRECIOS
-function settingPrecioOk(txt) {
-  const s = String(txt || "");
-  if (s.indexOf("€") === -1) return true;
-  const permitidas = new Set(["999", "3", "2997", "6", "899", "12", "849", "90"]);
-  const nums = s.match(/\d[\d.,]*/g) || [];
-  return nums.every((x) => {
-    const limpio = x.replace(/[.,]/g, "");
-    return Number(limpio) < 100 || permitidas.has(limpio);
-  });
+// La tabla de precios es la ÚNICA fuente (app_config.setting_precios; D2). Extrae TODAS las cifras
+// (€ y «euros», con miles europeos) y exige que cada número esté en la tabla. Fuera de tabla → bloqueo.
+function settingPrecioOk(txt, preciosStr) {
+  const s = String(txt || "").toLowerCase();
+  if (!/€|euros?/.test(s)) return true;               // solo actúa si la respuesta habla de dinero
+  const permitidas = new Set(String(preciosStr || "").match(/\d[\d.,]*/g)?.map(normalizaCifra) || []);
+  if (!permitidas.size) return false;                  // sin tabla configurada: nada de cifras
+  const cifras = s.match(/\d[\d.,]*/g) || [];
+  return cifras.every((c) => permitidas.has(normalizaCifra(c)));
 }
+const normalizaCifra = (c) => String(c).replace(/\./g, "").replace(",", ".").replace(/ €|€| euros?/g, "").trim();
 // llamada al LLM (DeepSeek, JSON mode). Devuelve {data} o {error}; nunca lanza.
 async function settingLLM(env, system, user) {
   if (!env.LLM_API_KEY) return { error: "LLM_API_KEY no configurada en el worker" };
@@ -1597,7 +1636,7 @@ async function settingVarsDe(db, env, flujo, interaccionId) {
   return vars;
 }
 // genera la respuesta del agente: {reply, nodo, datos, confianza, fallback?, error?}
-async function settingReply(env, flujo, nodoId, historial, entrada, datos, vars) {
+async function settingReply(env, flujo, nodoId, historial, entrada, datos, vars, preciosStr) {
   const arbol = settingArbolDe(flujo);
   if (!arbol.nodos.length) return { error: "El flujo no tiene árbol" };
   const nodo = settingNodoDe(arbol, nodoId) || settingNodoDe(arbol, SETTING_INICIO) || arbol.nodos[0];
@@ -1616,12 +1655,13 @@ async function settingReply(env, flujo, nodoId, historial, entrada, datos, vars)
     reply = reply.replace(/\s*\[ENLACE[^\]]*\]\s*/gi, " ");
     reply = reply.replace(/\s{2,}/g, " ").replace(/\s+([.,!?])/g, "$1").trim();
   }
-  // avance: la rama elegida manda (un salto); si el modelo salta varios nodos, se acepta
-  // cualquier id del árbol (el modelo sigue el árbol completo y a veces comprime pasos).
+  // avance: solo al destino de una rama del nodo actual (o derivar). Si el modelo propone un
+  // nodo que no es destino válido, se conserva el nodo actual y se marca fallback (setting-07).
   const norm = (x) => String(x || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
   const ramaLbl = norm(d.rama);
-  const idsArbol = new Set(arbol.nodos.map((n) => n.id));
+  const destinosValidos = new Set(ramas.map((r) => r.siguiente));
   let siguiente = nodo.id;
+  let saltoInvalido = false;
   if (ramaLbl) {
     const exacta = ramas.find((x) => norm(x.cuando) === ramaLbl);
     const parcial = exacta || ramas.find((x) => norm(x.cuando).indexOf(ramaLbl) !== -1 || ramaLbl.indexOf(norm(x.cuando)) !== -1);
@@ -1629,7 +1669,8 @@ async function settingReply(env, flujo, nodoId, historial, entrada, datos, vars)
   }
   if (siguiente === nodo.id && d.nodo) {
     const n2 = String(d.nodo).trim();
-    if (n2 === SETTING_DERIVAR || idsArbol.has(n2)) siguiente = n2;
+    if (n2 === SETTING_DERIVAR || destinosValidos.has(n2)) siguiente = n2;
+    else if (n2 !== nodo.id) saltoInvalido = true; // nodo inventado o salto de más: se queda y se marca
   }
   const confianza = Math.max(0, Math.min(1, Number(d.confianza) || 0));
   const nuevos = (d.datos && typeof d.datos === "object") ? d.datos : {};
@@ -1638,10 +1679,11 @@ async function settingReply(env, flujo, nodoId, historial, entrada, datos, vars)
   // guardarraíles: si el texto es inválido (vacío o precio inventado) se usa la guía del nodo;
   // si no hay guía, se deriva a una persona. La baja confianza NO corta la conversación: se
   // mantiene la respuesta y se marca fallback para que Ana la revise en el copiloto.
-  const invalido = !reply || !settingPrecioOk(reply);
-  const dudoso = confianza < 0.55;
+  const invalido = !reply || !settingPrecioOk(reply, preciosStr || SETTING_PRECIOS);
+  const dudoso = confianza < 0.55 || saltoInvalido;
   if (invalido || dudoso) {
-    const guia = String(nodo.guia || "").replace(/[«»]/g, "").replace(/\[ENLACE[^\]]*\]/gi, "").trim();
+    // el fallback inyecta el enlace real si el flujo lo tiene (setting-11): no se borra el [ENLACE]
+    const guia = String(nodo.guia || "").replace(/[«»]/g, "").replace(/\[ENLACE[^\]]*\]/gi, enlace || "").trim();
     if (invalido && !guia && siguiente !== SETTING_DERIVAR) {
       return { reply: "Esto lo ve mejor una persona del equipo. ¿Te escribe Ana y lo habláis?", nodo: SETTING_DERIVAR, datos: datosOut, confianza, fallback: true };
     }
@@ -2986,10 +3028,14 @@ async function handle(req, env, ctx) {
     const { results: clientes } = await db.prepare(
       `SELECT DISTINCT i.client_id FROM campana_interacciones i
        JOIN social_accounts s ON s.client_id = i.client_id AND s.platform = 'instagram' AND s.status = 'activa'
-       WHERE i.estado = 'encolada' ORDER BY i.client_id LIMIT 3`
+       WHERE i.estado = 'encolada'
+          OR (i.followup_estado = 'pendiente' AND i.followup_due != '' AND i.followup_due <= datetime('now'))
+       ORDER BY i.client_id LIMIT 3`
     ).all();
     const resumen = [];
-    for (const c of clientes || []) resumen.push({ client_id: c.client_id, ...(await drainColaDM(db, env, c.client_id)) });
+    for (const c of clientes || []) {
+      resumen.push({ client_id: c.client_id, ...(await drainColaDM(db, env, c.client_id)), followups: await procesarFollowups(db, env, c.client_id) });
+    }
     const pend = await db.prepare("SELECT COUNT(*) AS n FROM campana_interacciones WHERE estado = 'encolada'").first();
     const fallidas = await db.prepare("SELECT COUNT(*) AS n FROM campana_interacciones WHERE estado = 'error'").first();
     return j({ ok: true, resumen, pendientes: pend?.n || 0, fallidas: fallidas?.n || 0 });
@@ -5382,7 +5428,7 @@ async function handle(req, env, ctx) {
                 (SELECT COUNT(*) FROM campana_interacciones i WHERE i.campana_id = cp.id) AS interacciones,
                 (SELECT COUNT(*) FROM campana_interacciones i WHERE i.campana_id = cp.id AND i.estado IN ('enviada','manual')) AS entregas,
                 (SELECT COUNT(*) FROM magnet_leads ml WHERE ml.campana_id = cp.id) AS descargas,
-                (SELECT COUNT(*) FROM campana_interacciones i WHERE i.campana_id = cp.id AND i.followup_estado = 'pendiente' AND i.followup_due <= datetime('now')) AS followups,
+                (SELECT COUNT(*) FROM campana_interacciones i WHERE i.campana_id = cp.id AND i.followup_estado = 'pendiente' AND i.followup_due != '' AND i.followup_due <= datetime('now')) AS followups,
                 (SELECT COUNT(*) FROM campana_interacciones i WHERE i.campana_id = cp.id AND i.apertura_enviada = 1) AS aperturas,
                 (SELECT COUNT(*) FROM campana_interacciones i WHERE i.campana_id = cp.id AND i.apertura_respondida != '') AS respuestas
          FROM campanas cp
@@ -5568,7 +5614,7 @@ async function handle(req, env, ctx) {
     // El motor vive arriba (settingReply). Aquí solo se persiste y se expone al admin.
     // Interruptor global en app_config.setting_on: apagado = no se genera nada en conversaciones
     // reales; el simulador sigue disponible (es una prueba, no toca a nadie).
-    function settingValidaArbol(a) {
+    function settingValidaArbol(a, conMagnet) {
       if (!a || !Array.isArray(a.nodos) || !a.nodos.length) return { error: "El árbol necesita al menos un nodo" };
       if (a.nodos.length > 60) return { error: "Máximo 60 nodos" };
       const ids = new Set();
@@ -5594,10 +5640,16 @@ async function handle(req, env, ctx) {
       for (const n of nodos) for (const r of n.ramas) {
         if (!ids.has(r.siguiente) && r.siguiente !== SETTING_DERIVAR) return { error: "rama de " + n.id + " apunta a un nodo inexistente: " + r.siguiente };
       }
-      return { arbol: { nodos } };
+      // aviso (no bloqueo): nodos que entregan enlace sin campaña con magnet dejan el enlace real
+      // sin URL que inyectar (setting-11). El editor lo pinta junto al guardado.
+      const avisos = [];
+      if (!conMagnet && nodos.some((n) => /\[ENLACE/i.test(n.guia))) {
+        avisos.push("Hay nodos que citan [ENLACE] y el flujo no tiene campaña con magnet: el enlace real no se inyectará.");
+      }
+      return { arbol: { nodos }, avisos };
     }
     const SET_TONO_DEF = "Hablas como una persona del equipo, no como un bot. Español de tú, frases cortas (una o dos por mensaje). Educas, no mandas: nada de «deberías». Nada de jerga de agencia ni tono de gurú. Sin mayúsculas gritadas ni cadenas de exclamaciones. Cuando el lead cuenta algo, nómbralo antes de preguntar lo siguiente. Si no sabes algo, dilo.";
-    const SET_CTX_DEF = "content.fuel es el departamento de contenido y captación del dueño: estrategia, guiones palabra por palabra, edición, calendarización y posteo. El cliente graba 10 min/día; nosotros hacemos el resto. Oferta: 999 €/mes (mínimo 3 meses), 6 meses 899 €/mes, 12 meses 849 €/mes. ICP: dueño de marca personal con negocio facturando, que ya vende por referidos o servicios. No prometemos ingresos: medimos piezas, contactos atribuidos y clientes.";
+    const SET_CTX_DEF = "content.fuel es el departamento de contenido y captación del dueño: estrategia, guiones palabra por palabra, edición, calendarización y posteo. El cliente graba diez minutos al día; nosotros hacemos el resto. Oferta: 999 €/mes en el trimestral especial (2.997 € cada 3 meses); trimestral estándar 3.330 € (1.110 €/mes); semestral 5.661 € (cada 6 meses); anual 10.656 € (cada 12 meses); YouTube Extra 2.670 € (8 vídeos), 1.470 € (4 vídeos) y 150 € (vídeo suelto); mantenimiento de atribución 243 € (especial), 270 € (estándar) y 790 € (setup CRM). ICP: dueño de marca personal con negocio facturando, que ya vende por referidos o servicios. No prometemos ingresos: medimos piezas, contactos atribuidos y clientes.";
 
     if (method === "GET" && pathname === "/api/admin/setting") {
       const cfg = await configGetAll(db, "setting_");
@@ -5611,14 +5663,15 @@ async function handle(req, env, ctx) {
          LEFT JOIN magnets m ON m.id = cp.magnet_id
          ORDER BY f.id DESC LIMIT 100`
       ).all();
-      return j({ on: cfg.setting_on === "1", calendario: cfg.setting_calendario || "", flujos: results || [] });
+      return j({ on: cfg.setting_on === "1", calendario: cfg.setting_calendario || "", precios: cfg.setting_precios || SETTING_PRECIOS, flujos: results || [] });
     }
     if (method === "POST" && pathname === "/api/admin/setting/on") {
       const b = await req.json().catch(() => ({}));
       if (b.on !== undefined) await configSet(db, "setting_on", b.on ? "1" : "0");
       if (b.calendario !== undefined) await configSet(db, "setting_calendario", String(b.calendario).trim().slice(0, 300));
+      if (b.precios !== undefined) await configSet(db, "setting_precios", String(b.precios).slice(0, 4000));
       const cfg = await configGetAll(db, "setting_");
-      return j({ ok: true, on: cfg.setting_on === "1", calendario: cfg.setting_calendario || "" });
+      return j({ ok: true, on: cfg.setting_on === "1", calendario: cfg.setting_calendario || "", precios: cfg.setting_precios || SETTING_PRECIOS });
     }
     if (method === "POST" && pathname === "/api/admin/setting/flujos") {
       const b = await req.json().catch(() => ({}));
@@ -5626,12 +5679,14 @@ async function handle(req, env, ctx) {
       const cli = await db.prepare("SELECT id, name FROM clients WHERE id = ?").bind(clientId).first();
       if (!cli) return err("Cliente no válido", 404);
       let campanaId = null;
+      let conMagnet = false;
       if (b.campana_id) {
-        const cp = await db.prepare("SELECT id FROM campanas WHERE id = ? AND client_id = ?").bind(Number(b.campana_id), clientId).first();
+        const cp = await db.prepare("SELECT id, magnet_id FROM campanas WHERE id = ? AND client_id = ?").bind(Number(b.campana_id), clientId).first();
         if (!cp) return err("Campaña no válida para ese cliente", 404);
         campanaId = cp.id;
+        conMagnet = Boolean(cp.magnet_id);
       }
-      const v = settingValidaArbol(b.arbol || settingSeedArbol());
+      const v = settingValidaArbol(b.arbol || settingSeedArbol(), conMagnet);
       if (v.error) return err(v.error);
       const nombre = String(b.nombre || "").trim().slice(0, 120) || (cli.name + " · setting");
       const r = await db.prepare(
@@ -5639,7 +5694,7 @@ async function handle(req, env, ctx) {
       ).bind(clientId, campanaId, nombre,
         String(b.tono || SET_TONO_DEF).slice(0, 4000), String(b.contexto || SET_CTX_DEF).slice(0, 6000),
         JSON.stringify(v.arbol), "borrador", "copiloto").run();
-      return j({ ok: true, id: r.meta?.last_row_id });
+      return j({ ok: true, id: r.meta?.last_row_id, avisos: v.avisos || [] });
     }
     const mSetF = pathname.match(/^\/api\/admin\/setting\/flujo\/(\d+)$/);
     if (mSetF && method === "GET") {
@@ -5662,6 +5717,7 @@ async function handle(req, env, ctx) {
       if (!f) return err("Flujo no encontrado", 404);
       const b = await req.json().catch(() => ({}));
       const sets = [], vals = [];
+      let avisos = [];
       if (b.nombre !== undefined) { sets.push("nombre = ?"); vals.push(String(b.nombre).trim().slice(0, 120) || f.nombre); }
       if (b.tono !== undefined) { sets.push("tono = ?"); vals.push(String(b.tono).slice(0, 4000)); }
       if (b.contexto !== undefined) { sets.push("contexto = ?"); vals.push(String(b.contexto).slice(0, 6000)); }
@@ -5674,12 +5730,14 @@ async function handle(req, env, ctx) {
         sets.push("modo = ?"); vals.push(b.modo);
       }
       if (b.arbol !== undefined) {
-        const v = settingValidaArbol(b.arbol);
+        const cp = f.campana_id ? await db.prepare("SELECT magnet_id FROM campanas WHERE id = ?").bind(f.campana_id).first() : null;
+        const v = settingValidaArbol(b.arbol, Boolean(cp && cp.magnet_id));
         if (v.error) return err(v.error);
         sets.push("arbol = ?"); vals.push(JSON.stringify(v.arbol));
+        avisos = v.avisos || [];
       }
       if (sets.length) { vals.push(id); await db.prepare("UPDATE setting_flujos SET " + sets.join(", ") + ", updated_at = datetime('now') WHERE id = ?").bind(...vals).run(); }
-      return j({ ok: true });
+      return j({ ok: true, avisos });
     }
     if (mSetF && method === "DELETE") {
       const id = Number(mSetF[1]);
@@ -5699,7 +5757,8 @@ async function handle(req, env, ctx) {
       if (!entrada) return err("Falta el mensaje del lead");
       const nodo = String(b.nodo || SETTING_INICIO).slice(0, 40);
       const vars = await settingVarsDe(db, env, f, null);
-      const r = await settingReply(env, f, nodo, historial, entrada, b.datos && typeof b.datos === "object" ? b.datos : {}, vars);
+      const cfgSet = await configGetAll(db, "setting_"); // el guardarraíl lee la tabla única (C6.4)
+      const r = await settingReply(env, f, nodo, historial, entrada, b.datos && typeof b.datos === "object" ? b.datos : {}, vars, cfgSet.setting_precios);
       if (r.error) return err("El agente no pudo responder: " + r.error, 502);
       return j(r);
     }
@@ -5726,6 +5785,11 @@ async function handle(req, env, ctx) {
           "INSERT INTO setting_conversaciones (flujo_id, campana_id, interaccion_id, ig_username, nodo_id, datos, estado) VALUES (?,?,?,?,?,?, 'abierta')"
         ).bind(flujoId, f.campana_id || null, Number(b.interaccion_id) || null, usuario, SETTING_INICIO, "{}").run();
         conv = await db.prepare("SELECT * FROM setting_conversaciones WHERE id = ?").bind(r.meta?.last_row_id).first();
+      } else if (b.interaccion_id && Number(conv.interaccion_id) !== Number(b.interaccion_id)) {
+        // conversación reutilizada por ig_username: el enlace del copiloto (?d=) debe apuntar a la
+        // interacción NUEVA, no a la del comentario anterior (setting-10) — se actualiza antes de devolverla.
+        await db.prepare("UPDATE setting_conversaciones SET interaccion_id = ? WHERE id = ?").bind(Number(b.interaccion_id) || null, conv.id).run();
+        conv = { ...conv, interaccion_id: Number(b.interaccion_id) || null };
       }
       return j({ ok: true, conversacion: conv });
     }
@@ -5740,10 +5804,14 @@ async function handle(req, env, ctx) {
     if (mSetIn && method === "POST") {
       const conv = await db.prepare("SELECT * FROM setting_conversaciones WHERE id = ?").bind(Number(mSetIn[1])).first();
       if (!conv) return err("Conversación no encontrada", 404);
+      // takeover humano (port del pause-on-manual de fewchat autonomy.ts:25): una conversación
+      // derivada o cerrada no vuelve al LLM hasta que alguien pulse «Reabrir».
+      if (conv.estado === 'derivada' || conv.estado === 'cerrada') return err("Conversación en estado " + conv.estado + " — la lleva una persona; usa «Reabrir» si toca", 409);
       const cfg = await configGetAll(db, "setting_");
-      if (cfg.setting_on !== "1") return err("El agente de setting está apagado (interruptor global)", 409);
+      // el flujo se carga ANTES de comprobarlo (antes el interruptor usaba `f` en TDZ → ReferenceError)
       const f = await db.prepare("SELECT * FROM setting_flujos WHERE id = ?").bind(conv.flujo_id).first();
       if (!f) return err("Flujo no encontrado", 404);
+      if (!f || cfg.setting_on !== "1" || !(f.setting_on === 1 || f.setting_on === undefined)) return err("El agente de setting está apagado (interruptor global o del flujo)", 409);
       if (f.estado !== "activo") return err("El flujo está en " + f.estado + " — actívalo para conversar", 409);
       const b = await req.json().catch(() => ({}));
       const entrada = String(b.texto || "").slice(0, 1200);
@@ -5754,14 +5822,26 @@ async function handle(req, env, ctx) {
       let datos = {};
       try { datos = JSON.parse(conv.datos || "{}"); } catch (_) { datos = {}; }
       const vars = await settingVarsDe(db, env, f, conv.interaccion_id);
-      const r = await settingReply(env, f, conv.nodo_id || SETTING_INICIO, hist || [], entrada, datos, vars);
+      const r = await settingReply(env, f, conv.nodo_id || SETTING_INICIO, hist || [], entrada, datos, vars, cfg.setting_precios);
       if (r.error) return err("El agente no pudo responder: " + r.error, 502);
-      const ins = await db.prepare("INSERT INTO setting_mensajes (conversacion_id, direccion, texto, nodo_id, origen) VALUES (?, 'out', ?, ?, 'llm')")
-        .bind(conv.id, r.reply, r.nodo).run();
+      const ins = await db.prepare("INSERT INTO setting_mensajes (conversacion_id, direccion, texto, nodo_id, origen, confianza, fallback) VALUES (?, 'out', ?, ?, 'llm', ?, ?)")
+        .bind(conv.id, r.reply, r.nodo, Number(r.confianza) || 0, r.fallback ? 1 : 0).run();
       const estado = r.nodo === SETTING_DERIVAR ? "derivada" : "abierta";
       await db.prepare("UPDATE setting_conversaciones SET nodo_id = ?, datos = ?, estado = ?, ultima_actividad = datetime('now') WHERE id = ?")
         .bind(r.nodo, JSON.stringify(r.datos || {}), estado, conv.id).run();
       return j({ ok: true, reply: r.reply, nodo: r.nodo, datos: r.datos, confianza: r.confianza, fallback: !!r.fallback, estado, mensaje_id: ins.meta?.last_row_id });
+    }
+    // Reabrir una conversación que lleva una persona (takeover): vuelve al copiloto y deja la
+    // traza en el hilo. Sin esto, el 409 del takeover no tendría salida (setting-08).
+    const mSetReabrir = pathname.match(/^\/api\/admin\/setting\/conversacion\/(\d+)\/reabrir$/);
+    if (mSetReabrir && method === "POST") {
+      const id = Number(mSetReabrir[1]);
+      const conv = await db.prepare("SELECT id FROM setting_conversaciones WHERE id = ?").bind(id).first();
+      if (!conv) return err("Conversación no encontrada", 404);
+      await db.prepare("UPDATE setting_conversaciones SET estado='abierta' WHERE id = ?").bind(id).run();
+      await db.prepare("INSERT INTO setting_mensajes (conversacion_id, direccion, texto, nodo_id, origen) VALUES (?, 'out', ?, '', 'sistema')")
+        .bind(id, "Conversación reabierta por una persona del equipo.").run();
+      return j({ ok: true, estado: "abierta" });
     }
     const mSetClose = pathname.match(/^\/api\/admin\/setting\/conversacion\/(\d+)\/cerrar$/);
     if (mSetClose && method === "POST") {

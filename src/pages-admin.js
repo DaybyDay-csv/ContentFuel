@@ -2970,11 +2970,12 @@ export function adminPage() {
             '<td><a class="reflink" href="/m/' + esc(m.slug) + '" target="_blank" rel="noopener">/m/' + esc(m.slug) + '</a></td>' +
             '<td class="rend"><b>' + (m.enviados || 0) + '</b></td>' +
             '<td class="rend">' + (m.descargas || 0) + '</td><td class="rend">' + (m.en_campanas || 0) + '</td>' +
-            '<td><button class="btn sec mini" data-mgdel="' + m.id + '">' + ico('x') + '</button></td></tr>').join('') + '</table>' +
+            '<td><button class="btn sec mini" data-mgdel="' + m.id + '">' + ico('x') + '</button> ' +
+              '<a class="btn sec mini" href="/api/admin/magnets/' + m.id + '/emails?formato=csv" style="text-decoration:none;">Emails CSV</a></td></tr>').join('') + '</table>' +
           '<p class="hint">DMs enviados = interacciones entregadas (auto o manual) de las campañas que usan este magnet, el «a cuánta gente se lo mandamos» exacto, según lo registrado. Descargas = emails únicos que lo descargaron.</p>'
         : '<p style="color:var(--gris);">Sin magnets aún, sube el primero arriba (PDF, Word, Excel o un link).</p>';
       document.querySelectorAll('[data-mgdel]').forEach((b) => b.onclick = async () => {
-        if (!confirm('¿Borrar este magnet (el fichero en R2 también)?')) return;
+        if (!confirm('¿Borrar este magnet? Se borra el fichero en R2 Y la lista de emails (magnet_leads). Exporta antes si la quieres: botón «Emails CSV».')) return;
         try { await api('/api/admin/magnets/' + b.dataset.mgdel, { method: 'DELETE' }); await recargarCampanas(); }
         catch (e) { alert(e.message); }
       });

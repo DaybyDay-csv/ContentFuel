@@ -324,6 +324,25 @@ async function sendLeadEmail(env, l) {
   }
 }
 
+// Entrega del recurso por email (el que la landing promete). Mismo binding SEND_EMAIL.
+async function enviarEmailLead(env, { to, nombre, magnet, url, marca }) {
+  if (!env.SEND_EMAIL || !to) return false;
+  try {
+    await env.SEND_EMAIL.send({
+      to,
+      from: { email: "no-reply@content-fuel.com", name: marca || "content.fuel" },
+      subject: "Tu recurso: " + magnet,
+      html: `<div style="font-family:Helvetica,Arial,sans-serif;max-width:560px;color:#14131A;">
+        <p>Hola ${escHtml(nombre)},</p><p>Aquí tienes <b>${escHtml(magnet)}</b>:</p>
+        <p><a href="${url}" style="display:inline-block;padding:10px 18px;background:#14131A;color:#fff;border-radius:8px;text-decoration:none;">Descargar recurso</a></p>
+        <p style="color:#6E6C75;font-size:13px;">El enlace caduca en 24 h — si te pasa, pídelo otra vez en la página y te llega uno nuevo.</p>
+        <p>${escHtml(marca || "content.fuel")}</p></div>`,
+      text: `Hola ${nombre}: tu recurso ${magnet} está aquí (válido 24 h): ${url}`,
+    });
+    return true;
+  } catch (e) { return false; }
+}
+
 async function upsertCal(db, env, clientId, provider, email, refreshToken) {
   await db.prepare(
     `INSERT INTO cal_accounts (client_id, provider, email, refresh_enc, status)
@@ -2393,6 +2412,12 @@ async function handle(req, env, ctx) {
   // la URL de descarga firmada (24h) o la externa con las UTMs de la campaña.
   if (method === "POST" && pathname === "/api/m/descarga") {
     const b = await req.json().catch(() => ({}));
+    if (b.web) return j({ ok: true, url: "" });           // honeypot: bots fuera, respuesta convincente
+    const ipHash = await sha256hex((req.headers.get("cf-connecting-ip") || "") + (req.headers.get("user-agent") || ""));
+    // El contador va sobre magnet_descargas (inserta SIEMPRE una fila por intento), no sobre
+    // magnet_leads, que tiene UNIQUE(magnet_id,email) y colapsaría 11 intentos del mismo email en 1.
+    const recientes = await db.prepare("SELECT COUNT(*) AS n FROM magnet_descargas WHERE ip_hash = ? AND created_at > datetime('now', '-1 hour')").bind(ipHash).first();
+    if ((recientes?.n || 0) >= 10) return err("Demasiadas solicitudes — prueba más tarde", 429);
     const email = String(b.email || "").trim().toLowerCase().slice(0, 160);
     const slug = String(b.slug || "").trim().slice(0, 64);
     if (!slug || !/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email)) return err("Email válido obligatorio");
@@ -2404,29 +2429,19 @@ async function handle(req, env, ctx) {
     const utmContent = String(b.utm_content || "").trim().slice(0, 120);
     const del = Number(b.del) || null;
     let campanaId = null;
+    let interaccionId = null;
     if (del) {
-      const it = await db.prepare("SELECT campana_id FROM campana_interacciones WHERE id = ?").bind(del).first();
-      if (it) campanaId = it.campana_id;
+      const it = await db.prepare(
+        `SELECT i.id, i.campana_id FROM campana_interacciones i JOIN campanas c ON c.id = i.campana_id
+         WHERE i.id = ? AND c.client_id = ? AND c.magnet_id = ?`
+      ).bind(del, m.client_id, m.id).first();
+      if (it) { campanaId = it.campana_id; interaccionId = it.id; }
     }
     if (!campanaId && utmCampaign) {
       const kwNorm = normKw(utmCampaign).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
       if (kwNorm) {
         const camp = await db.prepare("SELECT id, keyword FROM campanas WHERE client_id = ? AND estado IN ('activa','pausada') ORDER BY id DESC").bind(m.client_id).all();
         for (const c of camp.results || []) if (normKw(c.keyword).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") === kwNorm) { campanaId = c.id; break; }
-      }
-    }
-    const nombre = String(b.nombre || "").trim().slice(0, 80) || email.split("@")[0].slice(0, 80);
-    const r = await db.prepare(
-      "INSERT OR IGNORE INTO magnet_leads (magnet_id, campana_id, client_id, email, nombre, utm_campaign, utm_content, interaccion_id, downloaded_at) VALUES (?,?,?,?,?,?,?,?,datetime('now'))"
-    ).bind(m.id, campanaId, m.client_id, email, nombre, utmCampaign, utmContent, del).run();
-    const nuevo = !!(r.meta && r.meta.changes);
-    if (nuevo) {
-      // lead en la bandeja (solo si el email no existe ya — las descargas repetidas no duplican)
-      const ya = await db.prepare("SELECT id FROM leads WHERE lower(email) = lower(?)").bind(email).first();
-      if (!ya) {
-        await db.prepare("INSERT INTO leads (nombre, email, marca, instagram, mensaje, status) VALUES (?,?,?,?,?,'nueva')")
-          .bind(nombre, email, m.client_name, "", `Magnet «${m.nombre}»${utmCampaign ? " · kw=" + utmCampaign : ""}${utmContent ? " · vídeo=" + utmContent : ""}`).run();
-        sendLeadEmail(env, { nombre, email, marca: m.client_name, mensaje: "Descarga de lead magnet: " + m.nombre, created_at: new Date().toISOString().slice(0, 19) }).catch(() => {});
       }
     }
     let url;
@@ -2440,7 +2455,34 @@ async function handle(req, env, ctx) {
     } else {
       return err("Este magnet no tiene fichero ni URL", 409);
     }
-    return j({ ok: true, url, ya_registrado: !nuevo });
+    const nombre = String(b.nombre || "").trim().slice(0, 80) || email.split("@")[0].slice(0, 80);
+    const r = await db.prepare(
+      "INSERT OR IGNORE INTO magnet_leads (magnet_id, campana_id, client_id, email, nombre, utm_campaign, utm_content, interaccion_id, ip_hash, downloaded_at) VALUES (?,?,?,?,?,?,?,?,?,datetime('now'))"
+    ).bind(m.id, campanaId, m.client_id, email, nombre, utmCampaign, utmContent, interaccionId, ipHash).run();
+    await db.prepare(
+      "INSERT INTO magnet_descargas (magnet_id, campana_id, client_id, email, interaccion_id, ip_hash, utm_campaign, utm_content) VALUES (?,?,?,?,?,?,?,?)"
+    ).bind(m.id, campanaId, m.client_id, email, interaccionId, ipHash, utmCampaign, utmContent).run(); // SIEMPRE un evento (embudo-06)
+    const nuevo = !!(r.meta && r.meta.changes);
+    const ya = await db.prepare("SELECT id, email_enviado FROM magnet_leads WHERE magnet_id = ? AND email = ?").bind(m.id, email).first();
+    // lead en la bandeja global solo si el email es nuevo; estado 'recibida' (embudo-01: 'nueva' lo rechaza el PATCH)
+    if (!await db.prepare("SELECT 1 FROM leads WHERE lower(email) = lower(?)").bind(email).first()) {
+      await db.prepare("INSERT INTO leads (nombre, email, marca, instagram, mensaje, status) VALUES (?,?,?,?,?,'recibida')")
+        .bind(nombre, email, m.client_name, "", `Magnet «${m.nombre}»${utmCampaign ? " · kw=" + utmCampaign : ""}${utmContent ? " · vídeo=" + utmContent : ""}`).run();
+      // se CONSERVA el aviso interno al equipo que hoy manda este mismo bloque (worker.js:2110): no se
+      // toca, solo se mueve dentro del if del email nuevo como ya está.
+      sendLeadEmail(env, { nombre, email, marca: m.client_name, mensaje: "Descarga de lead magnet: " + m.nombre, created_at: new Date().toISOString().slice(0, 19) }).catch(() => {});
+    }
+    // el email que la landing PROMETE (pages-client.js:3153 «aquí te llega el recurso») se manda para
+    // TODO magnet, sea fichero (URL firmada 24 h) o tipo 'link' (su url_externa) — antes solo estaba
+    // previsto para los de R2 y los de tipo link nunca lo recibían.
+    if (!ya?.email_enviado) {
+      const urlRecurso = (m.tipo === "link" && m.url_externa) ? url : (m.r2_key ? await magnetFileUrl(env, m.slug) : "");
+      if (urlRecurso) ctx.waitUntil((async () => {
+        const okMail = await enviarEmailLead(env, { to: email, nombre, magnet: m.nombre, url: urlRecurso, marca: m.client_name });
+        if (okMail) await db.prepare("UPDATE magnet_leads SET email_enviado = 1 WHERE magnet_id = ? AND email = ?").bind(m.id, email).run();
+      })());
+    }
+    return j({ ok: true, url }); // ya_registrado fuera: no revelar si ese email ya descargó (embudo-04)
   }
 
   // GET /api/m/file/{slug}?exp=&sig= — sirve el fichero del magnet (firma HMAC de 24h)
@@ -5080,7 +5122,6 @@ async function handle(req, env, ctx) {
     // POST /api/admin/magnets — multipart (client_id, nombre, descripcion?, file) o JSON
     // {client_id, nombre, descripcion?, url_externa} para tipo=link. Fichero a R2 {slug}/magnets/.
     if (method === "POST" && pathname === "/api/admin/magnets") {
-      if (!env.DROPS) return err("R2 no disponible", 503);
       const ct = req.headers.get("content-type") || "";
       let clientId, nombre, descripcion = "", file = null, urlExterna = "";
       if (ct.includes("multipart/form-data")) {
@@ -5101,6 +5142,7 @@ async function handle(req, env, ctx) {
       if (!nombre) return err("Nombre del magnet obligatorio");
       let tipo = "link", r2Key = "", filename = "";
       if (file) {
+        if (!env.DROPS) return err("R2 no disponible", 503);
         if (file.size > 100 * 1024 * 1024) return err("El fichero supera los 100 MB", 413);
         const ext = (file.name.match(/\.([a-z0-9]+)$/i) || [])[1]?.toLowerCase();
         tipo = MAG_TIPO[ext || ""] || "file"; // cualquier formato vale; lo raro cae en 'file' genérico
@@ -5123,8 +5165,13 @@ async function handle(req, env, ctx) {
       if (file) {
         const ext = (file.name.match(/\.([a-z0-9]+)$/i) || [, "bin"])[1].toLowerCase();
         r2Key = `${cli.slug}/magnets/${mslug}_${filename.replace(/\.[a-z0-9]+$/i, "")}.${ext}`;
-        await env.DROPS.put(r2Key, file.stream(), { httpMetadata: { contentType: MAG_CT["." + ext] || "application/octet-stream" } });
-        await db.prepare("UPDATE magnets SET r2_key = ?, filename = ? WHERE id = ?").bind(r2Key, filename, magnetId).run();
+        try {
+          await env.DROPS.put(r2Key, await file.arrayBuffer());
+          await db.prepare("UPDATE magnets SET r2_key = ?, filename = ? WHERE id = ?").bind(r2Key, filename, magnetId).run();
+        } catch (e) {
+          await db.prepare("DELETE FROM magnets WHERE id = ?").bind(magnetId).run(); // sin zombie: rollback del INSERT
+          return err("R2 falló al guardar el fichero — reintenta", 503);
+        }
       }
       return j({ ok: true, id: magnetId, slug: mslug, url: env.PUBLIC_BASE + "/m/" + mslug, tipo });
     }
@@ -5140,6 +5187,29 @@ async function handle(req, env, ctx) {
          FROM magnets m JOIN clients c ON c.id = m.client_id ORDER BY m.id DESC LIMIT 300`
       ).all();
       return j({ magnets: results || [] });
+    }
+    // GET /api/admin/magnets/:id/emails?formato=json|csv — lista de emails exportable (datos-09):
+    // el borrado del magnet se lleva magnet_leads por delante, así que la lista se puede sacar antes.
+    const mEmails = pathname.match(/^\/api\/admin\/magnets\/(\d+)\/emails$/);
+    if (mEmails && method === "GET") {
+      const id = Number(mEmails[1]);
+      const u = new URL(req.url);
+      const formato = String(u.searchParams.get("formato") || "json").toLowerCase();
+      const offset = Math.max(Number(u.searchParams.get("offset")) || 0, 0);
+      const { results } = await db.prepare(
+        "SELECT email, nombre, utm_campaign, utm_content, interaccion_id, downloaded_at FROM magnet_leads WHERE magnet_id = ? ORDER BY id DESC LIMIT 500 OFFSET ?"
+      ).bind(id, offset).all();
+      const filas = results || [];
+      if (formato === "csv") {
+        const celda = (x) => '"' + String(x ?? "").replace(/"/g, '""') + '"';
+        const csv = "email,nombre,utm_campaign,utm_content,interaccion_id,downloaded_at\n" +
+          filas.map((f) => [f.email, f.nombre, f.utm_campaign, f.utm_content, f.interaccion_id ?? "", f.downloaded_at ?? ""].map(celda).join(",")).join("\n");
+        return new Response(csv, { headers: {
+          "content-type": "text/csv; charset=utf-8",
+          "content-disposition": 'attachment; filename="magnet-' + id + '-emails.csv"',
+        } });
+      }
+      return j({ emails: filas, offset, limit: 500 });
     }
     const mDelMag = pathname.match(/^\/api\/admin\/magnets\/(\d+)$/);
     if (mDelMag && method === "DELETE") {
@@ -5165,6 +5235,7 @@ async function handle(req, env, ctx) {
       const magnetId = Number(b.magnet_id) || null;
       if (!clientId || !keyword) return err("Cliente y keyword obligatorios");
       if (keyword.length < 3) return err("La keyword debe tener 3+ caracteres (el matching es por palabra completa)");
+      const kwNorm = normKw(keyword); const dup = await db.prepare("SELECT 1 FROM campanas WHERE client_id = ? AND keyword_norm = ?").bind(clientId, kwNorm).first(); if (dup) return err("Ya existe una campaña equivalente para ese cliente (misma palabra normalizada)", 409);
       const m = await db.prepare("SELECT id, slug, tipo, url_externa FROM magnets WHERE id = ? AND client_id = ?").bind(magnetId, clientId).first();
       if (!m) return err("Magnet no válido para ese cliente", 404);
       let mensajes = [];
@@ -5178,14 +5249,29 @@ async function handle(req, env, ctx) {
       if (link.error) return err(link.error, 500);
       let campId = null;
       try {
-        const r = await db.prepare("INSERT INTO campanas (client_id, keyword, estado, magnet_id, mensajes, link_id, video_ref, autoenvio) VALUES (?,?,?,?,?,?,?,?)")
-          .bind(clientId, keyword, "activa", magnetId, JSON.stringify(mensajes), link.id, videoRef, b.autoenvio ? 1 : 0).run();
+        const r = await db.prepare("INSERT INTO campanas (client_id, keyword, keyword_norm, estado, magnet_id, mensajes, link_id, video_ref, autoenvio) VALUES (?,?,?,?,?,?,?,?,?)")
+          .bind(clientId, keyword, kwNorm, "activa", magnetId, JSON.stringify(mensajes), link.id, videoRef, b.autoenvio ? 1 : 0).run();
         campId = r.meta?.last_row_id;
       } catch (e) {
         await db.prepare("DELETE FROM links WHERE id = ?").bind(link.id).run();
         return err(/UNIQUE/.test(String(e)) ? "Ya existe una campaña con esa keyword para el cliente" : "No se pudo crear la campaña", 409);
       }
       return j({ ok: true, id: campId, link: link.url, keyword });
+    }
+    // POST /api/admin/campanas/normalizar — backfill de un solo uso (datos-12): recalcula keyword_norm
+    // con normKw (el lower() de SQL no quita tildes ni apóstrofes) y devuelve las colisiones por
+    // (client_id, keyword_norm) para resolverlas a mano. Se ejecuta una vez tras desplegar.
+    if (method === "POST" && pathname === "/api/admin/campanas/normalizar") {
+      const { results } = await db.prepare("SELECT id, client_id, keyword FROM campanas").all();
+      const vistos = new Map(), colisiones = [];
+      for (const c of results || []) {
+        const k = normKw(c.keyword);
+        await db.prepare("UPDATE campanas SET keyword_norm = ? WHERE id = ?").bind(k, c.id).run();
+        const clave = c.client_id + "|" + k;
+        if (vistos.has(clave)) colisiones.push({ client_id: c.client_id, keyword_norm: k, ids: [vistos.get(clave), c.id] });
+        else vistos.set(clave, c.id);
+      }
+      return j({ ok: true, campanas: (results || []).length, colisiones });
     }
     // GET /api/admin/campanas — con contadores de embudo: interacciones → entregas → clicks → descargas
     if (method === "GET" && pathname === "/api/admin/campanas") {
@@ -5244,13 +5330,25 @@ async function handle(req, env, ctx) {
       if (b.video_ref !== undefined) { nuevoVref = String(b.video_ref).trim().slice(0, 40); sets.push("video_ref = ?"); vals.push(nuevoVref); }
       if (sets.length) { vals.push(id); await db.prepare("UPDATE campanas SET " + sets.join(", ") + " WHERE id = ?").bind(...vals).run(); }
       if ((nuevoMag || nuevoVref !== null) && cp.link_id) {
-        const m2 = nuevoMag || await db.prepare("SELECT slug FROM magnets WHERE id = ?").bind(cp.magnet_id).first();
-        if (m2) {
-          const kw2 = (await db.prepare("SELECT keyword, video_ref FROM campanas WHERE id = ?").bind(id).first()) || {};
-          const kwNorm = String(kw2.keyword || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-          const destino = env.PUBLIC_BASE + "/m/" + m2.slug;
-          const finalUrl = destino + "?utm_source=instagram&utm_medium=organic&utm_campaign=" + encodeURIComponent(kwNorm) + "&utm_content=" + encodeURIComponent(kw2.video_ref || "dm");
-          await db.prepare("UPDATE links SET destino = ?, final_url = ? WHERE id = ?").bind(destino, finalUrl, cp.link_id).run();
+        if (nuevoMag) { // rama 1: magnet distinto → link NUEVO + repunte
+          const kw2 = await db.prepare("SELECT keyword, video_ref FROM campanas WHERE id = ?").bind(id).first();
+          const nuevoLink = await crearLink(db, env, {
+            clientId: cp.client_id,
+            videoRef: (kw2 && kw2.video_ref) || "dm",
+            kw: kw2 && kw2.keyword,
+            destino: env.PUBLIC_BASE + "/m/" + nuevoMag.slug,
+            fuente: "instagram",
+          });
+          if (nuevoLink && !nuevoLink.error) await db.prepare("UPDATE campanas SET link_id = ? WHERE id = ?").bind(nuevoLink.id, id).run();
+        } else { // rama 2: solo video_ref → UTM del mismo link (comportamiento actual, worker.js:4810-4815)
+          const m2 = await db.prepare("SELECT slug FROM magnets WHERE id = ?").bind(cp.magnet_id).first();
+          if (m2) {
+            const kw2 = (await db.prepare("SELECT keyword, video_ref FROM campanas WHERE id = ?").bind(id).first()) || {};
+            const kwNorm = normKw(kw2.keyword).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+            const destino = env.PUBLIC_BASE + "/m/" + m2.slug;
+            const finalUrl = destino + "?utm_source=instagram&utm_medium=organic&utm_campaign=" + encodeURIComponent(kwNorm) + "&utm_content=" + encodeURIComponent(kw2.video_ref || "dm");
+            await db.prepare("UPDATE links SET destino = ?, final_url = ? WHERE id = ?").bind(destino, finalUrl, cp.link_id).run();
+          }
         }
       }
       return j({ ok: true });

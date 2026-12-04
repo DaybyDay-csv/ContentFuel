@@ -3149,6 +3149,7 @@ export function magnetPage({ slug, nombre, descripcion, tipo, filename, client_n
     ${descripcion ? `<p class="desc">${esc(descripcion)}</p>` : ""}
     <span class="file">${esc(MAG_TIPO_LBL[tipo] || "Fichero")}${filename ? " · " + esc(filename) : ""}</span>
     <form id="mform" data-slug="${esc(String(slug || ""))}">
+      <input name="web" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0" aria-hidden="true">
       <input name="nombre" placeholder="Tu nombre" maxlength="80" autocomplete="name">
       <input name="email" type="email" placeholder="Tu email (aquí te llega el recurso)" required maxlength="160" autocomplete="email" autocapitalize="none">
       <button type="submit" id="mbtn">Enviármelo ahora</button>
@@ -3170,7 +3171,7 @@ export function magnetPage({ slug, nombre, descripcion, tipo, filename, client_n
         try {
           var r = await fetch('/api/m/descarga', { method: 'POST', headers: { 'content-type': 'application/json' },
             body: JSON.stringify({
-              slug: form.dataset.slug, email: email, nombre: form.nombre.value.trim(),
+              slug: form.dataset.slug, email: email, nombre: form.nombre.value.trim(), web: form.web ? form.web.value : '',
               utm_campaign: qs.get('utm_campaign') || '', utm_content: qs.get('utm_content') || '',
               del: qs.get('del') || ''
             }) });
@@ -3179,7 +3180,7 @@ export function magnetPage({ slug, nombre, descripcion, tipo, filename, client_n
           if (window.fbq) fbq('track', 'Lead');
           if (window.gtag) gtag('event', 'magnet_download', { campaign: qs.get('utm_campaign') || '', content: qs.get('utm_content') || '' });
           msg.className = 'msg ok';
-          msg.textContent = d.ya_registrado ? 'Ya lo tenías pedido: aquí va otra vez.' : '¡Listo! Tu descarga empieza ahora.';
+          msg.textContent = '¡Listo! Tu descarga empieza ahora.';
           form.style.display = 'none';
           setTimeout(function () { location.href = d.url; }, 900);
         } catch (e) {

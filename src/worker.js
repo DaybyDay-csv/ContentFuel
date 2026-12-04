@@ -369,6 +369,7 @@ const OUTBOUND_HOSTS = new Set([
   "api.stripe.com",
   "www.google-analytics.com", // GA4 Measurement Protocol (eventos server-side del funnel)
   "google-analytics.com",
+  "api.deepseek.com", // Agente de setting (2026-11-18): redacción de mensajes del copiloto
 ]);
 function sfFetch(url, init) {
   const u = new URL(url);
@@ -809,7 +810,7 @@ function preAnalisis(p, sc, medianaWatchMs) {
   return partes.join(" · ");
 }
 
-async function forenseCandidatas(db, clientId) {
+async function forenseCandidatas(db, env, clientId) {
   const hoy = madridToday();
   const desde = new Date(Date.parse(hoy + "T00:00:00Z") - FORENSE_DIAS * 86400000).toISOString().slice(0, 10);
   const { results } = await db.prepare(
@@ -874,8 +875,8 @@ async function forenseCandidatas(db, clientId) {
   out.sort((a, b) => (b.score_data.score - a.score_data.score) || (b.metrics.views - a.metrics.views));
   return out;
 }
-async function forenseResumen(db, clientId) {
-  const cands = await forenseCandidatas(db, clientId);
+async function forenseResumen(db, env, clientId) {
+  const cands = await forenseCandidatas(db, env, clientId);
   const pend = cands.filter((c) => !c.forense || !c.forense.aprobada).length;
   return { total: cands.length, aprobadas: cands.length - pend, pendientes: pend };
 }
@@ -1105,6 +1106,264 @@ async function ga4Event(db, env, clientId, nombre, params) {
       body: JSON.stringify({ client_id: cid, events: [{ name: nombre, params: { engagement_time_msec: 1, ...limpio } }] }),
     }).catch(() => {});
   } catch (_) { /* nunca rompe el funnel */ }
+}
+
+// ═══════════ Agente de setting (2026-11-18): copiloto sobre el árbol de Ana ═══════════
+// El árbol vive como JSON en setting_flujos.arbol (editable desde el admin). El LLM NO
+// decide la estructura: elige la siguiente rama entre las permitidas del nodo actual y
+// redacta el mensaje. v1 = copiloto: nada sale a Meta; Ana copia el texto y lo manda.
+// Fase 2 (modo 'auto') necesitará webhook de mensajes + App Review; el modelo ya lo soporta.
+const SETTING_INICIO = "saludo";
+const SETTING_PRECIOS = "999 €/mes; mínimo 3 meses = 2.997 €; 6 meses 899 €/mes; 12 meses 849 €/mes";
+const SETTING_DERIVAR = "derivar";
+
+function settingArbolDe(flujo) {
+  try { const a = JSON.parse(flujo && flujo.arbol || "{}"); return Array.isArray(a.nodos) ? a : { nodos: [] }; } catch (_) { return { nodos: [] }; }
+}
+function settingNodoDe(arbol, id) {
+  return (arbol.nodos || []).find((n) => n && n.id === id) || null;
+}
+function settingRamasDe(nodo) {
+  return Array.isArray(nodo && nodo.ramas) ? nodo.ramas.filter((r) => r && r.cuando && r.siguiente) : [];
+}
+// árbol legible para el prompt: id (tipo) · objetivo · guía · ramas
+function settingArbolTexto(flujo) {
+  const arbol = settingArbolDe(flujo);
+  return arbol.nodos.map((n) => {
+    const ramas = settingRamasDe(n).map((r) => r.cuando + "→" + r.siguiente).join("; ");
+    return "- " + n.id + (n.tipo ? " (" + n.tipo + ")" : "") + ": " + (n.objetivo || "") +
+      (n.guia ? " || guía: " + n.guia : "") + (ramas ? " || ramas: " + ramas : "");
+  }).join("\n");
+}
+// guardarraíl de precio: si el texto habla de € solo puede usar las cifras de SETTING_PRECIOS
+function settingPrecioOk(txt) {
+  const s = String(txt || "");
+  if (s.indexOf("€") === -1) return true;
+  const permitidas = new Set(["999", "3", "2997", "6", "899", "12", "849", "90"]);
+  const nums = s.match(/\d[\d.,]*/g) || [];
+  return nums.every((x) => {
+    const limpio = x.replace(/[.,]/g, "");
+    return Number(limpio) < 100 || permitidas.has(limpio);
+  });
+}
+// llamada al LLM (DeepSeek, JSON mode). Devuelve {data} o {error}; nunca lanza.
+async function settingLLM(env, system, user) {
+  if (!env.LLM_API_KEY) return { error: "LLM_API_KEY no configurada en el worker" };
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 20000);
+  try {
+    const r = await sfFetch("https://api.deepseek.com/chat/completions", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer " + env.LLM_API_KEY },
+      body: JSON.stringify({
+        model: env.LLM_MODEL || "deepseek-chat",
+        messages: [{ role: "system", content: system }, { role: "user", content: user }],
+        response_format: { type: "json_object" },
+        temperature: 0.4,
+        max_tokens: 900,
+      }),
+      signal: ctrl.signal,
+    }).then((x) => x.json().catch(() => null)).catch(() => null);
+    const txt = r && r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content;
+    if (!txt) return { error: (r && r.error && (r.error.message || r.error.type)) || "sin respuesta del modelo" };
+    const limpio = String(txt).replace(/^\s*```(json)?/i, "").replace(/```\s*$/, "").trim();
+    return { data: JSON.parse(limpio) };
+  } catch (e) {
+    return { error: String((e && e.message) || e).slice(0, 200) };
+  } finally { clearTimeout(timer); }
+}
+function settingSystem(flujo, vars) {
+  const enlace = String((vars && vars.enlace) || "").trim();
+  const recurso = String((vars && vars.recurso) || "").trim();
+  return [
+    "Eres el responsable de setting de content.fuel. Hablas por DM de Instagram con dueños de marcas personales (coaches, consultores, servicios profesionales) que han comentado una palabra clave para recibir un recurso.",
+    "",
+    "TONO (manda sobre todo): " + (String(flujo.tono || "").trim() || "Cercano, directo, de tú. Frases cortas. Educas, no mandas. Nada de jerga de agencia ni de gurú."),
+    "",
+    "CONTEXTO DE NEGOCIO: " + (String(flujo.contexto || "").trim() || "content.fuel se encarga de estrategia, guiones, edición y planificación; el cliente solo graba. Oferta: " + SETTING_PRECIOS + "."),
+    "",
+    "RECURSO QUE HA PEDIDO: " + (recurso || "el recurso de la palabra clave") + ".",
+    "ENLACE DEL RECURSO: " + (enlace ? enlace + " — cuando toque entregarlo, escribe esta URL tal cual." : "no disponible en este contexto. Si la guía del nodo menciona un enlace, di que se lo pasas a continuación y NO escribas corchetes ni placeholders."),
+    "ENLACE DEL CALENDARIO: " + (String((vars && vars.calendario) || "").trim() ? String(vars.calendario).trim() + " — úsalo cuando toque reservar." : "no disponible: si el nodo pide reservar, di que le pasas el enlace del calendario a continuación, sin corchetes."),
+    "",
+    "REGLAS DURAS:",
+    "1. UN solo mensaje por turno, máximo 350 caracteres, sin listas ni bullets.",
+    "2. UNA sola pregunta por mensaje. Nunca dos preguntas seguidas.",
+    "3. Precios: SOLO puedes decir los de este contexto: " + SETTING_PRECIOS + ". No inventes cifras, descuentos, plazos ni resultados.",
+    "4. No prometas clientes, ingresos ni viralidad. Habla de proceso y de lo que se mide.",
+    "5. Si el lead pregunta algo que no sabes, se sale del guion, pide hablar con una persona o se enfada: usa la rama \"derivar\" y dilo con naturalidad.",
+    "6. No repitas la pregunta anterior con otras palabras ni vuelvas a preguntar algo que el lead ya respondió; avanza.",
+    "7. Español de tú. Sin emojis salvo que el lead los use primero.",
+    "8. Trabajas nodo a nodo: solo puedes preguntar lo del nodo actual o lo del destino inmediato de la rama que elijas. Nunca saltes más de un nodo.",
+    "",
+    "Devuelve SOLO este JSON:",
+    "{\"reply\": \"texto exacto del mensaje\", \"nodo\": \"id del nodo\", \"rama\": \"etiqueta o vacío\", \"datos\": {\"campo\": \"valor\"}, \"confianza\": 0.0}",
+    "· nodo: OBLIGATORIO. Es el nodo del que trata la PREGUNTA que estás haciendo en reply. Si tu reply ya pregunta lo del nodo destino, pon el destino; si sigues preguntando lo del nodo actual, repite el actual.",
+    "· rama: si el último mensaje del lead responde a la pregunta del nodo actual, copia EXACTAMENTE una de las etiquetas de RAMAS PERMITIDAS; si no, deja \"\".",
+    "· datos: solo lo que el lead haya dicho de verdad, sin inventar. Claves útiles: nombre, publica, dificultad, objetivo, servicio, rango_precio, inversion, objecion, reserva.",
+    "· confianza: 0-1, qué seguro estás de la rama elegida. Si es baja, el sistema derivará a una persona.",
+  ].join("\n");
+}
+function settingUserPrompt(arbol, nodo, ramas, historial, entrada, datos) {
+  const hist = (historial || []).slice(-20).map((m) => (m.direccion === "in" ? "LEAD: " : "AGENTE: ") + String(m.texto || "").slice(0, 600)).join("\n");
+  const destinos = ramas.length
+    ? ramas.map((r) => {
+        const n = settingNodoDe(arbol, r.siguiente);
+        return "- " + r.cuando + " → " + r.siguiente + (n ? " · objetivo: " + (n.objetivo || "") + " · pregunta: " + (n.guia || "") : "");
+      }).join("\n")
+    : "(nodo final: no hay destino)";
+  return [
+    "NODO ACTUAL: " + nodo.id + " — " + (nodo.objetivo || ""),
+    "PREGUNTA QUE TOCA HACER AHORA: " + (nodo.guia || "(sin guía)"),
+    "",
+    "RAMAS PERMITIDAS Y DESTINOS:",
+    destinos,
+    "",
+    "Datos ya recogidos: " + JSON.stringify(datos || {}),
+    "",
+    "CONVERSACIÓN HASTA AHORA:",
+    hist || "(vacía)",
+    "",
+    "ÚLTIMO MENSAJE DEL LEAD: " + String(entrada || "").slice(0, 1200),
+    "",
+    "Decide en este orden:",
+    "1) ¿El último mensaje del lead RESPONDE a la pregunta del nodo actual?",
+    "   · SÍ → elige la rama (copia su etiqueta) y escribe el reply haciendo la pregunta del NODO DESTINO.",
+    "   · NO → rama \"\" y el reply reformula o aclara la pregunta del NODO ACTUAL (sin repetirla igual).",
+    "2) No avances más de un nodo por turno. No preguntes nada que no sea del nodo actual o del destino inmediato.",
+  ].join("\n");
+}
+// variables del flujo: link real del magnet (campaña → links) y nombre del recurso.
+// En el simulador se muestran igual que saldrían; en una conversación real el link
+// lleva ?d={interaccion} para que la descarga quede atada al DM exacto.
+async function settingVarsDe(db, env, flujo, interaccionId) {
+  const vars = {};
+  const cfg = await configGetAll(db, "setting_");
+  if (cfg.setting_calendario) vars.calendario = String(cfg.setting_calendario).trim();
+  if (!flujo || !flujo.campana_id) return vars;
+  const cp = await db.prepare("SELECT link_id, magnet_id FROM campanas WHERE id = ?").bind(flujo.campana_id).first();
+  if (cp && cp.link_id) {
+    const l = await db.prepare("SELECT slug FROM links WHERE id = ?").bind(cp.link_id).first();
+    if (l) vars.enlace = env.PUBLIC_BASE + "/l/" + l.slug + (interaccionId ? "?d=" + interaccionId : "");
+  }
+  if (cp && cp.magnet_id) {
+    const m = await db.prepare("SELECT nombre FROM magnets WHERE id = ?").bind(cp.magnet_id).first();
+    if (m) vars.recurso = m.nombre;
+  }
+  return vars;
+}
+// genera la respuesta del agente: {reply, nodo, datos, confianza, fallback?, error?}
+async function settingReply(env, flujo, nodoId, historial, entrada, datos, vars) {
+  const arbol = settingArbolDe(flujo);
+  if (!arbol.nodos.length) return { error: "El flujo no tiene árbol" };
+  const nodo = settingNodoDe(arbol, nodoId) || settingNodoDe(arbol, SETTING_INICIO) || arbol.nodos[0];
+  const ramas = settingRamasDe(nodo);
+  const r = await settingLLM(env, settingSystem(flujo, vars), settingUserPrompt(arbol, nodo, ramas, historial, entrada, datos));
+  if (r.error) return { error: r.error };
+  const d = r.data || {};
+  let reply = String(d.reply || "").trim().slice(0, 900);
+  // el enlace real se inyecta; los placeholders restantes (p. ej. el del calendario, que aún
+  // no tiene URL configurada) se limpian para no enviar corchetes.
+  const enlace = String((vars && vars.enlace) || "").trim();
+  const calendario = String((vars && vars.calendario) || "").trim();
+  if (reply.indexOf("[ENLACE") !== -1) {
+    reply = reply.replace(/\[ENLACE CALENDARIO\]/gi, calendario || "el enlace del calendario");
+    reply = reply.replace(/\[ENLACE\]/gi, enlace || "el enlace");
+    reply = reply.replace(/\s*\[ENLACE[^\]]*\]\s*/gi, " ");
+    reply = reply.replace(/\s{2,}/g, " ").replace(/\s+([.,!?])/g, "$1").trim();
+  }
+  // avance: la rama elegida manda (un salto); si el modelo salta varios nodos, se acepta
+  // cualquier id del árbol (el modelo sigue el árbol completo y a veces comprime pasos).
+  const norm = (x) => String(x || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+  const ramaLbl = norm(d.rama);
+  const idsArbol = new Set(arbol.nodos.map((n) => n.id));
+  let siguiente = nodo.id;
+  if (ramaLbl) {
+    const exacta = ramas.find((x) => norm(x.cuando) === ramaLbl);
+    const parcial = exacta || ramas.find((x) => norm(x.cuando).indexOf(ramaLbl) !== -1 || ramaLbl.indexOf(norm(x.cuando)) !== -1);
+    if (parcial) siguiente = parcial.siguiente;
+  }
+  if (siguiente === nodo.id && d.nodo) {
+    const n2 = String(d.nodo).trim();
+    if (n2 === SETTING_DERIVAR || idsArbol.has(n2)) siguiente = n2;
+  }
+  const confianza = Math.max(0, Math.min(1, Number(d.confianza) || 0));
+  const nuevos = (d.datos && typeof d.datos === "object") ? d.datos : {};
+  const datosOut = { ...(datos || {}) };
+  Object.keys(nuevos).slice(0, 12).forEach((k) => { datosOut[String(k).slice(0, 40)] = String(nuevos[k] ?? "").slice(0, 300); });
+  // guardarraíles: si el texto es inválido (vacío o precio inventado) se usa la guía del nodo;
+  // si no hay guía, se deriva a una persona. La baja confianza NO corta la conversación: se
+  // mantiene la respuesta y se marca fallback para que Ana la revise en el copiloto.
+  const invalido = !reply || !settingPrecioOk(reply);
+  const dudoso = confianza < 0.55;
+  if (invalido || dudoso) {
+    const guia = String(nodo.guia || "").replace(/[«»]/g, "").replace(/\[ENLACE[^\]]*\]/gi, "").trim();
+    if (invalido && !guia && siguiente !== SETTING_DERIVAR) {
+      return { reply: "Esto lo ve mejor una persona del equipo. ¿Te escribe Ana y lo habláis?", nodo: SETTING_DERIVAR, datos: datosOut, confianza, fallback: true };
+    }
+    return { reply: invalido ? guia : reply, nodo: siguiente, datos: datosOut, confianza, fallback: true };
+  }
+  return { reply, nodo: siguiente, datos: datosOut, confianza };
+}
+
+// intención corta por nodo (2-4 palabras): es lo que se pinta en las flechas del árbol.
+// Fuente de verdad para el backfill de flujos creados antes de existir este campo.
+const SETTING_INTENCIONES = {
+  saludo: "abrir conversación", entrega: "entregar guía", cierre_suave: "cerrar sin presión",
+  publica: "ver si publica", resultados: "¿da resultados?", freno: "qué le frena",
+  como_clientes: "cómo capta hoy", captar_ig: "abrir Instagram", nutrir: "nutrir",
+  dificultad: "descubrir dolor", visitas_sin_ventas: "¿escriben o compran?",
+  dificultad_tiempo: "¿carga producción?", dificultad_estrategia: "¿tiene cliente ideal?",
+  dificultad_constancia: "¿quiere delegar?", objetivo: "objetivo a 3 meses",
+  ahora_o_luego: "medir urgencia", seguir_guia: "cierre suave", servicio: "validar servicio",
+  recursos: "derivar a recursos", inversion: "¿invierte en delegar?", valor_sin_llamada: "valor sin llamada",
+  propuesta: "proponer llamada", objecion: "resolver objeción", calendario: "conseguir reserva",
+  reservo: "confirmar y pasar al closer", no_reservo: "recuperar reserva",
+  sin_respuesta: "cerrar respetuoso", derivar: "derivar a Ana",
+};
+function settingIntencion(n) {
+  const id = String((n && n.id) || "");
+  const propia = String((n && n.intencion) || "").trim();
+  if (propia) return propia.slice(0, 60);
+  const mapa = SETTING_INTENCIONES[id];
+  if (mapa) return mapa;
+  const obj = String((n && n.objetivo) || "").trim();
+  return obj ? obj.slice(0, 26) : "";
+}
+// Árbol v1 — transcripción literal del roadmap de Ana (Content_Fuel_Setting_Miro.svg).
+// Cada nodo: id, objetivo, guia (texto de Ana), ramas [{cuando, siguiente}], tipo.
+function settingSeedArbol() {
+  const n = (id, objetivo, guia, ramas, tipo) => ({ id, intencion: SETTING_INTENCIONES[id] || "", objetivo, guia, ramas: ramas || [], tipo: tipo || "pregunta" });
+  return { nodos: [
+    n("saludo", "Entregar la guía y abrir la conversación", "«¡Hola! ¿Quieres la guía para atraer clientes con tu contenido?»", [{ cuando: "sí", siguiente: "entrega" }, { cuando: "no", siguiente: "cierre_suave" }]),
+    n("entrega", "Entregar el enlace y preguntar si usa Instagram para conseguir clientes", "«¡Aquí la tienes! [ENLACE] ¿Utilizas Instagram para conseguir clientes?»", [{ cuando: "sí", siguiente: "publica" }, { cuando: "no", siguiente: "cierre_suave" }]),
+    n("cierre_suave", "Cerrar sin presión", "«¡Sin problema!»", [], "fin"),
+    n("publica", "Saber si publica contenido", "«¿Publicas contenido?»", [{ cuando: "sí", siguiente: "resultados" }, { cuando: "a veces", siguiente: "freno" }, { cuando: "no", siguiente: "como_clientes" }]),
+    n("resultados", "Distinguir si el contenido le trae clientes o no da resultados", "«¿Te llegan clientes o no está dando los resultados esperados?»", [{ cuando: "sí", siguiente: "dificultad" }, { cuando: "no", siguiente: "como_clientes" }]),
+    n("freno", "Entender qué le frena para publicar con constancia", "«¿Qué te frena para publicar con constancia?»", [{ cuando: "tiempo", siguiente: "dificultad_tiempo" }, { cuando: "estrategia", siguiente: "dificultad_estrategia" }, { cuando: "constancia", siguiente: "dificultad_constancia" }, { cuando: "otro", siguiente: "dificultad" }]),
+    n("como_clientes", "Saber cómo consigue clientes hoy", "«¿Cómo consigues clientes actualmente?»", [{ cuando: "recomendaciones", siguiente: "captar_ig" }, { cuando: "anuncios", siguiente: "captar_ig" }, { cuando: "prospeccion", siguiente: "captar_ig" }, { cuando: "sin negocio", siguiente: "nutrir" }]),
+    n("captar_ig", "Abrir la puerta a captar desde Instagram", "«¿Quieres captar oportunidades también desde Instagram?»", [{ cuando: "sí", siguiente: "dificultad" }, { cuando: "no", siguiente: "cierre_suave" }]),
+    n("nutrir", "Sin negocio validado: entregar guía y nutrir", "«Sigue con la guía, es el mejor punto de partida. Cuando tengas algo que vender, lo vemos.»", [], "fin"),
+    n("dificultad", "Clasificar la dificultad principal", "«¿Qué es lo que más te está costando ahora?»", [{ cuando: "visitas sin ventas", siguiente: "visitas_sin_ventas" }, { cuando: "falta tiempo", siguiente: "dificultad_tiempo" }, { cuando: "sin estrategia", siguiente: "dificultad_estrategia" }, { cuando: "poca constancia", siguiente: "dificultad_constancia" }, { cuando: "sin negocio", siguiente: "nutrir" }]),
+    n("visitas_sin_ventas", "Concretar si no le escriben o no le compran", "«¿No te escriben o no compran?»", [{ cuando: "no me escriben", siguiente: "objetivo" }, { cuando: "no compran", siguiente: "objetivo" }]),
+    n("dificultad_tiempo", "Ver si carga con toda la producción", "«¿Haces tú guiones, edición y publicación?»", [{ cuando: "sí", siguiente: "objetivo" }, { cuando: "no", siguiente: "objetivo" }]),
+    n("dificultad_estrategia", "Ver si tiene definido su cliente ideal", "«¿Tienes definido tu cliente ideal?»", [{ cuando: "sí", siguiente: "objetivo" }, { cuando: "no", siguiente: "objetivo" }]),
+    n("dificultad_constancia", "Ver si quiere publicar sin gestionar la producción", "«¿Quieres publicar sin gestionar toda la producción?»", [{ cuando: "sí", siguiente: "objetivo" }, { cuando: "no", siguiente: "objetivo" }]),
+    n("objetivo", "Concretar el objetivo a 3 meses", "«¿Qué te gustaría conseguir en los próximos 3 meses?»", [{ cuando: "más clientes", siguiente: "ahora_o_luego" }, { cuando: "más llamadas", siguiente: "ahora_o_luego" }, { cuando: "ahorrar tiempo", siguiente: "ahora_o_luego" }, { cuando: "otro", siguiente: "ahora_o_luego" }]),
+    n("ahora_o_luego", "Separar urgencia real de curiosidad", "«¿Quieres trabajarlo ahora o más adelante?»", [{ cuando: "ahora", siguiente: "servicio" }, { cuando: "uno a tres meses", siguiente: "servicio" }, { cuando: "más adelante", siguiente: "seguir_guia" }]),
+    n("seguir_guia", "Cierre respetuoso con la guía como excusa", "«Empieza por la guía y lo retomamos cuando sea prioritario.»", [], "fin"),
+    n("servicio", "Conocer servicio y rango de precio para validar encaje", "«¿Qué servicio vendes y en qué rango de precio?»", [{ cuando: "encaje", siguiente: "inversion" }, { cuando: "no encaja", siguiente: "recursos" }]),
+    n("recursos", "Recomendar recursos y no forzar llamada", "«Te paso recursos que te sirven igual. Cuando encaje, aquí estamos.»", [], "fin"),
+    n("inversion", "Comprobar si contempla invertir en delegar", "«¿Contemplas invertir en delegar contenido si la solución encaja?»", [{ cuando: "sí", siguiente: "propuesta" }, { cuando: "no", siguiente: "valor_sin_llamada" }]),
+    n("valor_sin_llamada", "Aportar valor ahora, no agendar", "«Sin problema. Quédate con la guía y te voy mandando lo que te sirva.»", [], "fin"),
+    n("propuesta", "Proponer la llamada explicando qué hacemos", "«Nos encargamos de estrategia, guiones, edición y planificación; tú grabas. ¿Vemos si encaja en una llamada?»", [{ cuando: "sí", siguiente: "objecion" }, { cuando: "no", siguiente: "cierre_suave" }]),
+    n("objecion", "Resolver la objeción antes de mandar el calendario", "«¿Qué es lo que te genera más dudas?»", [{ cuando: "precio", siguiente: "calendario" }, { cuando: "más info", siguiente: "calendario" }, { cuando: "sin tiempo", siguiente: "calendario" }, { cuando: "no interesa", siguiente: "cierre_suave" }]),
+    n("calendario", "Conseguir la reserva", "«¡Genial! Reserva aquí: [ENLACE CALENDARIO]»", [{ cuando: "reserva", siguiente: "reservo" }, { cuando: "no reserva", siguiente: "no_reservo" }, { cuando: "sin respuesta", siguiente: "sin_respuesta" }]),
+    n("reservo", "Confirmar y preparar el contexto para el closer", "«Reservado. Te llega la invitación. Llego con tu caso mirado.»", [], "fin"),
+    n("no_reservo", "Recuperar la reserva sin presionar", "«¿Pudiste ver el calendario o necesitas otro horario?»", [{ cuando: "otro horario", siguiente: "calendario" }, { cuando: "no", siguiente: "sin_respuesta" }]),
+    n("sin_respuesta", "Seguimiento limitado y cierre respetuoso", "«Te dejo tranquilo. Si lo retomas, escríbeme y lo vemos.»", [], "fin"),
+    n("derivar", "Derivar a una persona del equipo (Ana)", "«Esto lo ve mejor Ana del equipo. ¿Te escribe?»", [], "fin"),
+  ] };
 }
 
 // T3.1/T3.2 — normaliza la propuesta de referentes: { fiables:[{handle,nombre,razon?}] (1-3), mapa:[{handle,nombre}] (0-5) }
@@ -3876,7 +4135,7 @@ async function handle(req, env, ctx) {
       ).bind(id).first();
       if (!c) return err("Cliente no encontrado", 404);
       const mesa = await mesaDe(db, id);
-      const forense = await forenseResumen(db, id);
+      const forense = await forenseResumen(db, env, id);
       // feedback-escritor: reescrituras en cola del escritor (aprendizajes aplicada=0 con pieza)
       const reescP = await db.prepare(
         "SELECT COUNT(*) AS n FROM aprendizajes WHERE client_id = ? AND aplicada = 0 AND piece_id IS NOT NULL AND tipo = 'guion'"
@@ -4606,6 +4865,217 @@ async function handle(req, env, ctx) {
       }
       return err("accion: enviar | apertura-enviar | respondio | manual | followup-hecho");
     }
+
+    // ---------- Agente de setting (2026-11-18): flujos, simulador y copiloto ----------
+    // El motor vive arriba (settingReply). Aquí solo se persiste y se expone al admin.
+    // Interruptor global en app_config.setting_on: apagado = no se genera nada en conversaciones
+    // reales; el simulador sigue disponible (es una prueba, no toca a nadie).
+    function settingValidaArbol(a) {
+      if (!a || !Array.isArray(a.nodos) || !a.nodos.length) return { error: "El árbol necesita al menos un nodo" };
+      if (a.nodos.length > 60) return { error: "Máximo 60 nodos" };
+      const ids = new Set();
+      const nodos = [];
+      for (const raw of a.nodos) {
+        const id = String((raw && raw.id) || "").trim().toLowerCase();
+        if (!/^[a-z0-9_]{2,40}$/.test(id)) return { error: "id de nodo no válido: " + id };
+        if (ids.has(id)) return { error: "id repetido: " + id };
+        ids.add(id);
+        const ramas = Array.isArray(raw.ramas) ? raw.ramas.slice(0, 8).map((r) => ({
+          cuando: String((r && r.cuando) || "").trim().slice(0, 120),
+          siguiente: String((r && r.siguiente) || "").trim().toLowerCase().slice(0, 40),
+        })).filter((r) => r.cuando && r.siguiente) : [];
+        nodos.push({
+          id,
+          intencion: String((raw && raw.intencion) || "").slice(0, 60),
+          objetivo: String((raw && raw.objetivo) || "").slice(0, 300),
+          guia: String((raw && raw.guia) || "").slice(0, 1200),
+          tipo: ["pregunta", "fin", "accion"].includes(raw && raw.tipo) ? raw.tipo : "pregunta",
+          ramas,
+        });
+      }
+      for (const n of nodos) for (const r of n.ramas) {
+        if (!ids.has(r.siguiente) && r.siguiente !== SETTING_DERIVAR) return { error: "rama de " + n.id + " apunta a un nodo inexistente: " + r.siguiente };
+      }
+      return { arbol: { nodos } };
+    }
+    const SET_TONO_DEF = "Hablas como una persona del equipo, no como un bot. Español de tú, frases cortas (una o dos por mensaje). Educas, no mandas: nada de «deberías». Nada de jerga de agencia ni tono de gurú. Sin mayúsculas gritadas ni cadenas de exclamaciones. Cuando el lead cuenta algo, nómbralo antes de preguntar lo siguiente. Si no sabes algo, dilo.";
+    const SET_CTX_DEF = "content.fuel es el departamento de contenido y captación del dueño: estrategia, guiones palabra por palabra, edición, calendarización y posteo. El cliente graba 10 min/día; nosotros hacemos el resto. Oferta: 999 €/mes (mínimo 3 meses), 6 meses 899 €/mes, 12 meses 849 €/mes. ICP: dueño de marca personal con negocio facturando, que ya vende por referidos o servicios. No prometemos ingresos: medimos piezas, contactos atribuidos y clientes.";
+
+    if (method === "GET" && pathname === "/api/admin/setting") {
+      const cfg = await configGetAll(db, "setting_");
+      const { results } = await db.prepare(
+        `SELECT f.*, c.name AS client_name, cp.keyword, m.nombre AS magnet_nombre,
+                (SELECT COUNT(*) FROM setting_conversaciones v WHERE v.flujo_id = f.id AND v.es_simulacion = 0) AS conversaciones,
+                (SELECT COUNT(*) FROM setting_conversaciones v WHERE v.flujo_id = f.id AND v.estado = 'abierta' AND v.es_simulacion = 0) AS abiertas
+         FROM setting_flujos f
+         JOIN clients c ON c.id = f.client_id
+         LEFT JOIN campanas cp ON cp.id = f.campana_id
+         LEFT JOIN magnets m ON m.id = cp.magnet_id
+         ORDER BY f.id DESC LIMIT 100`
+      ).all();
+      return j({ on: cfg.setting_on === "1", calendario: cfg.setting_calendario || "", flujos: results || [] });
+    }
+    if (method === "POST" && pathname === "/api/admin/setting/on") {
+      const b = await req.json().catch(() => ({}));
+      if (b.on !== undefined) await configSet(db, "setting_on", b.on ? "1" : "0");
+      if (b.calendario !== undefined) await configSet(db, "setting_calendario", String(b.calendario).trim().slice(0, 300));
+      const cfg = await configGetAll(db, "setting_");
+      return j({ ok: true, on: cfg.setting_on === "1", calendario: cfg.setting_calendario || "" });
+    }
+    if (method === "POST" && pathname === "/api/admin/setting/flujos") {
+      const b = await req.json().catch(() => ({}));
+      const clientId = Number(b.client_id) || 0;
+      const cli = await db.prepare("SELECT id, name FROM clients WHERE id = ?").bind(clientId).first();
+      if (!cli) return err("Cliente no válido", 404);
+      let campanaId = null;
+      if (b.campana_id) {
+        const cp = await db.prepare("SELECT id FROM campanas WHERE id = ? AND client_id = ?").bind(Number(b.campana_id), clientId).first();
+        if (!cp) return err("Campaña no válida para ese cliente", 404);
+        campanaId = cp.id;
+      }
+      const v = settingValidaArbol(b.arbol || settingSeedArbol());
+      if (v.error) return err(v.error);
+      const nombre = String(b.nombre || "").trim().slice(0, 120) || (cli.name + " · setting");
+      const r = await db.prepare(
+        "INSERT INTO setting_flujos (client_id, campana_id, nombre, tono, contexto, arbol, estado, modo) VALUES (?,?,?,?,?,?,?,?)"
+      ).bind(clientId, campanaId, nombre,
+        String(b.tono || SET_TONO_DEF).slice(0, 4000), String(b.contexto || SET_CTX_DEF).slice(0, 6000),
+        JSON.stringify(v.arbol), "borrador", "copiloto").run();
+      return j({ ok: true, id: r.meta?.last_row_id });
+    }
+    const mSetF = pathname.match(/^\/api\/admin\/setting\/flujo\/(\d+)$/);
+    if (mSetF && method === "GET") {
+      const f = await db.prepare("SELECT * FROM setting_flujos WHERE id = ?").bind(Number(mSetF[1])).first();
+      if (!f) return err("Flujo no encontrado", 404);
+      // backfill de intención en flujos creados antes de que existiera el campo
+      let out = f;
+      try {
+        const a = JSON.parse(f.arbol || "{}");
+        if (Array.isArray(a.nodos)) {
+          a.nodos = a.nodos.map((n) => ({ ...n, intencion: settingIntencion(n) }));
+          out = { ...f, arbol: JSON.stringify(a) };
+        }
+      } catch (_) { out = f; }
+      return j({ flujo: out });
+    }
+    if (mSetF && method === "PATCH") {
+      const id = Number(mSetF[1]);
+      const f = await db.prepare("SELECT * FROM setting_flujos WHERE id = ?").bind(id).first();
+      if (!f) return err("Flujo no encontrado", 404);
+      const b = await req.json().catch(() => ({}));
+      const sets = [], vals = [];
+      if (b.nombre !== undefined) { sets.push("nombre = ?"); vals.push(String(b.nombre).trim().slice(0, 120) || f.nombre); }
+      if (b.tono !== undefined) { sets.push("tono = ?"); vals.push(String(b.tono).slice(0, 4000)); }
+      if (b.contexto !== undefined) { sets.push("contexto = ?"); vals.push(String(b.contexto).slice(0, 6000)); }
+      if (b.estado !== undefined) {
+        if (!["borrador", "activo", "pausado"].includes(b.estado)) return err("estado: borrador | activo | pausado");
+        sets.push("estado = ?"); vals.push(b.estado);
+      }
+      if (b.modo !== undefined) {
+        if (!["copiloto", "auto"].includes(b.modo)) return err("modo: copiloto | auto");
+        sets.push("modo = ?"); vals.push(b.modo);
+      }
+      if (b.arbol !== undefined) {
+        const v = settingValidaArbol(b.arbol);
+        if (v.error) return err(v.error);
+        sets.push("arbol = ?"); vals.push(JSON.stringify(v.arbol));
+      }
+      if (sets.length) { vals.push(id); await db.prepare("UPDATE setting_flujos SET " + sets.join(", ") + ", updated_at = datetime('now') WHERE id = ?").bind(...vals).run(); }
+      return j({ ok: true });
+    }
+    if (mSetF && method === "DELETE") {
+      const id = Number(mSetF[1]);
+      await db.prepare("DELETE FROM setting_mensajes WHERE conversacion_id IN (SELECT id FROM setting_conversaciones WHERE flujo_id = ?)").bind(id).run();
+      await db.prepare("DELETE FROM setting_conversaciones WHERE flujo_id = ?").bind(id).run();
+      await db.prepare("DELETE FROM setting_flujos WHERE id = ?").bind(id).run();
+      return j({ ok: true });
+    }
+    // Simulador: corre el árbol + LLM sin tocar nada (ni Meta ni conversaciones reales).
+    const mSetSim = pathname.match(/^\/api\/admin\/setting\/flujo\/(\d+)\/simular$/);
+    if (mSetSim && method === "POST") {
+      const f = await db.prepare("SELECT * FROM setting_flujos WHERE id = ?").bind(Number(mSetSim[1])).first();
+      if (!f) return err("Flujo no encontrado", 404);
+      const b = await req.json().catch(() => ({}));
+      const historial = Array.isArray(b.historial) ? b.historial.slice(-20).map((m) => ({ direccion: m && m.direccion === "in" ? "in" : "out", texto: String((m && m.texto) || "").slice(0, 800) })) : [];
+      const entrada = String(b.entrada || "").slice(0, 1200);
+      if (!entrada) return err("Falta el mensaje del lead");
+      const nodo = String(b.nodo || SETTING_INICIO).slice(0, 40);
+      const vars = await settingVarsDe(db, env, f, null);
+      const r = await settingReply(env, f, nodo, historial, entrada, b.datos && typeof b.datos === "object" ? b.datos : {}, vars);
+      if (r.error) return err("El agente no pudo responder: " + r.error, 502);
+      return j(r);
+    }
+    const mSetConv = pathname.match(/^\/api\/admin\/setting\/flujo\/(\d+)\/conversaciones$/);
+    if (mSetConv && method === "GET") {
+      const { results } = await db.prepare(
+        `SELECT v.*, (SELECT texto FROM setting_mensajes m WHERE m.conversacion_id = v.id ORDER BY m.id DESC LIMIT 1) AS ultimo,
+                (SELECT COUNT(*) FROM setting_mensajes m WHERE m.conversacion_id = v.id) AS mensajes
+         FROM setting_conversaciones v WHERE v.flujo_id = ? AND v.es_simulacion = 0 ORDER BY v.id DESC LIMIT 100`
+      ).bind(Number(mSetConv[1])).all();
+      return j({ conversaciones: results || [] });
+    }
+    if (method === "POST" && pathname === "/api/admin/setting/conversaciones") {
+      const b = await req.json().catch(() => ({}));
+      const flujoId = Number(b.flujo_id) || 0;
+      const f = await db.prepare("SELECT * FROM setting_flujos WHERE id = ?").bind(flujoId).first();
+      if (!f) return err("Flujo no encontrado", 404);
+      const usuario = String(b.ig_username || "").replace(/^@/, "").trim().slice(0, 120);
+      let conv = usuario ? await db.prepare(
+        "SELECT * FROM setting_conversaciones WHERE flujo_id = ? AND ig_username = ? AND estado != 'cerrada' AND es_simulacion = 0 ORDER BY id DESC LIMIT 1"
+      ).bind(flujoId, usuario).first() : null;
+      if (!conv) {
+        const r = await db.prepare(
+          "INSERT INTO setting_conversaciones (flujo_id, campana_id, interaccion_id, ig_username, nodo_id, datos, estado) VALUES (?,?,?,?,?,?, 'abierta')"
+        ).bind(flujoId, f.campana_id || null, Number(b.interaccion_id) || null, usuario, SETTING_INICIO, "{}").run();
+        conv = await db.prepare("SELECT * FROM setting_conversaciones WHERE id = ?").bind(r.meta?.last_row_id).first();
+      }
+      return j({ ok: true, conversacion: conv });
+    }
+    const mSetC = pathname.match(/^\/api\/admin\/setting\/conversacion\/(\d+)$/);
+    if (mSetC && method === "GET") {
+      const conv = await db.prepare("SELECT * FROM setting_conversaciones WHERE id = ?").bind(Number(mSetC[1])).first();
+      if (!conv) return err("Conversación no encontrada", 404);
+      const { results } = await db.prepare("SELECT * FROM setting_mensajes WHERE conversacion_id = ? ORDER BY id").bind(conv.id).all();
+      return j({ conversacion: conv, mensajes: results || [] });
+    }
+    const mSetIn = pathname.match(/^\/api\/admin\/setting\/conversacion\/(\d+)\/entrada$/);
+    if (mSetIn && method === "POST") {
+      const conv = await db.prepare("SELECT * FROM setting_conversaciones WHERE id = ?").bind(Number(mSetIn[1])).first();
+      if (!conv) return err("Conversación no encontrada", 404);
+      const cfg = await configGetAll(db, "setting_");
+      if (cfg.setting_on !== "1") return err("El agente de setting está apagado (interruptor global)", 409);
+      const f = await db.prepare("SELECT * FROM setting_flujos WHERE id = ?").bind(conv.flujo_id).first();
+      if (!f) return err("Flujo no encontrado", 404);
+      if (f.estado !== "activo") return err("El flujo está en " + f.estado + " — actívalo para conversar", 409);
+      const b = await req.json().catch(() => ({}));
+      const entrada = String(b.texto || "").slice(0, 1200);
+      if (!entrada) return err("Falta el mensaje del lead");
+      await db.prepare("INSERT INTO setting_mensajes (conversacion_id, direccion, texto, nodo_id, origen) VALUES (?, 'in', ?, ?, 'humano')")
+        .bind(conv.id, entrada, conv.nodo_id || SETTING_INICIO).run();
+      const { results: hist } = await db.prepare("SELECT direccion, texto FROM setting_mensajes WHERE conversacion_id = ? ORDER BY id").bind(conv.id).all();
+      let datos = {};
+      try { datos = JSON.parse(conv.datos || "{}"); } catch (_) { datos = {}; }
+      const vars = await settingVarsDe(db, env, f, conv.interaccion_id);
+      const r = await settingReply(env, f, conv.nodo_id || SETTING_INICIO, hist || [], entrada, datos, vars);
+      if (r.error) return err("El agente no pudo responder: " + r.error, 502);
+      const ins = await db.prepare("INSERT INTO setting_mensajes (conversacion_id, direccion, texto, nodo_id, origen) VALUES (?, 'out', ?, ?, 'llm')")
+        .bind(conv.id, r.reply, r.nodo).run();
+      const estado = r.nodo === SETTING_DERIVAR ? "derivada" : "abierta";
+      await db.prepare("UPDATE setting_conversaciones SET nodo_id = ?, datos = ?, estado = ?, ultima_actividad = datetime('now') WHERE id = ?")
+        .bind(r.nodo, JSON.stringify(r.datos || {}), estado, conv.id).run();
+      return j({ ok: true, reply: r.reply, nodo: r.nodo, datos: r.datos, confianza: r.confianza, fallback: !!r.fallback, estado, mensaje_id: ins.meta?.last_row_id });
+    }
+    const mSetClose = pathname.match(/^\/api\/admin\/setting\/conversacion\/(\d+)\/cerrar$/);
+    if (mSetClose && method === "POST") {
+      await db.prepare("UPDATE setting_conversaciones SET estado = 'cerrada', ultima_actividad = datetime('now') WHERE id = ?").bind(Number(mSetClose[1])).run();
+      return j({ ok: true });
+    }
+    const mSetSent = pathname.match(/^\/api\/admin\/setting\/mensaje\/(\d+)\/enviado$/);
+    if (mSetSent && method === "POST") {
+      await db.prepare("UPDATE setting_mensajes SET enviado = 1 WHERE id = ?").bind(Number(mSetSent[1])).run();
+      return j({ ok: true });
+    }
+
     // PATCH /api/admin/tracking {pixel_id?, ga4_id?, ga4_secret?} — ids de Meta Pixel y GA4 (la
     // landing /m/ dispara pageview+Lead+magnet_download con los ids; el secret activa los eventos
     // server-side Measurement Protocol: ig_interaction y dm_sent).
@@ -4632,7 +5102,7 @@ async function handle(req, env, ctx) {
       const clientes = [];
       const totales = { clientes: 0, piezas: 0, pendientes: 0, aprobadas: 0 };
       for (const cl of cls || []) {
-        const cands = await forenseCandidatas(db, cl.id);
+        const cands = await forenseCandidatas(db, env, cl.id);
         if (!cands.length) continue;
         const pend = cands.filter((x) => !x.forense || !x.forense.aprobada).length;
         clientes.push({
@@ -4714,7 +5184,7 @@ async function handle(req, env, ctx) {
         revisor,
       };
       const playbook = playbookConAprendizaje(c ? c.playbook : "", entrada);
-      const cands = await forenseCandidatas(db, p.client_id);
+      const cands = await forenseCandidatas(db, env, p.client_id);
       const pendientes = cands.filter((x) => !x.forense || !x.forense.aprobada).length;
       const ts = new Date().toISOString().slice(0, 19).replace("T", " ");
       const sets = ["playbook = ?"], vals = [playbook];

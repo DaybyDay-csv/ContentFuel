@@ -35,10 +35,27 @@ const ADMIN_CSS = `
   :root{--papel:#FFFCF5;--fila-nueva:#E1E9DB;--fondo-error:#F4E9DD;--naranja:#C2622A;--pond-fuerte:#1D4ED8;--pond-medio-fuerte:#60A5FA;--pond-medio:#22C55E;--pond-flojo:#F97316;--pond-tinta:#0F172A;}
   body{min-height:100vh;}
   .wrap{max-width:1460px;margin:0 auto;padding:36px 24px 90px;}
-  header.top{max-width:1460px;margin:0 auto;padding:22px 24px 0;display:flex;align-items:center;gap:12px;}
+  header.top{max-width:1460px;margin:0 auto;padding:22px 24px 0;display:flex;align-items:center;gap:12px;flex-wrap:wrap;}
   header.top .brand{display:flex;align-items:center;gap:10px;color:var(--tinta);}
   header.top .brand span{font-size:12px;font-weight:600;}
   header.top a{margin-left:auto;font-size:12px;color:var(--gris);text-decoration:none;border-bottom:1px solid var(--linea);}
+  header.top a.brand{margin-left:0;color:var(--tinta);border-bottom:none;text-decoration:none;}
+  header.top a.brand:hover span{text-decoration:underline;}
+  .shell{display:grid;grid-template-columns:224px minmax(0,1fr);gap:28px;max-width:1460px;margin:0 auto;padding:8px 24px 0;}
+  .shell .wrap{max-width:none;margin:0;padding:24px 0 90px;min-width:0;}
+  .side{position:sticky;top:12px;align-self:start;display:flex;flex-direction:column;gap:2px;padding:16px 0 24px;border-right:1px solid var(--arb-linea);min-height:calc(100vh - 120px);}
+  .side a{display:flex;align-items:center;gap:8px;padding:8px 12px 8px 10px;border-radius:8px;font-size:13px;color:var(--gris);text-decoration:none;}
+  .side a:hover{background:var(--arb-carta);color:var(--tinta);}
+  .side a[aria-current="page"]{background:var(--arb-carta);color:var(--tinta);font-weight:600;}
+  .side a:focus-visible{outline:2px solid var(--tinta);outline-offset:-2px;}
+  .side svg{flex:none;opacity:.75;}
+  @media (max-width:900px){
+    .shell{grid-template-columns:1fr;gap:0;padding:0 16px;}
+    .shell .wrap{padding:16px 0 80px;}
+    .side{position:static;flex-direction:row;align-items:center;min-height:auto;overflow-x:auto;border-right:0;border-bottom:1px solid var(--arb-linea);padding:8px 0;gap:4px;}
+    .side a{white-space:nowrap;border-radius:8px 8px 0 0;}
+    .side a[aria-current="page"]{}
+  }
   h1{font-size:30px;font-weight:400;margin:18px 0 6px;}
   .sub{font-size:11px;color:var(--gris);}
   section{border:1.5px solid var(--tinta);border-radius:12px;background:var(--papel);padding:24px 26px;margin-top:24px;}
@@ -247,6 +264,83 @@ const ADMIN_CSS = `
     .cal .pieza{font-size:10.5px;overflow:hidden;}
     .cal .pieza .st{display:none;}
   }
+  /* ── árbol de setting ───────────────────────────────────────────── */
+  :root{--arb-fondo:#FBF8F1;--arb-linea:#E0D7C6;--arb-borde:#C9BEAC;--arb-fin:#F1ECE1;--arb-peligro:#F7E6E2;--arb-tenue:#6F6250;--arb-arista:#CBBFA9;--arb-carta:#FFFDF8;--arb-knob-sombra:rgba(65,51,38,.25);}
+  .arb-lienzo{position:relative;overflow:hidden;border:1px solid var(--linea);border-radius:12px;background:var(--arb-fondo);height:620px;cursor:grab;user-select:none;touch-action:none;}
+  .arb-capa{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform;}
+  .arb-nodo{position:absolute;box-sizing:border-box;text-align:left;padding:8px 12px;border:1px solid var(--arb-linea);border-radius:10px;background:var(--arb-carta);color:var(--tinta);font:inherit;cursor:pointer;overflow:hidden;}
+  .arb-nodo:hover{border-color:var(--arb-borde);}
+  .arb-nodo:focus-visible{outline:2px solid var(--tinta);outline-offset:2px;}
+  .arb-nodo.sel{border:2px solid var(--tinta);padding:8px 12px;}
+  .arb-nodo:active{border-color:var(--tinta);}
+  .arb-nodo.esfin{background:var(--arb-fin);}
+  .arb-nodo.esderivar{background:var(--arb-peligro);}
+  .arb-nodo.huerfano{border-style:dashed;}
+  .arb-cab{display:flex;justify-content:space-between;align-items:baseline;gap:4px;}
+  .arb-id{font-family:ui-monospace,Menlo,monospace;font-size:9px;color:var(--arb-tenue);}
+  .arb-meta{font-size:9px;color:var(--arb-tenue);}
+  .arb-int{font-size:11.5px;font-weight:600;line-height:1.2;margin-top:2px;}
+  .arb-obj{font-size:9.5px;line-height:1.28;color:var(--arb-tenue);margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
+  .arb-ramas{margin-top:8px;border-top:1px solid var(--arb-linea);padding-top:4px;display:flex;flex-direction:column;gap:2px;}
+  .arb-rama{font-size:9px;line-height:1.25;color:var(--arb-tenue);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .arb-rama b{color:var(--tinta);font-weight:600;}
+  .arb-rama i{font-style:normal;color:var(--arb-borde);padding:0 4px;}
+  .arb-ctrl{position:absolute;right:12px;bottom:12px;display:flex;gap:4px;align-items:center;background:var(--arb-carta);border:1px solid var(--linea);border-radius:8px;padding:4px;}
+  /* ── fin árbol ──────────────────────────────────────────────────── */
+  /* ── página de setting ──────────────────────────────────────────── */
+  .set-page{max-width:1180px;}
+  .set-page .set-sub{font-size:12px;color:var(--gris);margin:8px 0 0;max-width:620px;line-height:1.55;}
+  .set-head{display:flex;justify-content:space-between;align-items:flex-start;gap:24px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--arb-linea);}
+  .set-head h1{font-size:26px;font-weight:400;margin:0;letter-spacing:-.01em;text-wrap:balance;}
+  .set-head-actions{display:flex;flex-direction:column;align-items:flex-end;gap:4px;}
+  .set-page section{border:1px solid var(--arb-linea);background:var(--papel);padding:20px 24px;border-radius:12px;margin-top:16px;}
+  .set-page section>h2{font-size:15px;font-weight:600;margin:0 0 4px;}
+  .set-page section>.hint{margin:0 0 12px;}
+  .set-page h3{font-size:12px;font-weight:600;margin:16px 0 8px;}
+  .set-page .hint{font-size:11px;line-height:1.5;color:var(--gris);}
+  .set-page label{font-size:10px;color:var(--arb-tenue);margin-bottom:4px;}
+  .set-page input,.set-page select,.set-page textarea{border:1px solid var(--arb-linea);background:var(--arb-carta);border-radius:8px;padding:8px 12px;font-size:13px;}
+  .set-page textarea{min-height:84px;line-height:1.5;}
+  .set-page .btn{font-size:12px;font-weight:600;padding:8px 16px;border-radius:8px;}
+  .set-page .btn:active{transform:translateY(1px);}
+  .set-page .btn.sec{background:var(--arb-carta);border:1px solid var(--arb-borde);color:var(--tinta);}
+  .set-page table{font-size:13px;}
+  .set-page th{font-size:10px;font-weight:500;color:var(--arb-tenue);padding:0 12px 8px 0;border-bottom:1px solid var(--arb-linea);}
+  .set-page td{padding:12px 12px 12px 0;border-bottom:1px solid var(--arb-linea);}
+  .set-page tr:last-child td{border-bottom:0;}
+  .set-tag{display:inline-block;font-size:10px;line-height:1;padding:4px 8px;border-radius:999px;border:1px solid var(--arb-linea);color:var(--arb-tenue);background:var(--arb-carta);}
+  .set-tag.on{border-color:var(--tinta);color:var(--tinta);}
+  .set-switch{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--arb-borde);background:var(--arb-carta);border-radius:999px;padding:8px 16px 8px 8px;font:inherit;font-size:12px;font-weight:600;color:var(--tinta);cursor:pointer;}
+  .set-switch:focus-visible{outline:2px solid var(--tinta);outline-offset:2px;}
+  .set-switch .track{width:36px;height:20px;border-radius:999px;background:var(--arb-linea);position:relative;transition:background .15s ease;}
+  .set-switch .knob{position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--arb-carta);box-shadow:0 1px 2px var(--arb-knob-sombra);transition:transform .15s ease;}
+  .set-switch[aria-pressed="true"] .track{background:var(--tinta);}
+  .set-switch[aria-pressed="true"] .knob{transform:translateX(16px);}
+  @media (prefers-reduced-motion: reduce){.set-switch .track,.set-switch .knob{transition:none;}}
+  .set-empty{border:1px dashed var(--arb-borde);border-radius:10px;padding:16px;text-align:center;color:var(--arb-tenue);font-size:12px;background:var(--arb-carta);}
+  .set-new{margin-top:16px;padding:16px;border:1px dashed var(--arb-borde);border-radius:10px;background:var(--arb-carta);}
+  .set-nodo-edit{margin-top:16px;padding:16px;border:1px solid var(--arb-linea);border-radius:12px;background:var(--arb-carta);}
+  .set-page .row.c2{grid-template-columns:1fr 1fr;}
+  .set-compact{padding:16px 24px;}
+  .set-chat{display:flex;flex-direction:column;gap:8px;padding:12px;max-height:420px;overflow:auto;background:var(--arb-carta);border:1px solid var(--arb-linea);border-radius:10px;}
+  .set-bubble{max-width:80%;padding:8px 12px;border-radius:12px;font-size:13px;line-height:1.4;}
+  .set-bubble.in{align-self:flex-start;background:var(--papel);border:1px solid var(--arb-linea);}
+  .set-bubble.out{align-self:flex-end;background:var(--tinta);color:var(--crema);}
+  .set-bubble .set-bubble-tools{margin-top:4px;font-size:10px;opacity:.85;}
+  .set-bubble .set-bubble-tools button{background:none;border:0;padding:0;color:inherit;text-decoration:underline;cursor:pointer;font:inherit;}
+  .set-datos{padding:12px;border:1px solid var(--arb-linea);border-radius:10px;background:var(--arb-carta);font-size:11px;color:var(--arb-tenue);}
+  .set-datos pre{white-space:pre-wrap;margin:8px 0 0;font-family:inherit;color:var(--tinta);}
+  @media (max-width:900px){
+    .shell{grid-template-columns:1fr;gap:0;padding:0 16px;}
+    .shell .wrap{padding:16px 0 80px;}
+    .side{position:static;flex-direction:row;align-items:center;min-height:auto;overflow-x:auto;border-right:0;border-bottom:1px solid var(--arb-linea);padding:8px 0;gap:4px;}
+    .side a{white-space:nowrap;border-radius:8px 8px 0 0;}
+    .set-page{max-width:none;}
+    .set-page section{padding:16px;overflow-x:auto;}
+    .set-page .row.c2,.set-page .row.c3,.set-page .row.c4{grid-template-columns:1fr;}
+    .set-head h1{font-size:22px;}
+  }
+  /* ── fin página de setting ──────────────────────────────────────── */
 `;
 
 const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -286,12 +380,23 @@ export function adminLoginPage() {
 export function adminPage() {
   return `${adminHead("Admin · content.fuel", ADMIN_CSS)}<body>
   <header class="top">
-    <div class="brand">${LOGO_SVG}<span>content.fuel (panel)</span></div>
+    <a class="brand" href="#" id="brandhome" title="Volver al panel">${LOGO_SVG}<span>content.fuel (panel)</span></a>
     <span id="perfilchip" class="perfilchip"></span>
     <a href="#" id="salir">Salir</a>
   </header>
-  <div class="wrap">
-    <div id="view"></div>
+  <div class="shell">
+    <aside class="side" aria-label="Secciones del panel">
+      <a href="#" data-side="panel">${ico("grafico", 16)} Panel</a>
+      <a href="#setting" data-side="setting">${ico("magnet", 16)} Agente de setting</a>
+      <a href="#mesa" data-side="mesa">${ico("check", 16)} Mesa de guiones</a>
+      <a href="#campanas" data-side="campanas">${ico("rayo", 16)} Lead Magnets</a>
+      <a href="#atribucion" data-side="atribucion">${ico("tarjeta", 16)} Atribución</a>
+      <a href="#forense" data-side="forense">${ico("ojo", 16)} Forense</a>
+      <a href="#stripe" data-side="stripe">${ico("tarjeta", 16)} Stripe</a>
+    </aside>
+    <div class="wrap">
+      <div id="view"></div>
+    </div>
   </div>
   <script>
   (function(){
@@ -314,7 +419,7 @@ export function adminPage() {
     const PLAN_LBL = { '3m': 'Trimestral, 2.997 €', '6m': 'Semestral, 5.390 €', '12m': 'Anual, 10.190 €', monthly: 'Mensual, 999 €/mes' };
     const fmtK = (n) => n >= 1000 ? (n/1000).toFixed(1).replace('.', ',') + 'k' : String(n ?? 0);
     const mb = (b) => b ? (b / 1048576).toFixed(1) + ' MB' : '—';
-    const S = { view: 'panel', cid: null, D: null, clients: [], drops: [], dirty: {}, newRows: [], nid: 0, lid: null, lead: null, verConvertidas: false, attr: null, stripe: null, mesa: null, mandos: null, forense: null };
+    const S = { view: 'panel', cid: null, D: null, clients: [], drops: [], dirty: {}, newRows: [], nid: 0, lid: null, lead: null, verConvertidas: false, attr: null, stripe: null, mesa: null, mandos: null, forense: null, set: null };
 
     async function api(path, opts) {
       if (typeof path !== 'string' || path.charAt(0) !== '/' || path.indexOf('//') !== -1) throw new Error('Ruta no permitida');
@@ -330,13 +435,14 @@ export function adminPage() {
     // Perfiles del panel (tour 06-11): todos ven TODOS los apartados; cada uno tiene su zona
     // arriba, su título y sus secciones ordenadas. Pablo = panel completo tal cual.
     const PERFILES = {
-      pablo: { nombre: 'Pablo', rol: 'gestión', titulo: 'Operación diaria', sub: 'clientes · fichas · planes · estados · métricas · drops', zona: 'Accesos rápidos', orden: ['mesa', 'camp', 'attr', 'forense', 'stripe'], primarias: 0, secciones: ['buzon', 'leads', 'clientes', 'plan', 'drops'] },
-      ana: { nombre: 'Ana', rol: 'venta', titulo: 'Tu zona, Ana', sub: 'campañas con sus aperturas y follow-ups para bajar a venta · forense para el análisis · atribución para saber qué kw renta', zona: 'Tu zona de venta', orden: ['camp', 'forense', 'attr', 'mesa', 'stripe'], primarias: 3, secciones: ['leads', 'buzon', 'clientes', 'plan', 'drops'] },
-      miguel: { nombre: 'Miguel', rol: 'producción', titulo: 'Tu zona, Miguel', sub: 'mesa de guiones para el feedback de edición · fichas y drops para la producción · campañas para los magnets del CTA', zona: 'Tu zona de producción', orden: ['mesa', 'camp', 'attr', 'forense', 'stripe'], primarias: 1, secciones: ['clientes', 'drops', 'buzon', 'leads', 'plan'] },
+      pablo: { nombre: 'Pablo', rol: 'gestión', titulo: 'Operación diaria', sub: 'clientes · fichas · planes · estados · métricas · drops', zona: 'Accesos rápidos', orden: ['setting', 'mesa', 'camp', 'attr', 'forense', 'stripe'], primarias: 0, secciones: ['buzon', 'leads', 'clientes', 'plan', 'drops'] },
+      ana: { nombre: 'Ana', rol: 'venta', titulo: 'Tu zona, Ana', sub: 'agente de setting para cualificar por DM · campañas con sus aperturas y follow-ups · atribución de qué kw renta', zona: 'Tu zona de venta', orden: ['setting', 'camp', 'forense', 'attr', 'mesa', 'stripe'], primarias: 2, secciones: ['leads', 'buzon', 'clientes', 'plan', 'drops'] },
+      miguel: { nombre: 'Miguel', rol: 'producción', titulo: 'Tu zona, Miguel', sub: 'mesa de guiones para el feedback de edición · fichas y drops para la producción · lead magnets y sus DMs del CTA', zona: 'Tu zona de producción', orden: ['mesa', 'camp', 'attr', 'forense', 'stripe'], primarias: 1, secciones: ['clientes', 'drops', 'buzon', 'leads', 'plan'] },
     };
     const NAV_DEFS = {
+      setting: ['magnet', 'Agente de setting', 'cualifica por DM con el árbol de Ana'],
       mesa: ['check', 'Mesa de guiones', 'la quincena propuesta, pieza a pieza'],
-      camp: ['grafico', 'Campañas', 'keywords IG y lead magnets'],
+      camp: ['grafico', 'Lead Magnets', 'keywords IG, recursos y DMs'],
       attr: ['rayo', 'Atribución', 'links con UTM y winners'],
       forense: ['ojo', 'Forense', 'top performers y loop de aprendizaje'],
       stripe: ['tarjeta', 'Stripe', 'setup y links'],
@@ -413,6 +519,8 @@ export function adminPage() {
       $('#navcamp').onclick = () => abrirCampanas();
       $('#navattr').onclick = () => abrirAtribucion();
       $('#navstripe').onclick = () => abrirStripe();
+      const navSet = $('#navsetting');
+      if (navSet) navSet.onclick = () => abrirSetting();
       const TIPO_LBL = { bug: ['BUG', 'var(--rojo)'], feature: ['PROPUESTA', 'var(--tinta)'], otro: ['OTRO', 'var(--gris)'], gancho: ['GANCHO', 'var(--gris)'], pieza: ['PIEZA', 'var(--gris)'], voto: ['VOTO', 'var(--gris)'] };
       const rep = (S.inbox && S.inbox.reports) || [];
       const votosAgg = ((S.inbox && S.inbox.votos) || []).map((v) => {
@@ -2417,13 +2525,13 @@ export function adminPage() {
               '<span class="tipochip" style="border-color:var(--esmeralda);color:var(--esmeralda);">' + ico('magnet') + ' ' + esc(campPieza.keyword) + '</span>' +
               '<span class="rend">magnet: ' + esc(campPieza.magnet_nombre || '') + '</span>' +
               '<span class="rend">campaña anclada · ' + (campPieza.interacciones || 0) + ' interacciones · ' + (campPieza.descargas || 0) + ' descargas</span>' +
-              '<button class="btn sec mini" id="mesa_vercamp" style="margin-left:auto;">Ver en Campañas</button>' +
+              '<button class="btn sec mini" id="mesa_vercamp" style="margin-left:auto;">Ver en Lead Magnets</button>' +
             '</div>'
           : '<div style="margin-top:16px;">' +
               '<button class="btn sec mini" id="mesa_magnet">' + ico('magnet') + ' Adjuntar Lead Magnet (crea la campaña del CTA)</button>' +
               '<div id="mesa_magnetform" style="display:none;margin-top:12px;border:1px dashed var(--linea);border-radius:10px;padding:16px;">' +
                 '<div class="row c3 mb">' +
-                  '<div><label>Lead magnet (los del cliente y los nuestros)</label><select id="mm_mag">' + (optsMagnets || '<option value="">(sin magnets, créalos en Campañas)</option>') + '</select></div>' +
+                  '<div><label>Lead magnet (los del cliente y los nuestros)</label><select id="mm_mag">' + (optsMagnets || '<option value="">(sin magnets, créalos en Lead Magnets)</option>') + '</select></div>' +
                   '<div><label>Keyword (lo que comenta el CTA del guion)</label><input id="mm_kw" placeholder="SISTEMA" style="text-transform:uppercase;"></div>' +
                   '<div><label>Autoenvío DM</label><select id="mm_auto"><option value="0">Apagado (manual, sin App Review)</option><option value="1">Encendido</option></select></div></div>' +
                 '<div class="mb"><label>Apertura (pregunta antes del recurso, opcional)</label><textarea id="mm_apertura" style="min-height:44px;" placeholder="Genial, te lo preparo. Antes, ¿qué es lo que más te está costando?"></textarea></div>' +
@@ -2563,7 +2671,7 @@ export function adminPage() {
       if (mmc) mmc.onclick = async () => {
         const kw = $('#mm_kw').value.trim(), magnetId = Number($('#mm_mag').value);
         if (!kw) return fb('#mm_fb', 'La keyword es obligatoria (es lo que comenta quien vea el vídeo)', false);
-        if (!magnetId) return fb('#mm_fb', 'Crea antes el lead magnet en Campañas → Biblioteca', false);
+        if (!magnetId) return fb('#mm_fb', 'Crea antes el lead magnet en Lead Magnets → Biblioteca', false);
         const mensajes = [];
         const apertM = $('#mm_apertura').value.trim();
         if (apertM) mensajes.push({ paso: 'apertura', texto: apertM });
@@ -2737,7 +2845,7 @@ export function adminPage() {
       const clientesOpt = S.clients.map((c) => '<option value="' + c.id + '">' + esc(c.name) + '</option>').join('');
       $('#view').innerHTML =
         '<button class="volver" id="btnvolver">← Volver al panel</button>' +
-        '<h1>Campañas</h1><div class="sub">keyword en comentarios IG → DM con el lead magnet → descarga con email (mini-chat interno)</div>' +
+        '<h1>Lead Magnets</h1><div class="sub">keyword en comentarios IG → DM con el lead magnet → descarga con email (mini-chat interno)</div>' +
         '<section><h2>Biblioteca de lead magnets</h2>' +
           '<div class="row c3 mb">' +
             '<div><label>Cliente</label><select id="mg_client">' + clientesOpt + '</select></div>' +
@@ -2763,7 +2871,7 @@ export function adminPage() {
             '<div><label>Enviar a las… (horas)</label><input id="cp_fuh" type="number" min="1" max="168" value="24"></div>' +
             '<div><label>Autoenvío DM</label><select id="cp_auto"><option value="0">Apagado (manual, recomendado sin App Review)</option><option value="1">Encendido (private reply automático)</option></select></div></div>' +
           '<p><button class="btn" id="cp_new">Crear campaña + link de atribución</button></p><div class="fb" id="cp_fb"></div></section>' +
-        '<section><h2>Campañas</h2><div id="tcamp"></div><div id="camp_int"></div></section>' +
+        '<section><h2>Lead Magnets</h2><div id="tcamp"></div><div id="camp_int"></div></section>' +
         '<section><h2>Tracking de la landing /m/</h2>' +
           '<div class="row c3">' +
             '<div><label>Meta Pixel ID</label><input id="tr_pixel" placeholder="1234567890" value="' + esc(C.tracking.pixel_id || '') + '"></div>' +
@@ -2960,9 +3068,529 @@ export function adminPage() {
       cintAccion('data-cintfup', 'followup-hecho', 'Follow-up marcado como hecho');
     }
 
+    // ================= AGENTE DE SETTING (2026-11-18, árbol de Ana) =================
+    // Copiloto: el LLM elige rama y redacta; nada sale a Meta. Simulador (borrador) y
+    // conversaciones reales comparten el mismo motor del worker (/api/admin/setting/*).
+    function setChatHTML(hist, vacio, conCopiar, chatId) {
+      if (!hist || !hist.length) return '<div class="set-empty">' + esc(vacio || 'Sin mensajes todavía.') + '</div>';
+      return '<div class="set-chat"' + (chatId ? ' id="' + chatId + '"' : '') + '>' +
+        hist.map((m) => {
+          const ent = m.direccion === 'in';
+          const txt = esc(m.texto);
+          return '<div class="set-bubble ' + (ent ? 'in' : 'out') + '">' + txt +
+            (!ent && conCopiar ? '<div class="set-bubble-tools"><button data-copy="' + (m.id || 0) + '">Copiar</button>' +
+              (m.enviado ? ' · enviado' : ' · <button data-sent="' + (m.id || 0) + '">Marcar enviado</button>') + '</div>' : '') +
+            '</div>';
+        }).join('') + '</div>';
+    }
+    async function abrirSetting() {
+      S.view = 'setting'; S.cid = null; S.D = null; S.lid = null; S.lead = null;
+      S.set = { on: false, calendario: '', flujos: [], campanas: [], flujo: null, convs: [], conv: null, mensajes: [], sim: { nodo: 'saludo', hist: [], datos: {} }, arbolEdit: { nodos: [] }, selNodo: '', pan: { x: 20, y: 10, z: 0.85 }, panFlujo: null };
+      const d = await api('/api/admin/setting');
+      S.set.on = !!d.on; S.set.calendario = d.calendario || ''; S.set.flujos = d.flujos || [];
+      try { S.set.campanas = (await api('/api/admin/campanas')).campanas || []; } catch (e) { S.set.campanas = []; }
+      renderSetting();
+    }
+    function renderSetting() {
+      const st = S.set || { on: false, flujos: [], flujo: null, convs: [], mensajes: [], sim: { nodo: 'saludo', hist: [] }, arbolEdit: { nodos: [] }, selNodo: '' };
+      const f = st.flujo;
+      const clientes = (S.clients && S.clients.length) ? S.clients : [];
+      let html = '<div class="set-page">' +
+        '<div class="set-head"><div><h1>Agente de setting</h1>' +
+        '<p class="set-sub">Copiloto sobre el árbol de Ana: el agente elige la rama y redacta; tú copias y lo mandas desde Instagram. Nada se envía solo.</p></div>' +
+        '<div class="set-head-actions"><button class="set-switch" id="set_on" aria-pressed="' + (st.on ? 'true' : 'false') + '">' +
+          '<span class="track"><span class="knob"></span></span><span>' + (st.on ? 'Encendido' : 'Apagado') + '</span></button>' +
+        '<span class="hint">' + (st.on ? 'genera en conversaciones reales' : 'solo simulador') + '</span></div></div>' +
+        '<section class="set-compact"><h2>Enlace del calendario</h2><p class="hint">Se inyecta en el nodo de reserva cuando el agente manda el hueco.</p>' +
+        '<div class="row c4"><div style="grid-column:span 3;"><input id="set_cal" value="' + esc(st.calendario || '') + '" placeholder="https://cal.com/... o tu enlace de Google Appointment"></div>' +
+          '<div><button class="btn sec" id="set_cal_save">Guardar enlace</button><div class="fb" id="set_cal_fb"></div></div></div></section>';
+
+      // --- flujos ---
+      html += '<section><h2>Flujos</h2><p class="hint">Un flujo por keyword y recurso. Al abrirlo se edita el árbol y se simula.</p>' +
+        (st.flujos.length
+          ? '<table><tr><th>Flujo</th><th>Cliente</th><th>Keyword y recurso</th><th>Estado</th><th>Modo</th><th>Conversaciones</th><th></th></tr>' +
+            st.flujos.map((x) => '<tr><td><b>' + esc(x.nombre) + '</b></td><td>' + esc(x.client_name) + '</td><td>' + esc(x.keyword || '—') + (x.magnet_nombre ? '<span class="hint"> · ' + esc(x.magnet_nombre) + '</span>' : '') + '</td>' +
+              '<td><span class="set-tag' + (x.estado === 'activo' ? ' on' : '') + '">' + esc(x.estado) + '</span></td><td><span class="set-tag">' + esc(x.modo) + '</span></td><td class="rend">' + (x.abiertas || 0) + ' abiertas · ' + (x.conversaciones || 0) + '</td>' +
+              '<td><button class="btn sec mini" data-openflujo="' + x.id + '">Abrir</button> <button class="btn sec mini" data-delflujo="' + x.id + '">Borrar</button></td></tr>').join('') + '</table>'
+          : '<div class="set-empty">Sin flujos todavía. Crea el primero abajo: nace con el árbol de Ana cargado.</div>') +
+        '<div class="set-new"><div class="row c4 mb">' +
+            '<div><label>Cliente</label><select id="set_nc_client">' + clientes.map((c) => '<option value="' + c.id + '">' + esc(c.name) + '</option>').join('') + '</select></div>' +
+            '<div><label>Campaña (hereda keyword y recurso)</label><select id="set_nc_camp"><option value="">— sin campaña —</option></select></div>' +
+            '<div><label>Nombre</label><input id="set_nc_nombre" placeholder="Setting · guía captación"></div>' +
+            '<div style="align-self:end;"><button class="btn" id="set_nc_crear">Crear flujo</button></div>' +
+          '</div><div class="fb" id="set_nc_fb"></div>' +
+        '</div></section>';
+
+      // --- editor + simulador ---
+      if (f) {
+        const arbol = st.arbolEdit || { nodos: [] };
+        html += '<section><h2>Editor · ' + esc(f.nombre) + '</h2>' +
+          '<div class="row c4 mb">' +
+            '<div><label>Nombre</label><input id="set_f_nombre" value="' + esc(f.nombre) + '"></div>' +
+            '<div><label>Estado</label><select id="set_f_estado">' + ['borrador', 'activo', 'pausado'].map((e) => '<option value="' + e + '"' + (f.estado === e ? ' selected' : '') + '>' + e + '</option>').join('') + '</select></div>' +
+            '<div><label>Modo</label><select id="set_f_modo"><option value="copiloto"' + (f.modo === 'copiloto' ? ' selected' : '') + '>copiloto (manual)</option><option value="auto"' + (f.modo === 'auto' ? ' selected' : '') + '>auto (fase 2)</option></select></div>' +
+            '<div style="align-self:end;"><span class="hint">' + (st.convs || []).length + ' conversaciones</span></div>' +
+          '</div>' +
+          '<div class="mb"><label>Tono (manda sobre todo)</label><textarea id="set_f_tono" style="min-height:80px;">' + esc(f.tono || '') + '</textarea></div>' +
+          '<div class="mb"><label>Contexto de negocio (oferta, precios permitidos, ICP)</label><textarea id="set_f_contexto" style="min-height:90px;">' + esc(f.contexto || '') + '</textarea></div>' +
+          '<h3 style="margin-top:18px;">Árbol</h3>' +
+          '<p class="hint" style="margin-top:-4px;">Cada caja lleva su intención, su objetivo y las ramas que salen de ella. Clic (o Intro) en una caja para editarla abajo.</p>' +
+          '<div id="set_tree_wrap" class="arb-lienzo">' +
+            '<div id="set_tree_canvas" class="arb-capa">' + setTreeHTML(st.arbolEdit, st.selNodo) + '</div>' +
+            '<div class="arb-ctrl">' +
+              '<button class="btn sec mini" id="set_zoom_out">−</button>' +
+              '<button class="btn sec mini" id="set_zoom_fit">Ajustar</button>' +
+              '<button class="btn sec mini" id="set_zoom_in">+</button>' +
+              '<span class="hint" id="set_zoom_lbl" style="padding:0 6px;">85%</span></div>' +
+          '</div>' +
+          '<p class="hint" style="margin-top:6px;">Arrastra para mover · rueda para desplazar · ⌘/Ctrl + rueda (o los botones) para zoom</p>' +
+          '<div class="row c4" style="margin-top:10px;"><div><label>Nodo nuevo (id)</label><input id="set_nn_id" placeholder="p. ej. objecion_precio"></div>' +
+            '<div style="align-self:end;"><button class="btn sec" id="set_nn_add">+ Añadir nodo</button></div>' +
+            '<div style="grid-column:span 2;align-self:end;text-align:right;"><button class="btn" id="set_save">Guardar flujo y árbol</button></div></div>' +
+          '<div class="fb" id="set_fb" style="margin-top:8px;"></div>' +
+          '<div id="set_node_editor" class="set-nodo-edit">' + setNodeEditorHTML(st.arbolEdit, st.selNodo) + '</div>' +
+          '</section>' +
+
+          '<section><h2>Simulador</h2><p class="hint">Escribe como el lead. El agente responde con el flujo guardado, sin tocar Meta ni conversaciones reales. Itera el tono aquí antes de encenderlo.</p>' +
+          '<div class="row c2" style="align-items:start;gap:18px;">' +
+            '<div>' + setChatHTML(st.sim.hist, 'Empieza tú como lead: «hola, quiero la guía».', false, 'set_sim_chat') +
+              '<div style="display:flex;gap:8px;margin-top:10px;"><input id="set_sim_in" placeholder="Escribe como el lead…" style="flex:1;"><button class="btn" id="set_sim_send">Enviar</button></div>' +
+              '<div style="margin-top:8px;"><button class="btn sec mini" id="set_sim_reset">Reiniciar</button> <span class="hint" id="set_sim_meta">nodo: ' + esc(st.sim.nodo) + '</span></div>' +
+              '<div class="fb" id="set_sim_fb"></div></div>' +
+            '<div class="set-datos"><b>Datos recogidos</b><pre id="set_sim_datos">' + esc(JSON.stringify(st.sim.datos || {}, null, 1)) + '</pre></div>' +
+          '</div></section>';
+      }
+
+      // --- conversaciones reales ---
+      if (f) {
+        html += '<section><h2>Conversaciones (copiloto)</h2>' +
+          '<div class="row c4 mb"><div><label>Usuario de IG</label><input id="set_cv_user" placeholder="@usuario"></div>' +
+            '<div style="align-self:end;"><button class="btn sec" id="set_cv_new">Abrir conversación</button></div></div>' +
+          '<div class="fb" id="set_cv_fb"></div>' +
+          (st.convs.length
+            ? '<table><tr><th>#</th><th>Usuario</th><th>Nodo</th><th>Estado</th><th>Último</th><th></th></tr>' +
+              st.convs.map((c) => '<tr><td>' + c.id + '</td><td>' + esc(c.ig_username || '—') + '</td><td class="rend">' + esc(c.nodo_id || '') + '</td><td class="rend">' + esc(c.estado) + '</td><td>' + esc(String(c.ultimo || '').slice(0, 70)) + '</td>' +
+                '<td><button class="btn sec mini" data-opencv="' + c.id + '">Abrir</button></td></tr>').join('') + '</table>'
+            : '<p class="hint">Aún no hay conversaciones de este flujo.</p>') +
+          (st.conv ? '<div style="margin-top:16px;"><div style="display:flex;justify-content:space-between;align-items:center;"><b>Conversación #' + st.conv.id + ' · ' + esc(st.conv.ig_username || 'sin usuario') + '</b>' +
+            '<span class="hint">nodo: ' + esc(st.conv.nodo_id || '') + ' · ' + esc(st.conv.estado) + '</span></div>' +
+            '<div style="margin-top:10px;">' + setChatHTML(st.mensajes, 'Sin mensajes.', true, 'set_cv_chat') + '</div>' +
+            '<div style="display:flex;gap:8px;margin-top:10px;"><input id="set_cv_in" placeholder="Pega la respuesta del lead…" style="flex:1;"><button class="btn" id="set_cv_send">Redactar respuesta</button></div>' +
+            '<div style="margin-top:8px;"><button class="btn sec mini" id="set_cv_close">Cerrar conversación</button></div>' +
+            '<div class="fb" id="set_cv_fb2"></div></div>' : '') +
+          '</section>';
+      }
+
+      // el panel se re-renderiza en cada mensaje: conservar el scroll de la página y dejar
+      // los chats pegados al último mensaje (antes saltaban al principio)
+      html += '</div>';
+      const scrollY = window.scrollY || 0;
+      $('#view').innerHTML = html;
+      ['set_sim_chat', 'set_cv_chat'].forEach((idChat) => {
+        const el = document.getElementById(idChat);
+        if (el) el.scrollTop = el.scrollHeight;
+      });
+      window.scrollTo(0, scrollY);
+      setApplyPan();
+      // --- wiring ---
+      $('#set_on').onclick = async () => {
+        try { const r = await api('/api/admin/setting/on', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on: !S.set.on }) }); S.set.on = !!r.on; renderSetting(); }
+        catch (e) { alert(e.message); }
+      };
+      const calSave = $('#set_cal_save');
+      if (calSave) calSave.onclick = async () => {
+        calSave.disabled = true;
+        try { const r = await api('/api/admin/setting/on', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ calendario: $('#set_cal').value }) }); S.set.calendario = r.calendario || ''; fb('#set_cal_fb', 'Guardado', true); }
+        catch (e) { fb('#set_cal_fb', e.message, false); }
+        calSave.disabled = false;
+      };
+      const campSel = $('#set_nc_camp');
+      if (campSel) campSel.innerHTML = '<option value="">— sin campaña —</option>' + (st.campanas || []).map((cp) => '<option value="' + cp.id + '">' + esc(cp.client_name + ' · ' + cp.keyword) + '</option>').join('');
+      const crear = $('#set_nc_crear');
+      if (crear) crear.onclick = async () => {
+        crear.disabled = true;
+        try {
+          const r = await api('/api/admin/setting/flujos', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_id: Number($('#set_nc_client').value), campana_id: Number($('#set_nc_camp').value) || null, nombre: $('#set_nc_nombre').value }) });
+          await abrirSetting(); await abrirFlujo(r.id);
+        } catch (e) { crear.disabled = false; fb('#set_nc_fb', e.message, false); }
+      };
+      document.querySelectorAll('[data-openflujo]').forEach((b) => b.onclick = () => abrirFlujo(Number(b.dataset.openflujo)));
+      document.querySelectorAll('[data-delflujo]').forEach((b) => b.onclick = async () => {
+        if (!confirm('¿Borrar este flujo y sus conversaciones?')) return;
+        try {
+          await api('/api/admin/setting/flujo/' + b.dataset.delflujo, { method: 'DELETE' });
+          if (S.set.flujo && Number(S.set.flujo.id) === Number(b.dataset.delflujo)) S.set.flujo = null;
+          await abrirSetting();
+        } catch (e) { alert(e.message); }
+      });
+      // --- árbol visual: clic en una caja → editor del nodo ---
+      const setIds = function () { return ((S.set.arbolEdit && S.set.arbolEdit.nodos) || []).map(function (x) { return x.id; }); };
+      document.querySelectorAll('[data-node]').forEach((b) => {
+        const abrirNodo = () => {
+          setHarvest();
+          S.set.selNodo = b.dataset.node;
+          renderSetting();
+          const ed = document.getElementById('set_node_editor');
+          if (ed && ed.scrollIntoView) ed.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        };
+        b.onclick = abrirNodo;
+        b.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); abrirNodo(); } };
+      });
+      document.querySelectorAll('[data-delrama]').forEach((b) => b.onclick = () => {
+        const row = b.closest('[data-rama]');
+        if (row) row.parentNode.removeChild(row);
+      });
+      // lienzo: arrastrar para mover, rueda para desplazar, ctrl/⌘+rueda para zoom
+      const tw = document.getElementById('set_tree_wrap');
+      if (tw) {
+        let drag = false, sx = 0, sy = 0, ox = 0, oy = 0;
+        tw.addEventListener('pointerdown', (e) => {
+          if (e.target.closest('[data-node]') || e.target.closest('button')) return;
+          drag = true; sx = e.clientX; sy = e.clientY; ox = S.set.pan.x; oy = S.set.pan.y;
+          try { tw.setPointerCapture(e.pointerId); } catch (_) {}
+          tw.style.cursor = 'grabbing';
+        });
+        tw.addEventListener('pointermove', (e) => {
+          if (!drag) return;
+          S.set.pan.x = ox + (e.clientX - sx);
+          S.set.pan.y = oy + (e.clientY - sy);
+          setApplyPan();
+        });
+        const fin = (e) => {
+          if (!drag) return;
+          drag = false;
+          tw.style.cursor = 'grab';
+          try { tw.releasePointerCapture(e.pointerId); } catch (_) {}
+        };
+        tw.addEventListener('pointerup', fin);
+        tw.addEventListener('pointercancel', fin);
+        tw.addEventListener('wheel', (e) => {
+          e.preventDefault();
+          if (e.ctrlKey || e.metaKey) { setZoomTo(S.set.pan.z * (e.deltaY < 0 ? 1.1 : 0.9), e.clientX, e.clientY); return; }
+          S.set.pan.x -= e.deltaX;
+          S.set.pan.y -= e.deltaY;
+          setApplyPan();
+        }, { passive: false });
+      }
+      const zin = $('#set_zoom_in');
+      if (zin) zin.onclick = () => setZoomTo(S.set.pan.z * 1.15);
+      const zout = $('#set_zoom_out');
+      if (zout) zout.onclick = () => setZoomTo(S.set.pan.z / 1.15);
+      const zfit = $('#set_zoom_fit');
+      if (zfit) zfit.onclick = () => setFitTree();
+      const addRama = $('#set_add_rama');      if (addRama) addRama.onclick = () => {
+        const box = $('#set_ramas_box');
+        if (box) box.insertAdjacentHTML('beforeend', setRamaHTML(S.set.selNodo, { cuando: '', siguiente: '' }, setIds()));
+      };
+      const delNodo = $('#set_del_node');
+      if (delNodo) delNodo.onclick = () => {
+        const id = S.set.selNodo;
+        if (!confirm('¿Quitar el nodo ' + id + '? Las ramas que apuntaban a él se eliminan.')) return;
+        S.set.arbolEdit.nodos = S.set.arbolEdit.nodos.filter(function (x) { return x.id !== id; });
+        S.set.arbolEdit.nodos.forEach(function (x) {
+          x.ramas = (x.ramas || []).filter(function (r) { return r.siguiente !== id; });
+        });
+        S.set.selNodo = S.set.arbolEdit.nodos[0] ? S.set.arbolEdit.nodos[0].id : '';
+        renderSetting();
+      };
+      const addNodo = $('#set_nn_add');
+      if (addNodo) addNodo.onclick = () => {
+        setHarvest();
+        const id = ($('#set_nn_id').value || '').trim().toLowerCase();
+        if (!/^[a-z0-9_]{2,40}$/.test(id)) { fb('#set_fb', 'id no válido: minúsculas, números y _ (2-40)', false); return; }
+        if (setIds().indexOf(id) !== -1) { fb('#set_fb', 'ya existe un nodo con ese id', false); return; }
+        S.set.arbolEdit.nodos.push({ id: id, objetivo: '', guia: '', tipo: 'pregunta', ramas: [] });
+        S.set.selNodo = id;
+        renderSetting();
+      };
+      const guardar = $('#set_save');
+      if (guardar) guardar.onclick = async () => {
+        setHarvest();
+        guardar.disabled = true;
+        try {
+          await api('/api/admin/setting/flujo/' + S.set.flujo.id, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+            nombre: $('#set_f_nombre').value, estado: $('#set_f_estado').value, modo: $('#set_f_modo').value,
+            tono: $('#set_f_tono').value, contexto: $('#set_f_contexto').value, arbol: { nodos: S.set.arbolEdit.nodos },
+          }) });
+          fb('#set_fb', 'Guardado', true); await abrirFlujo(S.set.flujo.id);
+        } catch (e) { guardar.disabled = false; fb('#set_fb', e.message, false); }
+      };
+      const simSend = $('#set_sim_send');
+      if (simSend) simSend.onclick = async () => {
+        const inp = $('#set_sim_in'); const texto = (inp.value || '').trim(); if (!texto) return;
+        inp.value = ''; simSend.disabled = true;
+        const sim = S.set.sim;
+        sim.hist.push({ direccion: 'in', texto });
+        renderSetting();
+        fb('#set_sim_fb', 'Pensando…', true);
+        try {
+          const r = await api('/api/admin/setting/flujo/' + S.set.flujo.id + '/simular', { method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ nodo: sim.nodo, historial: sim.hist.slice(0, -1), entrada: texto, datos: sim.datos }) });
+          sim.hist.push({ direccion: 'out', texto: r.reply });
+          sim.nodo = r.nodo; sim.datos = r.datos || {};
+          renderSetting();
+          const meta = document.querySelector('#set_sim_meta');
+          if (meta) meta.textContent = 'nodo: ' + sim.nodo + ' · confianza ' + Math.round((r.confianza || 0) * 100) + '%' + (r.fallback ? ' · fallback' : '');
+          const nextIn = document.getElementById('set_sim_in');
+          if (nextIn) nextIn.focus();
+        } catch (e) { renderSetting(); fb('#set_sim_fb', e.message, false); }
+      };
+      const simReset = $('#set_sim_reset');
+      if (simReset) simReset.onclick = () => { S.set.sim = { nodo: 'saludo', hist: [], datos: {} }; renderSetting(); };
+      const cvNew = $('#set_cv_new');
+      if (cvNew) cvNew.onclick = async () => {
+        const u = ($('#set_cv_user').value || '').trim(); if (!u) return;
+        try {
+          const r = await api('/api/admin/setting/conversaciones', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ flujo_id: S.set.flujo.id, ig_username: u }) });
+          await abrirConversacion(r.conversacion.id);
+        } catch (e) { fb('#set_cv_fb', e.message, false); }
+      };
+      document.querySelectorAll('[data-opencv]').forEach((b) => b.onclick = () => abrirConversacion(Number(b.dataset.opencv)));
+      const cvSend = $('#set_cv_send');
+      if (cvSend) cvSend.onclick = async () => {
+        const inp = $('#set_cv_in'); const texto = (inp.value || '').trim(); if (!texto) return;
+        cvSend.disabled = true;
+        try {
+          const r = await api('/api/admin/setting/conversacion/' + S.set.conv.id + '/entrada', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ texto }) });
+          inp.value = ''; await abrirConversacion(S.set.conv.id);
+          fb('#set_cv_fb2', r.fallback ? 'Respuesta de respaldo (baja confianza): revísala antes de enviar' : 'Respuesta lista — cópiala y mándala por IG', true);
+          const nextCv = document.getElementById('set_cv_in');
+          if (nextCv) nextCv.focus();
+        } catch (e) { cvSend.disabled = false; fb('#set_cv_fb2', e.message, false); }
+      };
+      const cvClose = $('#set_cv_close');
+      if (cvClose) cvClose.onclick = async () => {
+        try { await api('/api/admin/setting/conversacion/' + S.set.conv.id + '/cerrar', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }); await abrirConversacion(S.set.conv.id); }
+        catch (e) { fb('#set_cv_fb2', e.message, false); }
+      };
+      document.querySelectorAll('[data-copy]').forEach((b) => b.onclick = () => {
+        const id = Number(b.dataset.copy);
+        const m = (S.set.mensajes || []).find((x) => Number(x.id) === id);
+        if (m) copiarPortapapeles(m.texto, '#set_cv_fb2');
+      });
+      document.querySelectorAll('[data-sent]').forEach((b) => b.onclick = async () => {
+        try { await api('/api/admin/setting/mensaje/' + b.dataset.sent + '/enviado', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }); await abrirConversacion(S.set.conv.id); }
+        catch (e) { fb('#set_cv_fb2', e.message, false); }
+      });
+    }
+    function setRamaHTML(nid, r, ids) {
+      const lista = (ids || []).slice();
+      if (r && r.siguiente && lista.indexOf(r.siguiente) === -1) lista.push(r.siguiente);
+      const opts = ['<option value="">— nodo destino —</option>'].concat(lista.map((i) => '<option value="' + esc(i) + '"' + ((r && r.siguiente) === i ? ' selected' : '') + '>' + esc(i) + '</option>')).join('');
+      return '<div data-rama="1" style="display:flex;gap:6px;align-items:center;margin-bottom:6px;">' +
+        '<input data-rcuando placeholder="cuando (p. ej. sí)" value="' + esc((r && r.cuando) || '') + '" style="flex:1;min-width:100px;">' +
+        '<span class="hint">→</span>' +
+        '<select data-rsiguiente style="flex:1;min-width:120px;">' + opts + '</select>' +
+        '<button class="btn sec mini" data-delrama="1" title="Quitar rama">×</button>' +
+        '</div>';
+    }
+    // --- árbol visual (nodos + flechas, layout automático por niveles) ---
+    function setIntencionDe(n) {
+      const propia = String((n && n.intencion) || '').trim();
+      if (propia) return propia;
+      const obj = String((n && n.objetivo) || '').trim();
+      return obj ? obj.slice(0, 26) : ((n && n.id) || '');
+    }
+    // El grafo no es un árbol puro: varios nodos convergen (objetivo, calendario, cierre_suave).
+    // Por eso el nivel de cada nodo es su camino más largo desde la raíz y cada nodo se dibuja UNA vez.
+    function setTreeLayout(nodos) {
+      const lista = nodos || [];
+      const byId = {};
+      lista.forEach((n) => { byId[n.id] = n; });
+      // altura por nodo: cabecera + intención + objetivo (2 líneas) + una línea por rama
+      const alto = {};
+      lista.forEach((n) => {
+        const k = (n.ramas || []).filter((r) => r && r.siguiente).length;
+        alto[n.id] = k ? 80 + 13 * k : 64;
+      });
+      // nivel topológico (camino más largo: ninguna flecha sube); los finales salen antes
+      const depth = {};
+      lista.forEach((n) => { depth[n.id] = 0; });
+      const padres = {};
+      lista.forEach((n) => { (n.ramas || []).forEach((r) => { if (!padres[r.siguiente]) padres[r.siguiente] = []; padres[r.siguiente].push(n.id); }); });
+      for (let it = 0; it < lista.length + 2; it++) {
+        let cambio = false;
+        lista.forEach((n) => {
+          (n.ramas || []).forEach((r) => {
+            if (!byId[r.siguiente]) return;
+            const d = depth[n.id] + 1;
+            if (d < lista.length && depth[r.siguiente] < d) { depth[r.siguiente] = d; cambio = true; }
+          });
+        });
+        if (!cambio) break;
+      }
+      lista.forEach((n) => {
+        if ((n.tipo || 'pregunta') !== 'fin') return;
+        const ps = padres[n.id] || [];
+        if (ps.length) depth[n.id] = Math.min.apply(null, ps.map((p) => depth[p] || 0)) + 1;
+      });
+      const niveles = {};
+      lista.forEach((n) => { const d = depth[n.id] || 0; if (!niveles[d]) niveles[d] = []; niveles[d].push(n); });
+      // hijos debajo de su padre: orden por centro de gravedad de los padres (barycenter)
+      const filas = Object.keys(niveles).map(Number).sort((a, b) => a - b).map((d) => niveles[d].slice());
+      const media = (ids, idx) => {
+        const vals = (ids || []).map((id) => idx[id]).filter((v) => v !== undefined);
+        return vals.length ? vals.reduce((s, v) => s + v, 0) / vals.length : 9999;
+      };
+      for (let it = 0; it < 6; it++) {
+        for (let i = 1; i < filas.length; i++) {
+          const prev = {}, orig = {};
+          filas[i - 1].forEach((n, ix) => { prev[n.id] = ix; });
+          filas[i].forEach((n, ix) => { orig[n.id] = ix; });
+          filas[i].sort((a, b) => (media(padres[a.id], prev) - media(padres[b.id], prev)) || (orig[a.id] - orig[b.id]));
+        }
+      }
+      const NW = 200, GX = 44, GY = 56;
+      let maxCols = 1;
+      filas.forEach((f) => { if (f.length > maxCols) maxCols = f.length; });
+      const W = maxCols * (NW + GX) + GX;
+      const pos = {};
+      let y = 12;
+      filas.forEach((fila) => {
+        let nivelH = 64;
+        fila.forEach((n) => { if (alto[n.id] > nivelH) nivelH = alto[n.id]; });
+        const rowW = fila.length * (NW + GX) - GX;
+        let x = Math.max(8, Math.round((W - rowW) / 2));
+        fila.forEach((n) => { pos[n.id] = { x: x, y: y }; x += NW + GX; });
+        y += nivelH + GY;
+      });
+      return { pos: pos, W: W, H: y, NW: NW, alto: alto, depth: depth };
+    }
+    function setTreeHTML(arbol, selId) {
+      const nodos = (arbol && arbol.nodos) || [];
+      if (!nodos.length) return '<p class="hint" style="padding:16px;">Sin nodos todavía.</p>';
+      const L = setTreeLayout(nodos);
+      const byId = {};
+      nodos.forEach((n) => { byId[n.id] = n; });
+      const raiz = byId.saludo ? 'saludo' : (nodos[0] ? nodos[0].id : '');
+      const entrantes = {};
+      nodos.forEach((n) => { (n.ramas || []).forEach((r) => { entrantes[r.siguiente] = 1; }); });
+      let paths = '';
+      nodos.forEach((n) => {
+        const a = L.pos[n.id];
+        if (!a) return;
+        (n.ramas || []).forEach((r) => {
+          const b = L.pos[r.siguiente];
+          if (!b) return;
+          const x1 = a.x + L.NW / 2, y1 = a.y + (L.alto[n.id] || 64);
+          const x2 = b.x + L.NW / 2, y2 = b.y;
+          const dy = Math.max(16, Math.round((y2 - y1) / 2));
+          // atajos (más de un nivel): trazo más tenue; el detalle queda en el tooltip
+          const salto = (L.depth[r.siguiente] || 0) - (L.depth[n.id] || 0) > 1;
+          paths += '<path d="M' + x1 + ' ' + y1 + ' C' + x1 + ' ' + (y1 + dy) + ',' + x2 + ' ' + (y2 - dy) + ',' + x2 + ' ' + y2 + '" fill="none" style="stroke:var(--arb-arista)' + (salto ? ';stroke-opacity:.45' : '') + '" stroke-width="1.2" marker-end="url(#arbArrow)"><title>' + esc(r.cuando + ' → ' + (byId[r.siguiente] ? setIntencionDe(byId[r.siguiente]) : r.siguiente)) + '</title></path>';
+        });
+      });
+      const cajas = nodos.map((n) => {
+        const p = L.pos[n.id] || { x: 8, y: 8 };
+        const tipo = n.tipo || 'pregunta';
+        const huerfano = !entrantes[n.id] && n.id !== raiz;
+        const ramas = (n.ramas || []).filter((r) => r && r.siguiente);
+        const meta = tipo === 'fin' ? 'final' : '';
+        return '<div role="button" tabindex="0" class="arb-nodo' + (n.id === selId ? ' sel' : '') + (tipo === 'fin' ? ' esfin' : '') + (n.id === 'derivar' ? ' esderivar' : '') + (huerfano ? ' huerfano' : '') + '" data-node="' + esc(n.id) + '" style="left:' + p.x + 'px;top:' + p.y + 'px;width:' + L.NW + 'px;height:' + (L.alto[n.id] || 64) + 'px;" title="' + esc(n.objetivo || '') + '">' +
+          '<div class="arb-cab"><span class="arb-id">' + esc(n.id) + '</span><span class="arb-meta">' + esc(meta) + '</span></div>' +
+          '<div class="arb-int">' + esc(setIntencionDe(n)) + '</div>' +
+          '<div class="arb-obj">' + esc(n.objetivo || '') + '</div>' +
+          (ramas.length ? '<div class="arb-ramas">' + ramas.map((r) => '<div class="arb-rama"><b>' + esc(r.cuando) + '</b><i>→</i>' + esc(byId[r.siguiente] ? setIntencionDe(byId[r.siguiente]) : r.siguiente) + '</div>').join('') + '</div>' : '') +
+          '</div>';
+      }).join('');
+      return '<div style="position:relative;width:' + L.W + 'px;height:' + L.H + 'px;">' +
+        '<svg width="' + L.W + '" height="' + L.H + '" style="position:absolute;left:0;top:0;pointer-events:none;"><defs><marker id="arbArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--arb-arista)"/></marker></defs>' + paths + '</svg>' + cajas + '</div>';
+    }
+    function setNodeEditorHTML(arbol, selId) {
+      const nodos = (arbol && arbol.nodos) || [];
+      const n = nodos.find((x) => x.id === selId);
+      if (!n) return '<p class="hint">Selecciona un nodo en el árbol para editarlo.</p>';
+      const ids = nodos.map((x) => x.id);
+      return '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;"><b class="mono">' + esc(n.id) + '</b><button class="btn sec mini" id="set_del_node">Quitar nodo</button></div>' +
+        '<div class="row c2 mb"><div><label>Intención (2-4 palabras · es lo que sale en la flecha)</label><input data-campo="intencion" value="' + esc(setIntencionDe(n)) + '" placeholder="descubrir dolor"></div>' +
+        '<div><label>Tipo</label><select data-campo="tipo">' + ['pregunta', 'fin', 'accion'].map((t) => '<option value="' + t + '"' + ((n.tipo || 'pregunta') === t ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></div></div>' +
+        '<div class="mb"><label>Objetivo (qué buscas en este paso, en una frase)</label><input data-campo="objetivo" value="' + esc(n.objetivo || '') + '"></div>' +
+        '<div class="mb"><label>Guía (el texto de Ana; el agente lo adapta al tono)</label><textarea data-campo="guia" style="min-height:70px;">' + esc(n.guia || '') + '</textarea></div>' +
+        '<div class="mb"><label>Ramas (cuando → nodo destino)</label><div id="set_ramas_box">' + ((n.ramas || []).map((r) => setRamaHTML(n.id, r, ids)).join('')) + '</div>' +
+        '<button class="btn sec mini" id="set_add_rama">+ rama</button></div>';
+    }
+    function setHarvest() {
+      if (!S.set || !S.set.arbolEdit || !S.set.selNodo) return;
+      const ed = document.getElementById('set_node_editor');
+      if (!ed) return;
+      const n = S.set.arbolEdit.nodos.find((x) => x.id === S.set.selNodo);
+      if (!n) return;
+      const ob = ed.querySelector('[data-campo="objetivo"]');
+      const gu = ed.querySelector('[data-campo="guia"]');
+      const ti = ed.querySelector('[data-campo="tipo"]');
+      const it = ed.querySelector('[data-campo="intencion"]');
+      if (it) n.intencion = it.value.trim().slice(0, 60);
+      if (ob) n.objetivo = ob.value.trim().slice(0, 300);
+      if (gu) n.guia = gu.value.trim().slice(0, 1200);
+      if (ti) n.tipo = ti.value;
+      n.ramas = Array.from(ed.querySelectorAll('[data-rama]')).map((row) => ({
+        cuando: ((row.querySelector('[data-rcuando]') || {}).value || '').trim(),
+        siguiente: ((row.querySelector('[data-rsiguiente]') || {}).value || '').trim(),
+      })).filter((r) => r.cuando && r.siguiente);
+    }
+    // --- lienzo tipo pizarra: pan con arrastre, rueda para desplazar, ctrl/⌘+rueda para zoom ---
+    function setApplyPan() {
+      const cv = document.getElementById('set_tree_canvas');
+      if (!cv || !S.set || !S.set.pan) return;
+      const p = S.set.pan;
+      cv.style.transform = 'translate(' + p.x + 'px,' + p.y + 'px) scale(' + p.z + ')';
+      const lbl = document.getElementById('set_zoom_lbl');
+      if (lbl) lbl.textContent = Math.round(p.z * 100) + '%';
+    }
+    function setZoomTo(z, cx, cy) {
+      if (!S.set || !S.set.pan) return;
+      const p = S.set.pan;
+      const wrap = document.getElementById('set_tree_wrap');
+      const rect = wrap ? wrap.getBoundingClientRect() : { left: 0, top: 0, width: 0, height: 0 };
+      const mx = (cx === undefined) ? rect.width / 2 : (cx - rect.left);
+      const my = (cy === undefined) ? rect.height / 2 : (cy - rect.top);
+      const z2 = Math.max(0.35, Math.min(2, z));
+      p.x = mx - ((mx - p.x) / p.z) * z2;
+      p.y = my - ((my - p.y) / p.z) * z2;
+      p.z = z2;
+      setApplyPan();
+    }
+    function setFitTree() {
+      const cv = document.getElementById('set_tree_canvas');
+      const wrap = document.getElementById('set_tree_wrap');
+      if (!cv || !wrap || !S.set || !S.set.pan) return;
+      const w = cv.offsetWidth || 1, h = cv.offsetHeight || 1;
+      const z = Math.max(0.3, Math.min(1.2, Math.min((wrap.clientWidth - 24) / w, (wrap.clientHeight - 24) / h)));
+      S.set.pan.z = z;
+      S.set.pan.x = Math.round((wrap.clientWidth - w * z) / 2);
+      S.set.pan.y = Math.round((wrap.clientHeight - h * z) / 2);
+      setApplyPan();
+    }
+    async function abrirFlujo(id) {
+      const [d, cv] = await Promise.all([
+        api('/api/admin/setting/flujo/' + id),
+        api('/api/admin/setting/flujo/' + id + '/conversaciones').catch(() => ({ conversaciones: [] })),
+      ]);
+      S.set.flujo = d.flujo; S.set.convs = cv.conversaciones || []; S.set.conv = null; S.set.mensajes = [];
+      try {
+        const a = JSON.parse(d.flujo.arbol || "{}");
+        S.set.arbolEdit = Array.isArray(a.nodos) ? a : { nodos: [] };
+      } catch (e) { S.set.arbolEdit = { nodos: [] }; }
+      const haySaludo = S.set.arbolEdit.nodos.some((n) => n.id === 'saludo');
+      S.set.selNodo = haySaludo ? 'saludo' : (S.set.arbolEdit.nodos[0] ? S.set.arbolEdit.nodos[0].id : '');
+      S.set.sim = { nodo: 'saludo', hist: [], datos: {} };
+      if (!S.set.pan || S.set.panFlujo !== id) { S.set.pan = { x: 20, y: 10, z: 0.85 }; S.set.panFlujo = id; }
+      S.view = 'setting';
+      renderSetting();
+    }
+    async function abrirConversacion(id) {
+      const d = await api('/api/admin/setting/conversacion/' + id);
+      S.set.conv = d.conversacion; S.set.mensajes = d.mensajes || [];
+      renderSetting();
+    }
+
     // ================= ROUTER =================
-    const NAV_ACCESOS = { mesa: 'navmesa', campanas: 'navcamp', atribucion: 'navattr', forense: 'navforense', stripe: 'navstripe' };
+    const NAV_ACCESOS = { mesa: 'navmesa', campanas: 'navcamp', atribucion: 'navattr', forense: 'navforense', stripe: 'navstripe', setting: 'navsetting' };
     function marcarNav() {
+      document.querySelectorAll('[data-side]').forEach((a) => {
+        const on = (a.dataset.side === 'panel' && !S.nav) || (a.dataset.side === S.nav);
+        if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+      });
       Object.keys(NAV_ACCESOS).forEach((v) => {
         const b = document.getElementById(NAV_ACCESOS[v]);
         if (!b) return;
@@ -2980,6 +3608,7 @@ export function adminPage() {
       else if (location.hash === '#atribucion') S.nav = 'atribucion';
       else if (location.hash === '#stripe') S.nav = 'stripe';
       else if (location.hash === '#forense') S.nav = 'forense';
+      else if (location.hash === '#setting') S.nav = 'setting';
       else S.nav = null;
       marcarNav();
       if (mL) { if (S.lid !== Number(mL[1]) || !S.lead) abrirLead(Number(mL[1])); }
@@ -2988,6 +3617,7 @@ export function adminPage() {
       else if (location.hash === '#atribucion') { if (S.view !== 'atribucion') abrirAtribucion(); }
       else if (location.hash === '#stripe') { if (S.view !== 'stripe') abrirStripe(); }
       else if (location.hash === '#forense') { if (S.view !== 'forense') abrirForense(); }
+      else if (location.hash === '#setting') { if (S.view !== 'setting') abrirSetting(); }
       else if ((location.hash || '').indexOf('#mesa') === 0) {
         const partes = (location.hash || '').split('/');
         const mid = partes[1] ? Number(partes[1]) : null;

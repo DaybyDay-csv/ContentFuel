@@ -509,3 +509,51 @@ CREATE TABLE IF NOT EXISTS magnet_leads (
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE(magnet_id, email)
 );
+
+-- ═══════════ Agente de setting (2026-11-18, árbol de Ana) ═══════════
+-- Copiloto de conversación: el árbol vive como JSON editable desde el admin y el LLM
+-- redacta cada mensaje respetando nodo, ramas y tono. v1 NO envía nada a Meta: Ana
+-- copia el mensaje y lo manda desde Instagram; el modo 'auto' queda para cuando el
+-- webhook de mensajes + App Review estén disponibles.
+CREATE TABLE IF NOT EXISTS setting_flujos (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  client_id INTEGER NOT NULL REFERENCES clients(id),
+  campana_id INTEGER REFERENCES campanas(id),   -- hereda keyword + magnet + link de atribución
+  nombre TEXT NOT NULL,
+  tono TEXT DEFAULT '',                          -- instrucciones de voz (ficha v6 condensada, editable)
+  contexto TEXT DEFAULT '',                      -- oferta, ICP, precios permitidos, casos
+  arbol TEXT NOT NULL DEFAULT '{"nodos":[]}',    -- {nodos:[{id,objetivo,guia,datos,ramas,tipo}]}
+  estado TEXT NOT NULL DEFAULT 'borrador',       -- borrador | activo | pausado
+  modo TEXT NOT NULL DEFAULT 'copiloto',         -- copiloto | auto (auto = fase 2, requiere webhook)
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_setflujo_client ON setting_flujos(client_id, created_at);
+
+CREATE TABLE IF NOT EXISTS setting_conversaciones (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  flujo_id INTEGER NOT NULL REFERENCES setting_flujos(id),
+  campana_id INTEGER,
+  interaccion_id INTEGER,                        -- campana_interacciones.id cuando nace de un comentario
+  ig_username TEXT DEFAULT '',
+  igsid TEXT DEFAULT '',                         -- fase 2: id de mensajería para envío libre
+  nodo_id TEXT DEFAULT '',                       -- nodo actual del árbol
+  datos TEXT NOT NULL DEFAULT '{}',              -- datos extraídos (servicio, precio, objeción…)
+  estado TEXT NOT NULL DEFAULT 'abierta',        -- abierta | derivada | cerrada
+  es_simulacion INTEGER NOT NULL DEFAULT 0,      -- 1 = prueba del simulador (no es un lead real)
+  ultima_actividad TEXT NOT NULL DEFAULT (datetime('now')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_setconv_flujo ON setting_conversaciones(flujo_id, created_at);
+
+CREATE TABLE IF NOT EXISTS setting_mensajes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  conversacion_id INTEGER NOT NULL REFERENCES setting_conversaciones(id),
+  direccion TEXT NOT NULL,                       -- in (lead) | out (agente/Ana)
+  texto TEXT NOT NULL,
+  nodo_id TEXT DEFAULT '',
+  origen TEXT NOT NULL DEFAULT 'llm',            -- llm | humano | sistema
+  enviado INTEGER NOT NULL DEFAULT 0,            -- 1 = Ana ya lo copió y lo mandó desde IG (copiloto)
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_setmsg_conv ON setting_mensajes(conversacion_id, id);

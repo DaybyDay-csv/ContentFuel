@@ -60,6 +60,29 @@ Secrets en el Worker: `ADMIN_CODE` (panel interno), `N8N_KEY` (hook). Para el bo
 "Hablar con Pablo", cambia `[vars].PABLO_CONTACT` en `wrangler.toml`
 (p. ej. `https://wa.me/346…`) y re-despliega.
 
+### Mini-chat: operar
+
+Validación pre-deploy (obligatoria antes de `wrangler deploy`):
+
+```bash
+npm run validate   # node --check de los 7 módulos de src/ + node:vm de los <script>
+                   # inline de las 11 variantes de página + chequeos legales
+```
+
+Migraciones (cadena numerada, cada fichero registra solo su propio nombre en `_migraciones`;
+el runner comprueba y aplica lo que falte, en orden):
+
+```bash
+npm run migra      # sh scripts/migra.sh
+```
+
+`migrations/0000_baseline.sql` es copia literal de `schema.sql` (no-op en producción: sirve
+para reproducir la base en un entorno nuevo); `0001_setting.sql` es el agente de setting.
+
+Secrets: se fijan con `wrangler secret put` (nunca en el repo). Los exports de n8n que se
+versionan llevan `REDACTED_n8n_api_key_prod` en el header `X-API-KEY`; la clave real se pega
+solo en la UI de n8n al importar el workflow.
+
 ## Pendientes
 
 - **Nombre del producto:** cambiar `routes[0].pattern` + `PUBLIC_BASE` en

@@ -1,0 +1,9 @@
+{
+  "name": "portal-contenido",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "validate": "node scripts/validate.mjs",
+    "migra": "sh scripts/migra.sh"
+  }
+}

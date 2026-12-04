@@ -39,7 +39,7 @@
           "parameters": [
             {
               "name": "X-API-KEY",
-              "value": "947a4355b9c5d89c86d952a273d2b1d66f1ac3b825b37f2d19f133a993ca1527"
+              "value": "REDACTED_n8n_api_key_prod"
             }
           ]
         }
@@ -124,7 +124,7 @@
           "parameters": [
             {
               "name": "X-API-KEY",
-              "value": "947a4355b9c5d89c86d952a273d2b1d66f1ac3b825b37f2d19f133a993ca1527"
+              "value": "REDACTED_n8n_api_key_prod"
             }
           ]
         }

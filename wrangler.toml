@@ -33,4 +33,7 @@ send_email = [{ name = "SEND_EMAIL" }]
 [vars]
 PUBLIC_BASE = "https://content-fuel.com"
 PABLO_CONTACT = "https://wa.me/34644387715"
-# SECRET (ADMIN_CODE, N8N_KEY): se fijan con `wrangler secret put`
+# Agente de setting (2026-11-18): modelo del copiloto. La key va como SECRET:
+#   wrangler secret put LLM_API_KEY
+LLM_MODEL = "deepseek-chat"
+# SECRET (ADMIN_CODE, N8N_KEY, LLM_API_KEY): se fijan con `wrangler secret put`

@@ -1,0 +1,71 @@
+{
+  "id": "CfMiniChatLectura001",
+  "name": "content.fuel MiniChat — lectura de audiencia",
+  "nodes": [
+    {
+      "name": "Cada 15 min",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -460,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "id": "c1d2e3f4-0003-4a1b-9c1d-000000000003"
+    },
+    {
+      "name": "Leer audiencia",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -240,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://content-fuel.com/api/hooks/audiencia-run",
+        "options": {
+          "timeout": 120000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-KEY",
+              "value": "REPLACE_AT_IMPORT"
+            }
+          ]
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "id": "c1d2e3f4-0004-4a1b-9c1d-000000000004"
+    }
+  ],
+  "connections": {
+    "Cada 15 min": {
+      "main": [
+        [
+          {
+            "node": "Leer audiencia",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "_nota": "F2: cada 15 min → POST /api/hooks/audiencia-run (rotación de 3 clientes por pase, cursor por media en audiencia_cursor). El header X-API-KEY lleva el placeholder REPLACE_AT_IMPORT: el valor real NUNCA vive en el repo. Al importar en la VM (pablo-dev-vm, puerto 5679) se pega la clave en la UI, o se referencia {{ $env.N8N_KEY }}. Sin token de IG en ninguna parte: el Worker descifra el suyo y lee por su cuenta."
+}

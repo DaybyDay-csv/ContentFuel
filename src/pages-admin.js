@@ -1380,7 +1380,8 @@ export function adminPage() {
         ar.disabled = true; ar.textContent = 'Leyendo…';
         try {
           const r = await api('/api/admin/client/' + S.cid + '/audiencia-read', { method: 'POST' });
-          fb('#aud_fb', 'Leídos ' + r.leidos + ' comentario(s) de ' + r.media + ' posts (' + r.nuevas + ' nuevos).', true);
+          if (!r.ok) throw new Error(r.error || 'La lectura no respondió');
+          fb('#aud_fb', 'Leídos ' + r.leidos + ' comentario(s) (' + (r.señales || 0) + ' nuevos).', true);
           await abrirFicha(S.cid);
         } catch (e) { fb('#aud_fb', e.message, false); ar.disabled = false; ar.innerHTML = ico('refresco') + ' Leer comentarios ahora'; }
       };

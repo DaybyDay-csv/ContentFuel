@@ -1103,6 +1103,105 @@ async function intentarPrivateReply(db, env, interaccionId, modo = "entrega", vi
   return { error: r.error, status: 502 };
 }
 
+// Port de syncComments (repo/fewchat-upstream/src/comment_sync.ts:23-75) a multi-cliente:
+// por media, lee páginas nuevas (hasta 5) hasta llegar a la marca de agua (solape 10 min por si
+// los relojes difieren), filtra lo caducado (>7 días) y guarda la marca. Un vídeo viral ya no
+// deja comentarios 51+ fuera (arreglo de inesta-02/motor-dm-04/infra-02).
+const LECTURA_SOLAPE_MS = 10 * 60 * 1000;
+async function leerAudienciaCliente(db, env, clientId, token, maxComentarios = 300) {
+  const mediaMap = new Map();
+  const sp = await db.prepare("SELECT ig_media_id FROM social_posts WHERE client_id = ? AND ig_media_id != '' AND status = 'published' ORDER BY id DESC LIMIT 25").bind(clientId).all();
+  for (const p of sp.results || []) mediaMap.set(p.ig_media_id, { id: p.ig_media_id, comments_count: -1, ts: "" });
+  const rMedia = await sfFetch(`https://graph.instagram.com/v21.0/me/media?fields=id,timestamp,comments_count&limit=25&access_token=${encodeURIComponent(token)}`)
+    .then((x) => x.json()).catch(() => null);
+  if (!rMedia || rMedia.error) {
+    const e = (rMedia && rMedia.error) || {};
+    if (String(e.code) === "190") { // credencial muerta: sí apaga la cuenta (hoy CUALQUIER fallo la apagaba — ingesta-06)
+      await db.prepare("UPDATE social_accounts SET status = 'caducada', updated_at = datetime('now') WHERE client_id = ? AND platform = 'instagram'").bind(clientId).run();
+      return { ok: false, fatal: true, error: String(e.message || "token inválido").slice(0, 200) };
+    }
+    // 429/613/5xx/red: transitorio — no se toca el estado; el próximo pase reintenta
+    return { ok: false, fatal: false, error: String(e.message || "sin respuesta de Meta").slice(0, 200) };
+  }
+  for (const m of rMedia.data || []) {
+    const cur = mediaMap.get(m.id);
+    if (cur) { cur.comments_count = m.comments_count || 0; cur.ts = m.timestamp || ""; }
+    else mediaMap.set(m.id, { id: m.id, comments_count: m.comments_count || 0, ts: m.timestamp || "" });
+  }
+  const comentarios = []; let leidos = 0, caducados = 0, señales = 0;
+  const limiteTs = new Date(Date.now() - 7 * 86400000).toISOString();
+  // Presupuesto de subrequests por pase: 60 fetch como máximo (cada página de comentarios es 1).
+  // Sin esto, 50 media × 5 páginas = 250 fetch por cliente; con 3 clientes el pase se corta solo.
+  let presupuesto = 60;
+  // Arranque «desde ahora» (port de comment_sync.ts:29-34): el primer pase de un cliente NO
+  // reencola lo comentado en los últimos 7 días que nadie vio; fija la marca en este instante y
+  // empieza a leer en el siguiente. Evita un primer drenaje masivo al activar F2.
+  const st = await db.prepare("SELECT ultima_lectura FROM audiencia_cliente WHERE client_id = ?").bind(clientId).first();
+  const primerPase = !st;
+  let mediaProcesados = 0;
+  for (const m of mediaMap.values()) {
+    if (m.comments_count === 0) continue;
+    if (presupuesto <= 0 || mediaProcesados >= 25) break;
+    mediaProcesados++;
+    const cur = await db.prepare("SELECT leido_hasta FROM audiencia_cursor WHERE client_id = ? AND ig_media_id = ?").bind(clientId, m.id).first();
+    if (primerPase) {
+      await db.prepare(
+        `INSERT OR IGNORE INTO audiencia_cursor (client_id, ig_media_id, leido_hasta, actualizado) VALUES (?,?,?,datetime('now'))`
+      ).bind(clientId, m.id, new Date().toISOString().replace("T", " ").slice(0, 19)).run();
+      continue; // este pase solo siembra marcas; el siguiente ya lee
+    }
+    const desdeMs = cur?.leido_hasta ? new Date(cur.leido_hasta.replace(" ", "T") + "Z").getTime() - LECTURA_SOLAPE_MS : 0;
+    let url = `https://graph.instagram.com/v21.0/${m.id}/comments?fields=id,text,timestamp,username,like_count,parent_id&limit=50&access_token=${encodeURIComponent(token)}`;
+    // Corrección de revisión (F2): la marca arranca en la marca guardada, NUNCA en desdeMs
+    // (marca−10 min). Si arrancase en desdeMs, cada pase regrabaría la marca hacia atrás y el
+    // comentario más nuevo se re-contaba siempre: «la 2ª pasada da leidos:0» no se cumplía.
+    let maxTs = cur?.leido_hasta ? cur.leido_hasta.replace(" ", "T") + "Z" : "";
+    let falloPagina = false;
+    for (let pagina = 0; pagina < 5 && url && presupuesto > 0; pagina++) {
+      presupuesto--;
+      const rc = await sfFetch(url).then((x) => x.json()).catch(() => null);
+      if (!rc || rc.error) { falloPagina = true; break; } // fallo de ESTA media: se registra, no tumba el pase (ingesta-11)
+      let viejo = false;
+      for (const c of rc.data || []) {
+        const at = c.timestamp ? Date.parse(c.timestamp) : NaN;
+        if (!Number.isFinite(at)) continue;
+        if (desdeMs && at < desdeMs) { viejo = true; continue; }
+        if (at > (Date.parse(maxTs) || 0)) maxTs = c.timestamp;
+        if (at < Date.parse(limiteTs)) { caducados++; continue; } // fuera de la ventana de private reply
+        // Señales: se MANTIENE el escritor de audiencia_senales (hoy en worker.js:3998) porque de
+        // ellas viven la etapa «audiencia» del pipeline (worker.js:2747) y dos vistas del panel
+        // (worker.js:3081 y :3687). Retirar «Qué pide tu audiencia» sería un cambio posterior.
+        const sig = await db.prepare(
+          "INSERT OR IGNORE INTO audiencia_senales (client_id, fuente, id_externo, media_ref, autor, texto, likes, publicado_ts) VALUES (?,?,?,?,?,?,?,?)"
+        ).bind(clientId, "comment", String(c.id), String(m.id), String(c.username || "").slice(0, 120),
+               String(c.text || "").slice(0, 2000), Number(c.like_count) || 0, String(c.timestamp || "").slice(0, 40)).run();
+        // Solo los comentarios NUEVOS cuentan como leídos (el solape de 10 min relee por si los
+        // relojes difieren, pero no debe re-contarlos): así una pasada sin novedades da leidos:0.
+        if (sig.meta && sig.meta.changes) { señales++; leidos++; }
+        comentarios.push({ id_externo: c.id, media_ref: m.id, autor: c.username || "", texto: c.text || "",
+                           likes: c.like_count || 0, comentario_ts: String(c.timestamp).slice(0, 19) });
+        if (leidos >= maxComentarios) { url = null; break; }
+      }
+      if (viejo || leidos >= maxComentarios) { url = null; break; }
+      // paging.next es una URL ABSOLUTA https de graph.instagram.com: se pasa tal cual (sfFetch la
+      // valida contra OUTBOUND_HOSTS, worker.js:367). Recortarla dejaría una URL relativa y
+      // sfFetch lanzaría «Invalid URL» — fewchat la re-prefija en su graph(); nosotros no hace falta.
+      url = (rc.paging && rc.paging.next) ? rc.paging.next : null;
+    }
+    if (maxTs) await db.prepare(
+      `INSERT INTO audiencia_cursor (client_id, ig_media_id, leido_hasta, actualizado) VALUES (?,?,?,datetime('now'))
+       ON CONFLICT(client_id, ig_media_id) DO UPDATE SET leido_hasta = excluded.leido_hasta, actualizado = datetime('now')`
+    ).bind(clientId, m.id, maxTs.replace("T", " ").slice(0, 19)).run();
+    if (falloPagina) await aviso(db, clientId, null, `Lectura de comentarios falló en media ${m.id} — se reintentará en el próximo pase`);
+    if (leidos >= maxComentarios) break;
+  }
+  await db.prepare(
+    `INSERT INTO audiencia_cliente (client_id, ultima_lectura, ultimo_error) VALUES (?, datetime('now'), '')
+     ON CONFLICT(client_id) DO UPDATE SET ultima_lectura = datetime('now'), ultimo_error = ''`
+  ).bind(clientId).run();
+  return { ok: true, leidos, caducados, señales, comentarios, primerPase };
+}
+
 // matching de keywords sobre comentarios NUEVOS (idempotente por comentario+campaña). Lo llaman
 // las dos rutas de ingesta. Solo ENCOLA: el envío lo hace drainColaDM (cron n8n /api/hooks/dm-run).
 async function procesarCampañas(db, env, clientId, comentarios) {
@@ -1998,14 +2097,22 @@ async function handle(req, env, ctx) {
       return new Response("<meta charset='utf-8'><body style='font-family:Helvetica,Arial;background:#FAF8F3;padding:40px;'><h2>OAuth todavía no configurado</h2><p>Faltan las variables IG_APP_ID e IG_APP_SECRET — se activan cuando la app de Meta tenga el producto Instagram + Business Login aprobado (App Review). Mientras tanto, usa la ruta manual: token largo en la ficha del cliente.</p></body>", { headers: { "content-type": "text/html; charset=utf-8" } });
     }
     const redirect = `${baseDe(req, env)}/api/ig/callback`;
-    const state = `${randHex(8)}.${clientId}`;
+    // F2: el MISMO nonce va en la cookie y como PREFIJO del state (si se generan dos valores
+    // distintos, el callback compara 8 hex con 16 hex y TODA conexión acaba en 400 — el patrón
+    // bueno es el de fewchat: mismo valor en cookie y state, index.ts:183-187 y :193-194).
+    const nonce = randHex(16);
+    const state = `${nonce}.${clientId}`;
     const auth = new URL("https://www.instagram.com/oauth/authorize");
     auth.searchParams.set("client_id", env.IG_APP_ID);
     auth.searchParams.set("redirect_uri", redirect);
     auth.searchParams.set("response_type", "code");
     auth.searchParams.set("scope", "instagram_business_basic,instagram_business_content_publish,instagram_business_manage_insights,instagram_business_manage_comments,instagram_business_manage_messages");
     auth.searchParams.set("state", state);
-    return new Response(null, { status: 302, headers: { location: auth.toString() } });
+    // cookie de 15 min que el callback exige (port del STATE_COOKIE de fewchat, index.ts:158-188)
+    return new Response(null, { status: 302, headers: {
+      location: auth.toString(),
+      "set-cookie": `ig_state=${nonce}; Path=/api/ig; HttpOnly; Secure; SameSite=Lax; Max-Age=900`,
+    } });
   }
   if (method === "GET" && pathname === "/api/ig/callback") {
     const u = new URL(req.url);
@@ -2013,7 +2120,11 @@ async function handle(req, env, ctx) {
     const clientId = Number((u.searchParams.get("state") || ".0").split(".").pop());
     // state pinning: solo el navegador con sesión válida que inició la conexión puede completarla
     const s = await session(db, req);
-    const html = (msg, ok) => new Response(`<meta charset='utf-8'><body style='font-family:Helvetica,Arial;background:#FAF8F3;color:#14131A;padding:40px;max-width:560px;margin:0 auto;'><h2>${ok ? "Instagram conectada" : "No se pudo conectar"}</h2><p>${msg}</p><p><a href='${s && s.role === "admin" ? "/admin" : "/app#funcionalidades"}'>Volver al portal</a></p></body>`, { status: ok ? 200 : 400, headers: { "content-type": "text/html; charset=utf-8" } });
+    const html = (msg, ok, extra) => new Response(`<meta charset='utf-8'><body style='font-family:Helvetica,Arial;background:#FAF8F3;color:#14131A;padding:40px;max-width:560px;margin:0 auto;'><h2>${ok ? "Instagram conectada" : "No se pudo conectar"}</h2><p>${msg}</p><p><a href='${s && s.role === "admin" ? "/admin" : "/app#funcionalidades"}'>Volver al portal</a></p></body>`, { status: ok ? 200 : 400, headers: { "content-type": "text/html; charset=utf-8", ...(extra || {}) } });
+    // F2: el state debe empezar por el nonce de la cookie de un solo uso (antes de canjear el code)
+    const expectedNonce = (req.headers.get("Cookie") || "").match(/(?:^|;\s*)ig_state=([^;]+)/)?.[1];
+    const [nonceState] = (u.searchParams.get("state") || "").split(".");
+    if (!expectedNonce || !nonceState || nonceState !== expectedNonce) return html("Conexión expirada o abierta en otra pestaña — empieza de nuevo", false);
     if (!code || !clientId) return html("Faltan el código o el cliente en el callback (state).", false);
     if (!s) return html("Tu sesión ha caducado — entra de nuevo en el portal y vuelve a pulsar «Conectar Instagram».", false);
     if (s.role === "client" && Number(s.subject.split(":")[1]) !== clientId) return html("La sesión no coincide con la cuenta que se está conectando.", false);
@@ -2030,6 +2141,12 @@ async function handle(req, env, ctx) {
     const expIso = ll && ll.expires_in ? new Date(Date.now() + ll.expires_in * 1000).toISOString().slice(0, 10) : new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10);
     const uid = String(tk.user_id);
     const prof = await sfFetch(`https://graph.instagram.com/v21.0/${uid}?fields=username&access_token=${encodeURIComponent(token)}`).then((r) => r.json()).catch(() => null);
+    // F2: permiso de mensajería comprobado con una sonda de 1 mensaje ANTES de guardar. Si falta,
+    // la cuenta se guarda 'activa' PERO se avisa (el private reply de la cadena no funcionaría).
+    const probe = await sfFetch(`https://graph.instagram.com/v21.0/me/messages?fields=id&limit=1&access_token=${encodeURIComponent(token)}`)
+      .then((r) => r.json()).catch(() => null);
+    const pe = probe && probe.error;
+    const sinMensajeria = pe && (pe.type === "OAuthException" || String(pe.code) === "10" || String(pe.code) === "200");
     await db.prepare(
       `INSERT INTO social_accounts (client_id, platform, ig_user_id, username, token_enc, token_exp, status)
        VALUES (?,?,?,?,?,?, 'activa')
@@ -2037,7 +2154,9 @@ async function handle(req, env, ctx) {
          username = excluded.username, token_enc = excluded.token_enc, token_exp = excluded.token_exp,
          status = 'activa', updated_at = datetime('now')`
     ).bind(clientId, "instagram", uid, (prof && prof.username) || "", await encryptToken(env, token), expIso).run();
-    return html(`Cuenta <b>@${(prof && prof.username) || uid}</b> conectada. Caduca el ${expIso} — el portal te avisará antes.`, true);
+    if (sinMensajeria) await aviso(db, clientId, null, "cuenta conectada SIN permiso de mensajería — revisar Advanced Access en Meta");
+    return html(`Cuenta <b>@${(prof && prof.username) || uid}</b> conectada. Caduca el ${expIso} — el portal te avisará antes.`, true,
+      { "set-cookie": "ig_state=; Path=/api/ig; Max-Age=0; HttpOnly; Secure; SameSite=Lax" });
   }
 
   // ---------- OAuth YouTube long-form (F4, PLAN-YOUTUBE-LARGO) ----------
@@ -2479,6 +2598,11 @@ async function handle(req, env, ctx) {
   // cuenta + los posts que publicamos nosotros), con comments_count para saltar los vacíos.
   if (method === "GET" && pathname === "/api/hooks/audiencia-cola") {
     if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    // F2: retirado por defecto — este endpoint entregaba el token descifrado a n8n y rompía la
+    // promesa «el token no sale del Worker». El rollback puntual se hace con
+    // app_config.legacy_audiencia_cola = '1' (ver 03-CAMBIOS-EXACTOS §C2.2).
+    const legacy = await db.prepare("SELECT value FROM app_config WHERE key = 'legacy_audiencia_cola'").first();
+    if (!legacy || legacy.value !== "1") return err("Endpoint retirado — la lectura de audiencia la hace POST /api/hooks/audiencia-run", 410);
     const { results } = await db.prepare(
       `SELECT c.id AS client_id, c.name, s.token_enc, s.ig_user_id, s.username
        FROM clients c JOIN social_accounts s ON s.client_id = c.id AND s.platform = 'instagram' AND s.status = 'activa'
@@ -2509,6 +2633,56 @@ async function handle(req, env, ctx) {
       clientes.push({ client_id: r.client_id, nombre: r.name, username: r.username || "", token, aviso, media: [...media.values()] });
     }
     return j({ clientes });
+  }
+  // F2 — lectura de audiencia en el Worker (el token no sale de aquí). Rotación: cada pase empieza
+  // por el cliente siguiente al último leído, así con 4+ clientes ninguno queda desatendido (un
+  // ORDER BY id LIMIT 3 sin cursor dejaba fuera a los últimos).
+  if (method === "POST" && pathname === "/api/hooks/audiencia-run") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const { results: todos } = await db.prepare(
+      `SELECT c.id AS client_id, s.token_enc FROM clients c
+       JOIN social_accounts s ON s.client_id = c.id AND s.platform = 'instagram' AND s.status = 'activa'
+       WHERE c.status = 'active' ORDER BY c.id`
+    ).all();
+    const lista = todos || [];
+    if (!lista.length) return j({ ok: true, resumen: [] });
+    const ult = await db.prepare("SELECT value FROM app_config WHERE key = 'audiencia_rotacion'").first();
+    const desde = Number(ult?.value || 0);
+    const orden = [...lista.filter((c) => c.client_id > desde), ...lista.filter((c) => c.client_id <= desde)].slice(0, 3);
+    const resumen = [];
+    for (const r of orden) {
+      const token = await decryptToken(env, r.token_enc);
+      const x = await leerAudienciaCliente(db, env, r.client_id, token).catch((e) => ({ ok: false, fatal: false, error: String(e).slice(0, 200) }));
+      if (x.ok && x.comentarios.length) await procesarCampañas(db, env, r.client_id, x.comentarios);
+      if (!x.ok && x.error) await db.prepare(
+        `INSERT INTO audiencia_cliente (client_id, ultima_lectura, ultimo_error) VALUES (?, '', ?)
+         ON CONFLICT(client_id) DO UPDATE SET ultimo_error = excluded.ultimo_error`
+      ).bind(r.client_id, x.error).run();
+      resumen.push({ client_id: r.client_id, ok: !!x.ok, fatal: !!x.fatal, leidos: x.leidos || 0, caducados: x.caducados || 0, señales: x.señales || 0, error: x.error || "" });
+    }
+    await configSet(db, "audiencia_rotacion", String(orden[orden.length - 1].client_id));
+    return j({ ok: true, resumen });
+  }
+  // F2 — renovación del token de IG (infra-05/seguridad-10). Renueva los que caducan en <14 días;
+  // IG long-lived se renueva con ig_refresh_token y no pierde validez. Lo dispara el cron de F7.
+  if (method === "POST" && pathname === "/api/hooks/token-refresh") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const { results } = await db.prepare(
+      `SELECT client_id, token_enc FROM social_accounts WHERE platform = 'instagram' AND status = 'activa'
+         AND token_exp != '' AND token_exp <= datetime('now', '+14 days')`
+    ).all();
+    const hechos = [];
+    for (const r of results || []) {
+      const token = await decryptToken(env, r.token_enc);
+      const x = await sfFetch(`https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=${encodeURIComponent(token)}`)
+        .then((x) => x.json()).catch(() => null);
+      if (x && x.access_token) {
+        await db.prepare("UPDATE social_accounts SET token_enc = ?, token_exp = datetime('now', '+60 days'), updated_at = datetime('now') WHERE client_id = ? AND platform = 'instagram'")
+          .bind(await encryptToken(env, x.access_token), r.client_id).run();
+        hechos.push({ client_id: r.client_id, ok: true });
+      } else hechos.push({ client_id: r.client_id, ok: false, error: (x && x.error && x.error.message) || "sin respuesta" });
+    }
+    return j({ ok: true, revisadas: (results || []).length, hechos });
   }
   // POST /api/hooks/audiencia {client_id, items:[{id_externo, media_ref?, autor?, texto, likes?, publicado_ts?}]}
   // ingesta idempotente (UNIQUE client_id+fuente+id_externo → INSERT OR IGNORE). Máx 500 por POST.
@@ -4119,8 +4293,8 @@ async function handle(req, env, ctx) {
       return j({ ok: true, status: ramaYt ? "yt_recoleccion" : "recoleccion", tareas: pendientes?.n || 0, cliente_tareas: clienteTareas });
     }
 
-    // 2026-10-08 — «Leer comentarios ahora» (admin): mismo trabajo que el cron n8n (cola + lectura
-    // de comentarios) pero para UN cliente y al momento — útil tras reconectar su cuenta IG.
+    // 2026-10-08 — «Leer comentarios ahora» (admin). F2: UNA sola definición de qué se lee — el
+    // botón y el cron (/api/hooks/audiencia-run) llaman al mismo leerAudienciaCliente.
     const mAr = pathname.match(/^\/api\/admin\/client\/(\d+)\/audiencia-read$/);
     if (mAr && method === "POST") {
       const id = Number(mAr[1]);
@@ -4129,32 +4303,9 @@ async function handle(req, env, ctx) {
       ).bind(id).first();
       if (!sa) return err("El cliente no tiene cuenta de Instagram conectada/activa — conéctala en Conexiones", 409);
       const token = await decryptToken(env, sa.token_enc);
-      const rMedia = await sfFetch(`https://graph.instagram.com/v21.0/me/media?fields=id,comments_count&limit=25&access_token=${encodeURIComponent(token)}`)
-        .then((x) => x.json()).catch(() => null);
-      if (!rMedia || rMedia.error) {
-        await db.prepare("UPDATE social_accounts SET status = 'caducada', updated_at = datetime('now') WHERE client_id = ? AND platform = 'instagram'").bind(id).run();
-        return err("La cuenta IG no responde (" + String((rMedia && rMedia.error && rMedia.error.message) || "sin acceso").slice(0, 140) + ") — reconéctala en Conexiones", 409);
-      }
-      let leidos = 0, nuevas = 0, mediaCon = 0;
-      const nuevosComentarios = [];
-      for (const m of rMedia.data || []) {
-        if (!m.comments_count) continue;
-        const rc = await sfFetch(`https://graph.instagram.com/v21.0/${m.id}/comments?fields=id,text,username,timestamp,like_count&limit=50&access_token=${encodeURIComponent(token)}`)
-          .then((x) => x.json()).catch(() => null);
-        if (!rc || !Array.isArray(rc.data)) continue;
-        mediaCon++;
-        for (const c of rc.data || []) {
-          if (!c.text) continue;
-          leidos++;
-          const r = await db.prepare(
-            "INSERT OR IGNORE INTO audiencia_senales (client_id, fuente, id_externo, media_ref, autor, texto, likes, publicado_ts) VALUES (?,?,?,?,?,?,?,?)"
-          ).bind(id, "comment", String(c.id).slice(0, 120), m.id, String(c.username || "").slice(0, 120), String(c.text).slice(0, 2000), Number(c.like_count) || 0, String(c.timestamp || "").slice(0, 40)).run();
-          if (r.meta && r.meta.changes) { nuevas++; nuevosComentarios.push({ id_externo: String(c.id), media_ref: m.id, autor: c.username || "", texto: c.text }); }
-        }
-      }
-      // mini-chat: keywords de campañas activas en los comentarios NUEVOS de esta pasada
-      const camp = await procesarCampañas(db, env, id, nuevosComentarios);
-      return j({ ok: true, media: (rMedia.data || []).length, media_con_comentarios: mediaCon, leidos, nuevas, campanas: camp });
+      const x = await leerAudienciaCliente(db, env, id, token, 300);
+      if (x.ok && x.comentarios.length) await procesarCampañas(db, env, id, x.comentarios);
+      return j({ ok: true, ...x });
     }
 
     // P1 — PATCH /api/admin/client/:id/estrategia {medios, funnel, confirmar?}: guarda la propuesta

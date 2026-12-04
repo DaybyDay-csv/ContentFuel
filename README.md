@@ -83,6 +83,28 @@ Secrets: se fijan con `wrangler secret put` (nunca en el repo). Los exports de n
 versionan llevan `REDACTED_n8n_api_key_prod` en el header `X-API-KEY`; la clave real se pega
 solo en la UI de n8n al importar el workflow.
 
+Crons en n8n (regla de casa: no hay `[triggers]` en `wrangler.toml`; el worker solo atiende fetch):
+
+- `n8n/minichat-dm.json` — cada 5 min → `POST /api/hooks/dm-run` (cola de DMs y follow-ups).
+- lectura de audiencia cada 15 min → `POST /api/hooks/audiencia-run`.
+- `n8n/minichat-cuidador.json` — cada 10 min → dm-run + audiencia-run + `GET /api/health` y alerta
+  (`cola_pendientes > 100`, `clientes_atrasados > 0` o DM apagado con cola) por email y aviso en el
+  portal; y diario 09:00 → `POST /api/hooks/token-refresh` (renueva los tokens IG que caducan).
+
+Secrets nuevos del webhook de Meta (F3): `META_VERIFY_TOKEN` (cadena aleatoria, la misma que se
+pega en el panel de Meta) y `META_APP_SECRET` (App Secret, distinto de `SOCIAL_KEY`). Rotación de
+`N8N_KEY`: `wrangler secret put N8N_KEY` y actualizar la clave en los workflows de n8n a la vez.
+
+Smoke post-deploy (solo lecturas + honeypot):
+
+```bash
+node scripts/smoke.mjs                       # contra https://content-fuel.com
+BASE=https://content-fuel.com node scripts/smoke.mjs
+```
+
+Comprueba `/api/health` (ok + `tablas_minichat >= 6`), `/l/noexiste` y `/m/noexiste` → 404,
+`/api/m/descarga` con honeypot → `{ok:true}` y `/api/meta` sin firma → 401 (OMITIDO si F3 no está).
+
 ## Pendientes
 
 - **Nombre del producto:** cambiar `routes[0].pattern` + `PUBLIC_BASE` en

@@ -1,0 +1,196 @@
+{
+  "id": "CfMiniChatCuid001",
+  "name": "content.fuel MiniChat — cuidador",
+  "nodes": [
+    {
+      "name": "Cada 10 min",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-900, 0],
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "minutes", "minutesInterval": 10 }]
+        }
+      },
+      "id": "c7a1d000-0001-4a1b-9c1d-000000000001"
+    },
+    {
+      "name": "Drenar cola DM",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-680, 0],
+      "parameters": {
+        "method": "POST",
+        "url": "https://content-fuel.com/api/hooks/dm-run",
+        "options": { "timeout": 120000 },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "X-API-KEY", "value": "REPLACE_AT_IMPORT" }]
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "id": "c7a1d000-0002-4a1b-9c1d-000000000002"
+    },
+    {
+      "name": "Leer audiencia",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-460, 0],
+      "parameters": {
+        "method": "POST",
+        "url": "https://content-fuel.com/api/hooks/audiencia-run",
+        "options": { "timeout": 120000 },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "X-API-KEY", "value": "REPLACE_AT_IMPORT" }]
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "id": "c7a1d000-0003-4a1b-9c1d-000000000003"
+    },
+    {
+      "name": "Salud",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-240, 0],
+      "parameters": {
+        "url": "https://content-fuel.com/api/health",
+        "options": { "timeout": 30000 }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "id": "c7a1d000-0004-4a1b-9c1d-000000000004"
+    },
+    {
+      "name": "¿Alerta?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [-20, 0],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "c7-cola",
+              "leftValue": "={{ $json.cola_pendientes }}",
+              "rightValue": 100,
+              "operator": { "type": "number", "operation": "gt" }
+            },
+            {
+              "id": "c7-atrasados",
+              "leftValue": "={{ $json.clientes_atrasados }}",
+              "rightValue": 0,
+              "operator": { "type": "number", "operation": "gt" }
+            },
+            {
+              "id": "c7-dm-apagado",
+              "leftValue": "={{ !$json.dm_activo && $json.cola_pendientes > 0 }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "or"
+        }
+      },
+      "id": "c7a1d000-0005-4a1b-9c1d-000000000005"
+    },
+    {
+      "name": "Aviso en el portal",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [200, -120],
+      "parameters": {
+        "method": "POST",
+        "url": "https://content-fuel.com/api/hooks/avisar",
+        "options": { "timeout": 30000 },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "X-API-KEY", "value": "REPLACE_AT_IMPORT" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={ \"texto\": \"Cuidador: cola \" + $json.cola_pendientes + \" · atrasados \" + $json.clientes_atrasados + \" · dm_activo \" + $json.dm_activo + \" · fallidas \" + $json.fallidas, \"client_id\": 0 }"
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "id": "c7a1d000-0006-4a1b-9c1d-000000000006"
+    },
+    {
+      "name": "Email de alerta",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [420, -120],
+      "parameters": {
+        "fromEmail": "contact@content-fuel.com",
+        "toEmail": "contact@content-fuel.com",
+        "subject": "content.fuel · cuidador mini-chat",
+        "text": "=Cola pendiente: {{ $json.cola_pendientes }}\nClientes atrasados (>2 h): {{ $json.clientes_atrasados }}\nDM activo: {{ $json.dm_activo }}\nFallidas (revisión manual): {{ $json.fallidas }}\n\nDetalle: /api/health"
+      },
+      "credentials": {
+        "smtp": { "id": "RELLENAR_SMTP_ID", "name": "SMTP de la VM" }
+      },
+      "id": "c7a1d000-0007-4a1b-9c1d-000000000007"
+    },
+    {
+      "name": "Diario 09:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-900, 260],
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "days", "daysInterval": 1, "triggerAtHour": 9, "triggerAtMinute": 0 }]
+        }
+      },
+      "id": "c7a1d000-0008-4a1b-9c1d-000000000008"
+    },
+    {
+      "name": "Renovar tokens",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-680, 260],
+      "parameters": {
+        "method": "POST",
+        "url": "https://content-fuel.com/api/hooks/token-refresh",
+        "options": { "timeout": 120000 },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "X-API-KEY", "value": "REPLACE_AT_IMPORT" }]
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "id": "c7a1d000-0009-4a1b-9c1d-000000000009"
+    }
+  ],
+  "connections": {
+    "Cada 10 min": {
+      "main": [[{ "node": "Drenar cola DM", "type": "main", "index": 0 }]]
+    },
+    "Drenar cola DM": {
+      "main": [[{ "node": "Leer audiencia", "type": "main", "index": 0 }]]
+    },
+    "Leer audiencia": {
+      "main": [[{ "node": "Salud", "type": "main", "index": 0 }]]
+    },
+    "Salud": {
+      "main": [[{ "node": "¿Alerta?", "type": "main", "index": 0 }]]
+    },
+    "¿Alerta?": {
+      "main": [[{ "node": "Aviso en el portal", "type": "main", "index": 0 }]]
+    },
+    "Aviso en el portal": {
+      "main": [[{ "node": "Email de alerta", "type": "main", "index": 0 }]]
+    },
+    "Diario 09:00": {
+      "main": [[{ "node": "Renovar tokens", "type": "main", "index": 0 }]]
+    },
+    "Renovar tokens": {
+      "main": [[{ "node": "Salud", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "tags": []
+}

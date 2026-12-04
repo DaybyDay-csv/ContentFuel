@@ -2761,7 +2761,23 @@ async function handle(req, env, ctx) {
     const code = crypto.randomUUID();
     return Response.json({ url: `${env.PUBLIC_BASE}/borrado-datos?code=${code}`, confirmation_code: code });
   }
-  if (method === "GET" && pathname === "/api/health") return j({ ok: true, time: new Date().toISOString(), r2: !!env.DROPS });
+  // C7.1 — salud que mira algo (antes solo {ok,time,r2}, sin tocar D1; verificacion-07).
+  // Sirve al cuidador de n8n: si D1 falla, el try global devuelve 500 y el cuidador lo ve.
+  if (method === "GET" && pathname === "/api/health") {
+    const t = await db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('campana_interacciones','dm_mensajes','audiencia_cursor','audiencia_cliente','magnet_leads','setting_flujos','_migraciones')").first();
+    const cola = await db.prepare("SELECT COUNT(*) AS n FROM campana_interacciones WHERE estado = 'encolada'").first().catch(() => null);
+    const fallidas = await db.prepare("SELECT COUNT(*) AS n FROM campana_interacciones WHERE estado = 'error'").first().catch(() => null);
+    const dmOn = await db.prepare("SELECT value FROM app_config WHERE key = 'dm_enabled'").first().catch(() => null);
+    // clientes atrasados (>2 h sin lectura): por cliente, no global — un cliente desatendido se ve.
+    const atras = await db.prepare(
+      `SELECT COUNT(*) AS n FROM clients c JOIN social_accounts s ON s.client_id = c.id AND s.platform='instagram' AND s.status='activa'
+       LEFT JOIN audiencia_cliente a ON a.client_id = c.id
+       WHERE c.status='active' AND (a.ultima_lectura IS NULL OR a.ultima_lectura < datetime('now','-2 hours'))`
+    ).first().catch(() => null);
+    return j({ ok: true, time: new Date().toISOString(), r2: !!env.DROPS, tablas_minichat: t?.n || 0,
+               cola_pendientes: cola?.n ?? null, fallidas: fallidas?.n ?? null, dm_activo: dmOn?.value === "1",
+               clientes_atrasados: atras?.n ?? null });
+  }
 
   // ---------- auth cliente ----------
   if (method === "POST" && pathname === "/api/login") {
@@ -2976,6 +2992,16 @@ async function handle(req, env, ctx) {
     }
     await configSet(db, "audiencia_rotacion", String(orden[orden.length - 1].client_id));
     return j({ ok: true, resumen });
+  }
+  // C7.2 — aviso genérico para el cuidador (tabla avisos ya existe; aviso() en worker.js:298).
+  // client_id = 0 cuando el aviso es global (la columna es NOT NULL, así que no puede ir NULL).
+  if (method === "POST" && pathname === "/api/hooks/avisar") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const b = await req.json().catch(() => ({}));
+    const texto = String(b.texto || "").slice(0, 500);
+    if (!texto) return err("texto obligatorio");
+    await aviso(db, Number(b.client_id) || 0, null, texto);
+    return j({ ok: true });
   }
   // F2 — renovación del token de IG (infra-05/seguridad-10). Renueva los que caducan en <14 días;
   // IG long-lived se renueva con ig_refresh_token y no pierde validez. Lo dispara el cron de F7.

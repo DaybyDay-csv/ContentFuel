@@ -128,9 +128,7 @@
         "subject": "content.fuel · cuidador mini-chat",
         "text": "=Cola pendiente: {{ $json.cola_pendientes }}\nClientes atrasados (>2 h): {{ $json.clientes_atrasados }}\nDM activo: {{ $json.dm_activo }}\nFallidas (revisión manual): {{ $json.fallidas }}\n\nDetalle: /api/health"
       },
-      "credentials": {
-        "smtp": { "id": "RELLENAR_SMTP_ID", "name": "SMTP de la VM" }
-      },
+      "notes": "Sin credencial SMTP adjunta a propósito: la VM no tiene ninguna creada y una referencia inventada hacía fallar TODA la ejecución (pre-execution check). Crear la credencial SMTP en n8n y adjuntarla a este nodo para que salga el email; el aviso en el portal ya funciona.",
       "id": "c7a1d000-0007-4a1b-9c1d-000000000007"
     },
     {

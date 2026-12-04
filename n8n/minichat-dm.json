@@ -1,0 +1,71 @@
+{
+  "id": "CfMiniChatDM001",
+  "name": "content.fuel MiniChat — cola DM",
+  "nodes": [
+    {
+      "name": "Cada 5 min",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -460,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      },
+      "id": "b7c8d9e0-0001-4a1b-9c1d-000000000001"
+    },
+    {
+      "name": "Drenar cola DM",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -240,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://content-fuel.com/api/hooks/dm-run",
+        "options": {
+          "timeout": 120000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-KEY",
+              "value": "REPLACE_AT_IMPORT"
+            }
+          ]
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "id": "b7c8d9e0-0002-4a1b-9c1d-000000000002"
+    }
+  ],
+  "connections": {
+    "Cada 5 min": {
+      "main": [
+        [
+          {
+            "node": "Drenar cola DM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "_nota": "El header X-API-KEY lleva el placeholder REPLACE_AT_IMPORT: el valor real NUNCA vive en el repo (es el mismo secreto que F0 purgó de n8n/insights.json). Al importar en la VM (pablo-dev-vm, puerto 5679) se pega la clave en la UI, o se referencia {{ $env.N8N_KEY }} con la variable de entorno de la VM. Sin token de IG en ninguna parte: el Worker descifra el suyo."
+}

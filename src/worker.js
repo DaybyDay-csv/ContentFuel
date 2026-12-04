@@ -54,10 +54,11 @@
 //                    GET con contadores de embudo · PATCH estado/mensajes/magnet/autoenvío) ·
 //                    /api/admin/campanas/:id/interacciones · POST /api/admin/campanas/interaccion/:id
 //                    {accion: enviar|manual|followup-hecho} · PATCH/GET /api/admin/tracking (pixel/GA4).
-//                    Motor: procesarCampañas lo llaman las DOS ingestas de comentarios (hook n8n
-//                    /api/hooks/audiencia y «Leer comentarios ahora» admin); con autoenvío=1 dispara
-//                    private reply (scope instagram_business_manage_messages añadido al OAuth). Sin
-//                    App Review los DMs solo llegan a cuentas con rol → modo manual interino.
+//                    Motor: procesarCampañas (ENCOLA) lo llaman las DOS ingestas de comentarios
+//                    (hook n8n /api/hooks/audiencia y «Leer comentarios ahora» admin); el envío lo
+//                    hace drainColaDM desde POST /api/hooks/dm-run (cron n8n de 5 min) con el token
+//                    dentro del Worker (scope instagram_business_manage_messages). Sin App Review
+//                    los DMs solo llegan a cuentas con rol → modo manual interino.
 
 import { head, ico, FAVICON_SVG } from "./brand.js";
 import { loginPage, appPage, landingPage, privacyPage, termsPage, magnetPage, delegarPage, servicioPage } from "./pages-client.js";
@@ -941,8 +942,9 @@ async function crearLink(db, env, { clientId, videoRef, kw, destino, fuente }) {
 // ═══════════ Mini-chat interno (2026-11-05, PLAN-CAMPANAS-DM): campañas kw → DM con lead magnet ═══════════
 // Cadena: comentario con la kw → campana_interacciones → private reply (DM) con el /l/ de la
 // campaña → landing /m/{magnet} (email obligatorio + pixel + GA4) → magnet_leads + lead en bandeja.
-// El motor vive en procesarCampañas/intentarPrivateReply; la ingesta la disparan las DOS rutas que
-// ya leen comentarios (cron n8n vía POST /api/hooks/audiencia y el «Leer comentarios ahora» admin).
+// El motor vive en procesarCampañas (encola) y drainColaDM/intentarPrivateReply (envía); la ingesta
+// la disparan las DOS rutas que ya leen comentarios (cron n8n vía POST /api/hooks/audiencia y el
+// «Leer comentarios ahora» admin).
 
 // normalización para matching de keywords: minúsculas, sin acentos, apóstrofes fuera (viene del kwNorm de crearLink)
 const normKw = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[’']/g, "");
@@ -975,19 +977,66 @@ function followupDue(camp) {
 // Devuelve {ok:true} o {ok:false,error} — el error queda en campana_interacciones.dm_error.
 async function enviarPrivateReply(env, token, igUserId, commentId, texto) {
   const r = await sfFetch(`https://graph.instagram.com/v21.0/${igUserId}/messages`, {
-    method: "POST", headers: { "content-type": "application/json" },
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer " + token },
     body: JSON.stringify({ recipient: { comment_id: commentId }, message: { text: texto } }),
   }).then((x) => x.json().catch(() => null)).catch(() => null);
-  if (r && r.recipient_id) return { ok: true };
-  return { ok: false, error: String((r && r.error && (r.error.message || r.error.type)) || "sin respuesta de Meta").slice(0, 200) };
+  if (r && r.recipient_id) return { ok: true, igsid: String(r.recipient_id), mid: String(r.message_id || "") };
+  const e = (r && r.error) || {};
+  return { ok: false, error: String(e.message || e.type || "sin respuesta de Meta").slice(0, 200),
+           code: String(e.code ?? ""), subcode: String(e.error_subcode ?? "") };
 }
+
+// DM directo por IGSID (recipient {id}): la usan la ENTREGA tras apertura (C1.4) y los follow-ups
+// (C6.2) cuando la respuesta privada del comentario YA SE GASTÓ con la apertura — la ventana de
+// 24 h la abrió la respuesta del lead. NO gasta la respuesta privada (esa es 1 por comentario).
+async function enviarDMig(env, token, igUserId, igsid, texto) {
+  const r = await sfFetch(`https://graph.instagram.com/v21.0/${igUserId}/messages`, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer " + token },
+    body: JSON.stringify({ recipient: { id: igsid }, message: { text: texto } }),
+  }).then((x) => x.json().catch(() => null)).catch(() => null);
+  if (r && r.recipient_id) return { ok: true, mid: String(r.message_id || "") };
+  const e = (r && r.error) || {};
+  return { ok: false, error: String(e.message || e.type || "sin respuesta de Meta").slice(0, 200), code: String(e.code ?? "") };
+}
+
+// Port de fewchat (repo/fewchat-upstream/src/comments.ts:92-100): reintentar lo transitorio
+// (rate limits y fallos de red); el resto (comentario borrado, ya respondido) falla para siempre.
+const ERRORES_REINTENTABLES = /rate|limit|too many|temporar|try again|timeout|timed out|network|fetch failed|instagram 5\d\d|code (1|2|4|17|32|613|80002)\b|2534040|thread does not exist/i;
+const ERRORES_ESTRANGULADO = /thread does not exist/i; // demasiadas conversaciones nuevas: se enfría
+function clasificaErrorMeta(msg) {
+  const s = String(msg || "");
+  return { reintenta: ERRORES_REINTENTABLES.test(s), estrangulado: ERRORES_ESTRANGULADO.test(s) };
+}
+
+// Presupuesto de private replies por cuenta: IG permite 750/h; margen como fewchat
+// (comments.ts:89, HOURLY_BUDGET = 700). Cuenta TODO envío (apertura Y entrega): ultimo_envio_at
+// lo escribe C1.4 en cualquier éxito, no solo en la entrega.
+const DM_PRESUPUESTO_HORA = 700;
+async function dmEnviadasUltimaHora(db, clientId) {
+  const r = await db.prepare(
+    "SELECT COUNT(*) AS n FROM campana_interacciones WHERE client_id = ? AND ultimo_envio_at > datetime('now', '-1 hour')"
+  ).bind(clientId).first();
+  return r?.n || 0;
+}
+// Arranque (se ejecuta UNA vez, a mano, antes de activar minichat-dm): la auditoría documenta que
+// hoy TODO envío falla por falta de token (motor-dm-01) y cada intento dejó la fila en 'error'.
+// Sin esto, el primer drenaje mandaría private replies a comentarios antiguos (hasta 30 por
+// cliente cada 5 min). Se cancelan: backlog con más de 7 días y TODO lo que quedó en 'error'
+// con el bug del token. Las filas posteriores a esta limpieza son backlog nuevo y sí fluyen.
+//   UPDATE campana_interacciones SET estado='caducada', dm_error='backlog previo al arreglo del token'
+//    WHERE estado IN ('pendiente','error','encolada')
+//      AND (comentario_ts = '' OR comentario_ts < datetime('now','-7 days'));
+//   UPDATE campana_interacciones SET estado='caducada', dm_error='backlog previo al arreglo del token'
+//    WHERE estado='error' AND (dm_error LIKE '%access_token%' OR dm_error LIKE '%OAuth%' OR dm_error='sin respuesta de Meta');
 
 // intenta el private reply de UNA interacción (la busca completa: campaña + link + cuenta IG).
 // modo='entrega' (default): el recurso con el link. modo='apertura': la pregunta previa de Ana —
 // no marca la interacción como enviada (eso lo hace la RESPUESTA de la persona, botón «Respondió»).
-// Compartido por el modo automático (ingesta con autoenvio=1) y los botones del admin
-// (útil en dev mode: la interacción queda registrada y el envío se provoca a mano).
-async function intentarPrivateReply(db, env, interaccionId, modo = "entrega") {
+// Lo llaman drainColaDM (cron, via='cron') y los botones del admin (via='manual'; útil en dev
+// mode: la interacción queda registrada y el envío se provoca a mano).
+async function intentarPrivateReply(db, env, interaccionId, modo = "entrega", via = "manual") {
   const i = await db.prepare(
     `SELECT i.*, c.keyword, c.mensajes, c.client_id AS c_client, l.slug AS link_slug
      FROM campana_interacciones i
@@ -1010,53 +1059,141 @@ async function intentarPrivateReply(db, env, interaccionId, modo = "entrega") {
   // con del={id} y queda atada al mensaje exacto que la originó (magnet_leads.interaccion_id).
   const linkEntrega = env.PUBLIC_BASE + "/l/" + i.link_slug + "?d=" + interaccionId;
   const texto = modo === "apertura" ? textoApertura(i) : textoEntrega(i, linkEntrega);
-  const r = await enviarPrivateReply(env, token, sa.ig_user_id, i.id_externo, texto);
+  // TRANSPORTE (regla de una línea): la respuesta privada es 1 POR COMENTARIO. Si la fila ya tiene
+  // igsid es que la apertura la gastó — la entrega sale por DM DIRECTO al IGSID (enviarDMig,
+  // recipient {id}, ventana de 24 h abierta por la respuesta del lead; mismo patrón que C6.2).
+  // enviarPrivateReply (comment_id) queda SOLO para el primer envío de la fila: la apertura, o la
+  // entrega directa en campañas sin caja de apertura.
+  const r = (modo === "entrega" && i.igsid)
+    ? await enviarDMig(env, token, sa.ig_user_id, i.igsid, texto)
+    : await enviarPrivateReply(env, token, sa.ig_user_id, i.id_externo, texto);
   if (r.ok) {
     if (modo === "apertura") {
-      await db.prepare("UPDATE campana_interacciones SET apertura_enviada = 1, dm_error = '' WHERE id = ?").bind(interaccionId).run();
+      // la apertura SALE de la cola (estado 'pendiente'): la entrega espera a que la persona
+      // responda — hoy el botón «Respondió» + «Enviar recurso» (pages-admin.js:3064-3068) y, desde
+      // F5/F6, la respuesta real capturada en dm_mensajes reencola la entrega automáticamente.
+      await db.prepare(
+        `UPDATE campana_interacciones
+         SET apertura_enviada = 1, dm_error = '', intentos = intentos + 1, igsid = ?,
+             ultimo_envio_at = datetime('now'),
+             estado = CASE WHEN estado = 'enviada' THEN estado ELSE 'pendiente' END
+         WHERE id = ?`
+      ).bind(r.igsid || i.igsid || "", interaccionId).run();
     } else {
-      await db.prepare("UPDATE campana_interacciones SET estado = 'enviada', responded_at = datetime('now'), dm_error = '' WHERE id = ?").bind(interaccionId).run();
+      await db.prepare("UPDATE campana_interacciones SET estado = 'enviada', entregado_at = datetime('now'), ultimo_envio_at = datetime('now'), dm_error = '', error_code = '', intentos = intentos + 1, igsid = ? WHERE id = ?")
+        .bind(r.igsid || i.igsid || "", interaccionId).run();
     }
-    await ga4Event(db, env, i.c_client, "dm_sent", { campaign: i.keyword, mode: "auto", delivery: String(interaccionId), paso: modo });
+    await ga4Event(db, env, i.c_client, "dm_sent", { campaign: i.keyword, mode: via, delivery: String(interaccionId), paso: modo });
     return { ok: true };
   }
-  // dev mode / sin App Review / ventana cerrada: queda pendiente de entrega manual con el motivo visible
-  await db.prepare("UPDATE campana_interacciones SET estado = CASE WHEN estado = 'enviada' THEN estado ELSE 'error' END, dm_error = ? WHERE id = ?").bind(r.error, interaccionId).run();
+  const cls = clasificaErrorMeta(r.error);
+  const intentos = (i.intentos || 0) + 1;
+  const dentroVentana = !i.comentario_ts || i.comentario_ts > new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 19).replace("T", " ");
+  const reintenta = cls.reintenta && intentos < 12 && dentroVentana;
+  const esperaSeg = cls.estrangulado ? 3600 : Math.min(3600, 2 ** intentos * 60); // 2,4,8… min, tope 1 h (port comments.ts:200-203)
+  const prox = reintenta ? new Date(Date.now() + esperaSeg * 1000).toISOString().slice(0, 19).replace("T", " ") : "";
+  await db.prepare(
+    `UPDATE campana_interacciones
+     SET estado = CASE WHEN estado = 'enviada' THEN estado ELSE ? END,
+         dm_error = ?, error_code = ?, intentos = ?, prox_intento = ?
+     WHERE id = ?`
+  ).bind(reintenta ? "encolada" : "error", r.error, r.code || "", intentos, prox, interaccionId).run();
+  // 'error' = TERMINAL (no reintentable, tope de intentos o fuera de ventana): el drain NO lo toca.
+  // 'encolada' = reintentable con prox_intento.
   return { error: r.error, status: 502 };
 }
 
 // matching de keywords sobre comentarios NUEVOS (idempotente por comentario+campaña). Lo llaman
-// las dos rutas de ingesta. Con autoenvio=1 en la campaña dispara el private reply en el momento.
+// las dos rutas de ingesta. Solo ENCOLA: el envío lo hace drainColaDM (cron n8n /api/hooks/dm-run).
 async function procesarCampañas(db, env, clientId, comentarios) {
-  if (!Array.isArray(comentarios) || !comentarios.length) return { nuevas: 0, enviadas: 0 };
-  const { results: camps } = await db.prepare("SELECT * FROM campanas WHERE client_id = ? AND estado = 'activa'").bind(clientId).all();
-  if (!camps || !camps.length) return { nuevas: 0, enviadas: 0 };
-  let nuevas = 0, enviadas = 0;
+  if (!Array.isArray(comentarios) || !comentarios.length) return { nuevas: 0, caducados: 0 };
+  const { results: camps } = await db.prepare("SELECT * FROM campanas WHERE client_id = ? AND estado = 'activa' ORDER BY id").bind(clientId).all();
+  if (!camps || !camps.length) return { nuevas: 0, caducados: 0 };
+  const limiteTs = new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 19).replace("T", " ");
+  let nuevas = 0, caducados = 0;
   for (const com of comentarios) {
     const texto = normKw(com.texto);
     const idExt = String(com.id_externo ?? "").trim();
     if (!texto || !idExt) continue;
+    const comTs = String(com.comentario_ts || com.publicado_ts || "").slice(0, 19).replace("T", " ");
+    if (comTs && comTs < limiteTs) { caducados++; continue; } // private reply: 7 días — no fabricar dead leads
     for (const camp of camps) {
       const kw = normKw(camp.keyword).trim();
       if (!kw || kw.length < 3) continue; // kw muy corta = falsos positivos («el», «de»)
       const re = new RegExp("(^|[^a-z0-9áéíóúüñ])" + kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "($|[^a-z0-9áéíóúüñ])");
       if (!re.test(texto)) continue;
+      // un DM por persona y campaña (port comments.ts:163-171): si ya tiene una fila viva, no insistir
+      const autor = String(com.autor || "").slice(0, 120);
+      if (autor) {
+        const dup = await db.prepare(
+          "SELECT 1 FROM campana_interacciones WHERE campana_id = ? AND ig_username = ? AND estado IN ('pendiente','encolada','enviada','manual') LIMIT 1"
+        ).bind(camp.id, autor).first();
+        if (dup) break;
+      }
+      const due = followupDue(camp);
       const r = await db.prepare(
-        "INSERT OR IGNORE INTO campana_interacciones (campana_id, client_id, ig_username, tipo, id_externo, media_ref, texto, followup_due, followup_estado) VALUES (?,?,?,?,?,?,?,?,?)"
-      ).bind(camp.id, clientId, String(com.autor || "").slice(0, 120), "comment", idExt.slice(0, 120),
-             String(com.media_ref || "").slice(0, 120), String(com.texto || "").slice(0, 2000), followupDue(camp), "pendiente").run();
-      if (!(r.meta && r.meta.changes)) break; // ya vista en esta campaña → siguiente comentario
+        `INSERT OR IGNORE INTO campana_interacciones
+         (campana_id, client_id, ig_username, tipo, id_externo, media_ref, texto, comentario_ts, estado, prox_intento, followup_due, followup_estado)
+         VALUES (?,?,?,?,?,?,?,?, 'encolada', datetime('now'), ?, ?)`
+      ).bind(camp.id, clientId, autor, "comment", idExt.slice(0, 120), String(com.media_ref || "").slice(0, 120),
+             String(com.texto || "").slice(0, 2000), comTs, due, due ? "pendiente" : "").run(); // F-up fantasma: sin due → sin 'pendiente' (admin-ui-07)
+      if (!(r.meta && r.meta.changes)) break;
       nuevas++;
       await ga4Event(db, env, clientId, "ig_interaction", { campaign: camp.keyword, delivery: String(r.meta.last_row_id) });
-      if (camp.autoenvio) {
-        // con caja de apertura el autoenvío manda PRIMERO la pregunta; el recurso sale al responder
-        const s = await intentarPrivateReply(db, env, r.meta.last_row_id, textoApertura(camp) ? "apertura" : "entrega").catch(() => ({ error: "fallo del envío" }));
-        if (s && s.ok) enviadas++;
-      }
-      break; // un comentario dispara la primera campaña que matchea (kw UNIQUE por cliente)
+      break;
     }
   }
-  return { nuevas, enviadas };
+  return { nuevas, caducados }; // los llamadores (worker.js:2396 y :4004) solo lo reenvían en el JSON
+}
+
+// Port de drainComments (repo/fewchat-upstream/src/comments.ts:342-378): envía encoladas más viejas
+// primero, dentro del presupuesto; expira lo que salió de la ventana de 7 días; si Meta pide freno,
+// pone un hold por cliente y para el pase (el resto conserva su intento).
+async function drainColaDM(db, env, clientId) {
+  // Interruptor de arranque: si app_config.dm_enabled no es '1', no se envía nada. Se pone a '1'
+  // a mano DESPUÉS de la limpieza de backlog de C1.3 (el primer drenaje no puede disparar cientos
+  // de private replies a comentarios antiguos).
+  const on = await db.prepare("SELECT value FROM app_config WHERE key = 'dm_enabled'").first();
+  if (!on || on.value !== "1") return { enviadas: 0, apagado: true };
+  await db.prepare(
+    `UPDATE campana_interacciones SET estado = 'caducada', dm_error = 'fuera de la ventana de 7 días'
+     WHERE client_id = ? AND estado = 'encolada' AND comentario_ts != ''
+       AND comentario_ts < datetime('now', '-7 days')`
+  ).bind(clientId).run();
+  const hold = await db.prepare("SELECT value FROM app_config WHERE key = ?").bind("dmhold_" + clientId).first();
+  const hoy = new Date().toISOString().slice(0, 19).replace("T", " ");
+  if (hold && hold.value && hold.value > hoy) return { enviadas: 0, holds: true };
+  const room = Math.min(30, DM_PRESUPUESTO_HORA - (await dmEnviadasUltimaHora(db, clientId)));
+  if (room <= 0) return { enviadas: 0, presupuesto: true };
+  // SOLO 'encolada' (reintentable) con intentos<12: 'error' es TERMINAL y no se toca nunca
+  // (fewchat comments.ts:206 escribe 'failed' y :360 solo selecciona 'queued').
+  const { results: filas } = await db.prepare(
+    `SELECT id FROM campana_interacciones
+     WHERE client_id = ? AND estado = 'encolada' AND intentos < 12
+       AND (prox_intento = '' OR prox_intento <= datetime('now'))
+     ORDER BY id LIMIT ?`
+  ).bind(clientId, room).all();
+  let enviadas = 0;
+  for (const row of filas || []) {
+    const s = await intentarPrivateReply(db, env, row.id, (await textoAperturaDe(db, row.id)) ? "apertura" : "entrega", "cron");
+    if (s.ok) enviadas++;
+    else if (/instagram 429|rate limit|code 4\b/i.test(String(s.error))) {
+      await configSet(db, "dmhold_" + clientId, new Date(Date.now() + 300000).toISOString().slice(0, 19).replace("T", " "));
+      break; // Meta pide freno: el resto espera al próximo pase (port metaHeld de fewchat)
+    }
+  }
+  return { enviadas, procesadas: (filas || []).length };
+}
+
+// ¿La interacción tiene caja de apertura AÚN SIN ENVIAR? Solo las filas recién encoladas llegan
+// aquí con apertura_enviada=0: tras enviar la apertura, C1.4 las deja en 'pendiente' (fuera de la
+// cola), así que este cron nunca reencola la entrega por su cuenta — la entrega sale cuando la
+// persona responde (botón «Respondió» + «Enviar recurso», o auto-entrega de F5/F6).
+async function textoAperturaDe(db, interaccionId) {
+  const i = await db.prepare(
+    `SELECT i.apertura_enviada, c.mensajes FROM campana_interacciones i JOIN campanas c ON c.id = i.campana_id WHERE i.id = ?`
+  ).bind(interaccionId).first();
+  return Boolean(i && !i.apertura_enviada && textoApertura(i));
 }
 
 // firma HMAC del link de descarga de un magnet: /api/m/file/{slug}?exp=&sig= (24h, sin estado extra)
@@ -2395,6 +2532,21 @@ async function handle(req, env, ctx) {
     // mini-chat: keywords de campañas activas en estos comentarios (interacciones + autoenvío)
     const camp = await procesarCampañas(db, env, clientId, items);
     return j({ ok: true, nuevas, total: items.length, campanas: camp });
+  }
+  // Cron de envío: n8n lo dispara cada 5 min. El Worker hace TODO (el token NUNCA sale del worker:
+  // arreglo directo de infra-04/seguridad-02 — hoy /api/hooks/audiencia-cola entrega el token descifrado).
+  if (method === "POST" && pathname === "/api/hooks/dm-run") {
+    if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const { results: clientes } = await db.prepare(
+      `SELECT DISTINCT i.client_id FROM campana_interacciones i
+       JOIN social_accounts s ON s.client_id = i.client_id AND s.platform = 'instagram' AND s.status = 'activa'
+       WHERE i.estado = 'encolada' ORDER BY i.client_id LIMIT 3`
+    ).all();
+    const resumen = [];
+    for (const c of clientes || []) resumen.push({ client_id: c.client_id, ...(await drainColaDM(db, env, c.client_id)) });
+    const pend = await db.prepare("SELECT COUNT(*) AS n FROM campana_interacciones WHERE estado = 'encolada'").first();
+    const fallidas = await db.prepare("SELECT COUNT(*) AS n FROM campana_interacciones WHERE estado = 'error'").first();
+    return j({ ok: true, resumen, pendientes: pend?.n || 0, fallidas: fallidas?.n || 0 });
   }
   if (method === "POST" && pathname === "/api/hooks/metrics") {
     if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);

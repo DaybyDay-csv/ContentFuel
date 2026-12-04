@@ -148,6 +148,69 @@ async function requireRole(db, req, role) {
   if (!s || s.role !== role) return null;
   return s;
 }
+
+// ---------- scopes de operador del panel (D4, 2026-12-04) ----------
+// El subject de la sesión lleva el perfil (admin / admin:ana / admin:miguel). El rol de D1
+// sigue siendo 'admin' para todos; aquí se acota QUÉ puede ESCRIBIR cada perfil en /api/admin/*.
+// pablo = admin completo · miguel = contenido · ana = performance/bandeja/loop · lectura = resto.
+function perfilAdmin(s) {
+  const suj = String((s && s.subject) || "");
+  if (suj === "admin") return "pablo";
+  if (suj === "admin:ana") return "ana";
+  if (suj === "admin:miguel") return "miguel";
+  return "lectura";
+}
+// Prohibiciones comunes (D4): pagos/Stripe, borrado de clientes y credenciales (usuarios/secrets).
+function adminSoloPablo(method, pathname) {
+  if (method === "GET" || method === "HEAD") return false;
+  if (/^\/api\/admin\/stripe(\/|$)/.test(pathname)) return true;
+  if (/^\/api\/admin\/(?:client|lead)\/\d+\/pago$/.test(pathname)) return true;
+  if (method === "DELETE" && /^\/api\/admin\/client\/\d+$/.test(pathname)) return true;
+  if (/^\/api\/admin\/client\/\d+\/acceso$/.test(pathname)) return true; // códigos de acceso (secreto)
+  if (/^\/api\/admin\/social\/\d+$/.test(pathname)) return true;          // desconectar credenciales
+  if (/^\/api\/admin\/tracking$/.test(pathname)) return true;             // PATCH guarda track_ga4_secret (secreto)
+  return false;
+}
+// Áreas de escritura de Miguel (contenido): clientes, campañas, magnets, guiones y piezas.
+const ADMIN_WRITE_MIGUEL = [
+  /^\/api\/admin\/clients$/,
+  /^\/api\/admin\/client\/\d+$/,
+  /^\/api\/admin\/client\/\d+\/referentes\/(?:aprobar|descartar)$/,
+  /^\/api\/admin\/client\/\d+\/ficha\/(?:aplicar|descartar)$/,
+  /^\/api\/admin\/client\/\d+\/(?:estrategia|material|completar-ficha|buscar-referentes|plan-enviar)$/,
+  /^\/api\/admin\/onboarding\/\d+$/,
+  /^\/api\/admin\/pieces(?:\/|$)/,
+  /^\/api\/admin\/(?:yt\/upload|tiktok\/draft|propose|style-ref)\/\d+$/,
+  /^\/api\/admin\/cal-resync$/,
+  /^\/api\/admin\/links(?:\/|$)/,
+  /^\/api\/admin\/magnets(?:\/|$)/,
+  /^\/api\/admin\/campanas(?:\/|$)/,
+  /^\/api\/admin\/avisos\/\d+$/,
+];
+// Áreas de escritura de Ana (performance y loop de aprendizaje): métricas, informes, bandeja,
+// audiencia y el copiloto de setting (F6: ella aprueba cada texto).
+const ADMIN_WRITE_ANA = [
+  /^\/api\/admin\/bandeja(?:\/|$)/,
+  /^\/api\/admin\/forense(?:\/|$)/,
+  /^\/api\/admin\/metrics$/,
+  /^\/api\/admin\/setting(?:\/|$)/,
+  /^\/api\/admin\/campanas\/interaccion\/\d+$/,
+  /^\/api\/admin\/client\/\d+\/(?:analizar|audiencia-read|estrategia)$/,
+  /^\/api\/admin\/client\/\d+\/forense-cliente\/(?:aprobar|descartar)$/,
+  /^\/api\/admin\/client\/\d+\/ponderaciones(?:\/confirmar)?$/,
+  /^\/api\/admin\/(?:leads|lead\/\d+(?:\/convert)?)$/,
+  /^\/api\/admin\/links(?:\/|$)/,
+  /^\/api\/admin\/avisos\/\d+$/,
+];
+function adminPuedeEscribir(perfil, method, pathname) {
+  if (method === "GET" || method === "HEAD" || method === "OPTIONS") return true;
+  if (perfil === "pablo") return true;
+  if (adminSoloPablo(method, pathname)) return false;
+  if (perfil === "miguel") return ADMIN_WRITE_MIGUEL.some((re) => re.test(pathname));
+  if (perfil === "ana") return ADMIN_WRITE_ANA.some((re) => re.test(pathname));
+  return false; // lectura: el resto del equipo solo lee
+}
+
 async function clientFromSession(db, req) {
   const s = await requireRole(db, req, "client");
   if (!s) return null;
@@ -2602,6 +2665,39 @@ async function handle(req, env, ctx) {
         porCuenta.set(cuenta.client_id, fila);
       }
     }
+    // F5 — respuestas del lead por DM (webhook de mensajes): hilo + ventana de 24 h + reencolado.
+    // Port de parseWebhook (fewchat meta.ts:445+, solo kind inbound). El índice UNIQUE de mid
+    // absorbe los reintentos de Meta; el reencolado es idempotente (mismo UPDATE que el POST manual).
+    for (const entry of p.entry) {
+      const cuenta = await db.prepare("SELECT client_id, ig_user_id FROM social_accounts WHERE ig_user_id = ? AND platform = 'instagram' AND status = 'activa'").bind(String(entry.id || "")).first();
+      if (!cuenta) continue;
+      const eventos = [];
+      if (Array.isArray(entry.messaging)) eventos.push(...entry.messaging);
+      for (const ch of entry.changes || []) {
+        if (ch.field === "messages" || ch.field === "message") eventos.push(ch.value || {});
+      }
+      for (const ev of eventos) {
+        const m = ev.message || {};
+        const mid = String(m.mid || "");
+        const texto = String(m.text || "").slice(0, 2000);
+        if (!mid || !texto || m.is_echo || m.is_deleted || m.is_unsupported) continue; // solo inbound con texto
+        const igsid = String((ev.sender && ev.sender.id) || "");
+        if (!igsid || igsid === String(entry.id)) continue; // eco/mensaje propio: no es respuesta del lead
+        const inter = await db.prepare(
+          "SELECT id, client_id FROM campana_interacciones WHERE client_id = ? AND igsid = ? ORDER BY id DESC LIMIT 1"
+        ).bind(cuenta.client_id, igsid).first();
+        if (!inter) continue; // respuesta de alguien sin interacción viva: no hay hilo donde colgarla
+        await db.prepare(
+          "INSERT OR IGNORE INTO dm_mensajes (interaccion_id, client_id, direccion, texto, mid, origen) VALUES (?,?,'in',?,?,'meta')"
+        ).bind(inter.id, inter.client_id, texto, mid).run();
+        await db.prepare(
+          "UPDATE campana_interacciones SET apertura_respondida = COALESCE(NULLIF(apertura_respondida,''), datetime('now')) WHERE id = ?"
+        ).bind(inter.id).run();
+        await db.prepare(
+          "UPDATE campana_interacciones SET estado = 'encolada', prox_intento = datetime('now') WHERE id = ? AND apertura_enviada = 1 AND estado = 'pendiente'"
+        ).bind(inter.id).run();
+      }
+    }
     const resumen = [];
     for (const [clientId, items] of porCuenta) {
       const camp = await procesarCampañas(db, env, clientId, items); // encola; nada se envía aquí (fast path barato)
@@ -3984,6 +4080,9 @@ async function handle(req, env, ctx) {
   if (pathname.startsWith("/api/admin/")) {
     const s = await requireRole(db, req, "admin");
     if (!s) return err("No autorizado", 401);
+    // D4: los 3 códigos siguen entrando como admin, pero el subject acota la ESCRITURA. Pablo
+    // todo; Miguel contenido; Ana performance/bandeja/loop; cualquier otro perfil solo lectura.
+    if (!adminPuedeEscribir(perfilAdmin(s), method, pathname)) return err("Tu perfil no puede escribir en esta sección (solo lectura)", 403);
 
     if (method === "GET" && pathname === "/api/admin/overview") {
       const clients = await db.prepare(
@@ -5300,6 +5399,70 @@ async function handle(req, env, ctx) {
       ).all();
       return j({ campanas: camps, piezas: piezasCamp || [] });
     }
+
+    // ---------- Bandeja de conversaciones de Ana (F5) ----------
+    // GET /api/admin/bandeja?estado=pendientes|todas|encolada|error|enviada|manual|caducada&client_id=&desde_id=
+    // Port de la forma de la bandeja de fewchat (repo/fewchat-upstream/src/thread_view.ts) sobre
+    // campana_interacciones: paginada por cursor, con contadores reales por estado.
+    if (method === "GET" && pathname === "/api/admin/bandeja") {
+      const u = new URL(req.url);
+      const estado = String(u.searchParams.get("estado") || "pendientes");
+      const clientId = Number(u.searchParams.get("client_id")) || null;
+      const desdeId = Number(u.searchParams.get("desde_id")) || 0;
+      const conds = [], binds = [];
+      if (estado === "pendientes") conds.push("i.estado IN ('pendiente','encolada','error')");
+      else if (estado !== "todas") { conds.push("i.estado = ?"); binds.push(estado); }
+      if (clientId) { conds.push("i.client_id = ?"); binds.push(clientId); }
+      if (desdeId) { conds.push("i.id < ?"); binds.push(desdeId); }
+      const where = conds.length ? "WHERE " + conds.join(" AND ") : "";
+      const { results } = await db.prepare(
+        `SELECT i.*, c.keyword, cl.name AS cliente
+         FROM campana_interacciones i JOIN campanas c ON c.id = i.campana_id JOIN clients cl ON cl.id = i.client_id
+         ${where} ORDER BY i.id DESC LIMIT 50`
+      ).bind(...binds).all();
+      const contadores = await db.prepare(
+        `SELECT estado, COUNT(*) AS n FROM campana_interacciones GROUP BY estado`
+      ).all();
+      return j({ items: results || [], contadores: contadores.results || [], siguiente: (results || []).length === 50 ? (results[results.length - 1].id) : null });
+    }
+    // GET /api/admin/bandeja/:id/mensajes → hilo (dm_mensajes) + la interacción
+    // (declaración propia: el worker es ESM strict y una asignación sin declarar rompería TODOS los
+    // GET del admin que llegan a esta línea — nada de `(m = pathname.match(...))` en la condición)
+    const mBandejaGet = method === "GET" ? pathname.match(/^\/api\/admin\/bandeja\/(\d+)\/mensajes$/) : null;
+    if (mBandejaGet) {
+      const interaccionId = Number(mBandejaGet[1]);
+      const i = await db.prepare(
+        `SELECT i.*, c.keyword, c.mensajes AS mensajes_camp FROM campana_interacciones i JOIN campanas c ON c.id = i.campana_id WHERE i.id = ?`
+      ).bind(interaccionId).first();
+      if (!i) return err("No encontrada", 404);
+      const { results: mensajes } = await db.prepare("SELECT * FROM dm_mensajes WHERE interaccion_id = ? ORDER BY id").bind(interaccionId).all();
+      return j({ interaccion: i, mensajes: mensajes || [] });
+    }
+    // POST /api/admin/bandeja/:id/mensajes {direccion:'in'|'out', texto} — Ana pega lo que dijo/llegó
+    // a mano (idéntico al patrón de entrada del copiloto) o registra lo que envió.
+    const mBandejaMsg = pathname.match(/^\/api\/admin\/bandeja\/(\d+)\/mensajes$/);
+    if (mBandejaMsg && method === "POST") {
+      const interaccionId = Number(mBandejaMsg[1]);
+      const b = await req.json().catch(() => ({}));
+      const inter = await db.prepare("SELECT id, client_id FROM campana_interacciones WHERE id = ?").bind(interaccionId).first();
+      if (!inter) return err("Interacción no encontrada", 404);
+      const texto = String(b.texto || "").slice(0, 2000);
+      const direccion = b.direccion === "out" ? "out" : "in";
+      if (!texto) return err("Falta el texto");
+      await db.prepare("INSERT INTO dm_mensajes (interaccion_id, client_id, direccion, texto, mid, origen) VALUES (?,?,?,?,NULL,'manual')")
+        .bind(interaccionId, inter.client_id, direccion, texto).run();
+      if (direccion === "in") {
+        await db.prepare("UPDATE campana_interacciones SET apertura_respondida = COALESCE(NULLIF(apertura_respondida,''), datetime('now')) WHERE id = ?").bind(interaccionId).run();
+        // auto-entrega tras respuesta real (cierra la secuencia apertura→respuesta→entrega de C1.4):
+        // si la apertura ya salió y la fila espera en 'pendiente', se REENCOLA la entrega y el cron
+        // de F1 la manda dentro de la ventana de 24 h.
+        await db.prepare(
+          "UPDATE campana_interacciones SET estado = 'encolada', prox_intento = datetime('now') WHERE id = ? AND apertura_enviada = 1 AND estado = 'pendiente'"
+        ).bind(interaccionId).run();
+      }
+      return j({ ok: true });
+    }
+
     const mCamp = pathname.match(/^\/api\/admin\/campanas\/(\d+)$/);
     if (mCamp && method === "PATCH") {
       const id = Number(mCamp[1]);

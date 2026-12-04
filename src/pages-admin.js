@@ -419,7 +419,7 @@ export function adminPage() {
     const PLAN_LBL = { '3m': 'Trimestral, 2.997 €', '6m': 'Semestral, 5.390 €', '12m': 'Anual, 10.190 €', monthly: 'Mensual, 999 €/mes' };
     const fmtK = (n) => n >= 1000 ? (n/1000).toFixed(1).replace('.', ',') + 'k' : String(n ?? 0);
     const mb = (b) => b ? (b / 1048576).toFixed(1) + ' MB' : '—';
-    const S = { view: 'panel', cid: null, D: null, clients: [], drops: [], dirty: {}, newRows: [], nid: 0, lid: null, lead: null, verConvertidas: false, attr: null, stripe: null, mesa: null, mandos: null, forense: null, set: null };
+    const S = { view: 'panel', cid: null, D: null, clients: [], drops: [], dirty: {}, newRows: [], nid: 0, lid: null, lead: null, verConvertidas: false, attr: null, stripe: null, mesa: null, mandos: null, forense: null, set: null, bandeja: null };
 
     async function api(path, opts) {
       if (typeof path !== 'string' || path.charAt(0) !== '/' || path.indexOf('//') !== -1) throw new Error('Ruta no permitida');
@@ -2841,6 +2841,7 @@ export function adminPage() {
     }
     const MAG_LBL = { pdf: 'PDF', doc: 'Doc', xls: 'Sheet', img: 'Img', link: 'Link', video: 'Vídeo', audio: 'Audio', file: 'Fichero' };
     const CINT_LBL = { pendiente: ['Pendiente', 'var(--rojo)'], enviada: ['DM enviado', 'var(--esmeralda)'], manual: ['Entregada a mano', 'var(--oro)'], error: ['Error', 'var(--rojo)'] };
+    const BANDEJA_LBL = { pendiente: ['Pendiente', 'var(--rojo)'], encolada: ['Encolada', 'var(--oro)'], enviada: ['DM enviado', 'var(--esmeralda)'], manual: ['Entregada a mano', 'var(--oro)'], error: ['Error', 'var(--rojo)'], caducada: ['Caducada', 'var(--gris)'] };
     function renderCampanas() {
       const C = S.camp || { campanas: [], magnets: [], tracking: {} };
       const clientesOpt = S.clients.map((c) => '<option value="' + c.id + '">' + esc(c.name) + '</option>').join('');
@@ -2872,7 +2873,8 @@ export function adminPage() {
             '<div><label>Enviar a las… (horas)</label><input id="cp_fuh" type="number" min="1" max="168" value="24"></div>' +
             '<div><label>Autoenvío DM</label><select id="cp_auto"><option value="0">Apagado (manual, recomendado sin App Review)</option><option value="1">Encendido (private reply automático)</option></select></div></div>' +
           '<p><button class="btn" id="cp_new">Crear campaña + link de atribución</button></p><div class="fb" id="cp_fb"></div></section>' +
-        '<section><h2>Lead Magnets</h2><div id="tcamp"></div><div id="camp_int"></div></section>' +
+        '<section><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;"><h2 style="margin:0;">Lead Magnets</h2><button class="btn" id="btn_bandeja">Bandeja</button></div><div id="tcamp"></div><div id="camp_int"></div></section>' +
+        '<section id="sec_bandeja"><h2>Bandeja de conversaciones</h2><div class="hint">Todas las interacciones en una vista: filtros, contadores reales por estado, hilo por conversación y acciones en bloque. La tabla por campaña sigue en «Interacciones».</div><div class="fb" id="bandeja_fb"></div><div id="bandeja_body"></div></section>' +
         '<section><h2>Tracking de la landing /m/</h2>' +
           '<div class="row c3">' +
             '<div><label>Meta Pixel ID</label><input id="tr_pixel" placeholder="1234567890" value="' + esc(C.tracking.pixel_id || '') + '"></div>' +
@@ -2961,6 +2963,14 @@ export function adminPage() {
       };
       pintaMagnets(C);
       pintaCampanas(C);
+      const btnBandeja = $('#btn_bandeja');
+      if (btnBandeja) btnBandeja.onclick = () => {
+        const B = bandejaState();
+        if (!B.cargada) cargarBandeja(true); else pintaBandeja();
+        const sec = $('#sec_bandeja');
+        if (sec && sec.scrollIntoView) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      };
+      pintaBandeja();
     }
     function pintaMagnets(C) {
       $('#tmg').innerHTML = C.magnets.length
@@ -3068,6 +3078,198 @@ export function adminPage() {
       cintAccion('data-cintenv', 'enviar', 'DM enviado');
       cintAccion('data-cintman', 'manual', 'Marcada como entregada a mano');
       cintAccion('data-cintfup', 'followup-hecho', 'Follow-up marcado como hecho');
+    }
+
+    // ================= BANDEJA DE CONVERSACIONES (F5) =================
+    // Vista agregada de TODAS las interacciones (no sustituye la tabla por campaña de
+    // verInteracciones): filtros estado/cliente, contadores reales por estado, cursor «Cargar más»,
+    // hilo por interacción y acciones en bloque. El feedback (#bandeja_fb) vive FUERA de
+    // #bandeja_body, que es lo único que se repinta al refrescar (admin-ui-08).
+    function bandejaState() {
+      if (!S.bandeja) S.bandeja = { estado: 'pendientes', client_id: '', items: [], contadores: [], siguiente: null, sel: {}, hilo: null, cargada: false, cargando: false };
+      return S.bandeja;
+    }
+    function bandejaMensajes(camp) {
+      try { const a = JSON.parse(camp || '[]'); return Array.isArray(a) ? a : []; } catch (_) { return []; }
+    }
+    async function cargarBandeja(reset, keepHilo) {
+      const B = bandejaState();
+      if (B.cargando) return;
+      B.cargando = true;
+      if (reset) { B.items = []; B.siguiente = null; B.sel = {}; if (!keepHilo) B.hilo = null; }
+      const qs = new URLSearchParams({ estado: B.estado });
+      if (B.client_id) qs.set('client_id', B.client_id);
+      if (!reset && B.siguiente) qs.set('desde_id', B.siguiente);
+      try {
+        const d = await api('/api/admin/bandeja?' + qs.toString());
+        B.items = reset ? (d.items || []) : B.items.concat(d.items || []);
+        B.contadores = d.contadores || [];
+        B.siguiente = d.siguiente || null;
+        B.cargada = true;
+        B.cargando = false;
+        pintaBandeja();
+      } catch (e) { B.cargando = false; fb('#bandeja_fb', e.message, false); }
+    }
+    function bandejaChips(B) {
+      const LBL = { pendiente: 'Pendiente', encolada: 'Encolada', error: 'Error', enviada: 'Enviada', manual: 'Manual', caducada: 'Caducada' };
+      if (!B.contadores.length) return '<span class="hint">Sin interacciones todavía.</span>';
+      return B.contadores.map((c) => '<span class="resumen">' + esc(LBL[c.estado] || c.estado) + ' <b>' + (c.n || 0) + '</b></span>').join(' ');
+    }
+    function pintaBandeja() {
+      const B = bandejaState();
+      const el = $('#bandeja_body');
+      if (!el) return;
+      const estados = [['pendientes', 'Pendientes (pendiente + encolada + error)'], ['todas', 'Todas'], ['pendiente', 'Pendiente'], ['encolada', 'Encolada'], ['error', 'Error'], ['enviada', 'Enviada'], ['manual', 'Manual'], ['caducada', 'Caducada']];
+      const clientes = (S.clients || []).map((c) => '<option value="' + c.id + '"' + (String(B.client_id) === String(c.id) ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('');
+      el.innerHTML =
+        '<div class="row c4 mb">' +
+          '<div><label>Estado</label><select id="bandeja_estado">' + estados.map((x) => '<option value="' + x[0] + '"' + (B.estado === x[0] ? ' selected' : '') + '>' + esc(x[1]) + '</option>').join('') + '</select></div>' +
+          '<div><label>Cliente</label><select id="bandeja_client"><option value="">Todos</option>' + clientes + '</select></div>' +
+          '<div style="align-self:end;"><button class="btn" id="bandeja_refrescar">Refrescar</button></div>' +
+          '<div style="align-self:end;"><button class="btn sec" id="bandeja_mas" ' + (B.siguiente ? '' : 'disabled') + '>Cargar más</button></div>' +
+        '</div>' +
+        '<div class="mesaline" style="margin-bottom:12px;">' + bandejaChips(B) + '</div>' +
+        (B.items.length
+          ? '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;">' +
+              '<label class="hint" style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="bandeja_todos"> Seleccionar todo</label>' +
+              '<button class="btn sec mini" id="bandeja_bulk_manual">Marcar manual (seleccionadas)</button>' +
+              '<button class="btn sec mini" id="bandeja_bulk_fup">F-up hecho (seleccionadas)</button>' +
+            '</div>' +
+            '<table><tr><th></th><th>ID</th><th>Cliente · kw</th><th>Usuario</th><th>Comentario</th><th>Estado</th><th>Apertura</th><th>Entregada</th><th>Creada</th><th></th></tr>' +
+            B.items.map((i) => '<tr><td><input type="checkbox" class="bandeja_chk" data-id="' + i.id + '"' + (B.sel[i.id] ? ' checked' : '') + '></td>' +
+              '<td class="mono">' + i.id + '</td>' +
+              '<td><b>' + esc(i.cliente || '') + '</b><br><span class="hint">' + esc(i.keyword || '') + '</span></td>' +
+              '<td><b>' + esc(i.ig_username || '?') + '</b></td>' +
+              '<td style="max-width:320px;">' + esc(String(i.texto || '').slice(0, 140)) + '</td>' +
+              '<td class="rend">' + (BANDEJA_LBL[i.estado] ? '<span style="color:' + BANDEJA_LBL[i.estado][1] + ';font-weight:700;font-size:10.5px;">' + BANDEJA_LBL[i.estado][0] + '</span>' : esc(i.estado)) + (i.dm_error ? '<br><span class="hint">' + esc(String(i.dm_error).slice(0, 60)) + '</span>' : '') + '</td>' +
+              '<td class="rend">' + (i.apertura_respondida ? '<b style="color:var(--esmeralda);">respondió</b>' : (i.apertura_enviada ? 'enviada' : '—')) + '</td>' +
+              '<td class="rend">' + (i.entregado_at ? '✓' : '—') + '</td>' +
+              '<td class="rend">' + esc(String(i.created_at || '').slice(0, 16)) + '</td>' +
+              '<td><button class="btn sec mini" data-bandhilo="' + i.id + '">' + ico('ojo') + ' Hilo</button></td></tr>').join('') + '</table>'
+          : '<p style="color:var(--gris);">' + (B.cargada ? 'Sin interacciones con esos filtros.' : 'Pulsa «Bandeja» para cargar las conversaciones.') + '</p>') +
+        '<div id="bandeja_hilo" style="margin-top:14px;"></div>';
+      const estSel = $('#bandeja_estado');
+      if (estSel) estSel.onchange = () => { B.estado = estSel.value; cargarBandeja(true); };
+      const cliSel = $('#bandeja_client');
+      if (cliSel) cliSel.onchange = () => { B.client_id = cliSel.value; cargarBandeja(true); };
+      const ref = $('#bandeja_refrescar');
+      if (ref) ref.onclick = () => cargarBandeja(true, true);
+      const mas = $('#bandeja_mas');
+      if (mas) mas.onclick = () => cargarBandeja(false);
+      const todos = $('#bandeja_todos');
+      if (todos) todos.onchange = () => {
+        document.querySelectorAll('.bandeja_chk').forEach((ch) => {
+          ch.checked = todos.checked;
+          if (todos.checked) B.sel[ch.dataset.id] = true; else delete B.sel[ch.dataset.id];
+        });
+      };
+      document.querySelectorAll('.bandeja_chk').forEach((ch) => {
+        ch.onchange = () => { if (ch.checked) B.sel[ch.dataset.id] = true; else delete B.sel[ch.dataset.id]; };
+      });
+      document.querySelectorAll('[data-bandhilo]').forEach((b) => { b.onclick = () => abrirHilo(Number(b.dataset.bandhilo)); });
+      const bulkManual = $('#bandeja_bulk_manual');
+      if (bulkManual) bulkManual.onclick = () => bandejaBulk('manual', 'marcadas como entregadas a mano');
+      const bulkFup = $('#bandeja_bulk_fup');
+      if (bulkFup) bulkFup.onclick = () => bandejaBulk('followup-hecho', 'follow-ups marcados como hechos');
+      if (B.hilo) pintaHilo();
+    }
+    async function bandejaBulk(accion, etiqueta) {
+      const B = bandejaState();
+      const ids = Object.keys(B.sel).filter((k) => B.sel[k]).map(Number).filter(Boolean);
+      if (!ids.length) return fb('#bandeja_fb', 'Selecciona alguna fila primero', false);
+      try {
+        for (const id of ids) {
+          await api('/api/admin/campanas/interaccion/' + id, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ accion }) });
+        }
+        fb('#bandeja_fb', ids.length + ' interacción(es) ' + etiqueta, true);
+        await cargarBandeja(true, true);
+      } catch (e) { fb('#bandeja_fb', e.message, false); }
+    }
+    async function abrirHilo(id) {
+      const B = bandejaState();
+      B.hilo = { id, interaccion: null, mensajes: [], cargando: true };
+      pintaHilo();
+      try {
+        const d = await api('/api/admin/bandeja/' + id + '/mensajes');
+        B.hilo = { id, interaccion: d.interaccion, mensajes: d.mensajes || [], cargando: false };
+        pintaHilo();
+      } catch (e) { B.hilo = null; fb('#bandeja_fb', e.message, false); pintaBandeja(); }
+    }
+    function pintaHilo() {
+      const B = bandejaState();
+      const el = $('#bandeja_hilo');
+      if (!el) return;
+      const h = B.hilo;
+      if (!h) { el.innerHTML = ''; return; }
+      if (h.cargando) { el.innerHTML = '<p class="hint">Cargando hilo…</p>'; return; }
+      const i = h.interaccion || {};
+      const row = (B.items || []).find((x) => Number(x.id) === Number(i.id)) || {};
+      const msgs = h.mensajes || [];
+      const campMsgs = bandejaMensajes(i.mensajes_camp);
+      const aper = campMsgs.find((m) => m.paso === 'apertura');
+      const btns = [];
+      if (aper && !i.apertura_enviada) btns.push('<button class="btn mini" data-bacc="apertura-enviar">Enviar apertura</button>');
+      if (aper && i.apertura_enviada && !i.apertura_respondida) btns.push('<button class="btn sec mini" data-bacc="respondio">' + ico('check', 12) + ' Respondió</button>');
+      if (i.estado !== 'enviada') btns.push('<button class="btn mini" data-bacc="enviar">' + (aper ? 'Enviar recurso' : 'Enviar DM') + '</button>');
+      if (i.estado === 'pendiente' || i.estado === 'error') btns.push('<button class="btn sec mini" data-bacc="manual">Manual</button>');
+      if (i.followup_estado === 'pendiente') btns.push('<button class="btn sec mini" data-bacc="followup-hecho">' + ico('check', 12) + ' F-up</button>');
+      btns.push('<button class="btn sec mini" id="bandeja_conv">Conversación</button>');
+      el.innerHTML =
+        '<div style="padding:18px;border:1.5px solid var(--linea);border-radius:12px;background:var(--papel);">' +
+          '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">' +
+            '<b>Hilo #' + i.id + ' · ' + esc(i.ig_username || 'sin usuario') + '</b>' +
+            '<span class="hint">' + esc(i.cliente || row.cliente || '') + ' · kw ' + esc(i.keyword || '') + ' · ' + esc(i.estado || '') + '</span>' +
+            '<button class="btn sec mini" id="bandeja_cerrarhilo" style="margin-left:auto;">Cerrar</button></div>' +
+          '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;">' + btns.join(' ') + '</div>' +
+          '<div class="set-chat" style="margin-top:12px;">' +
+            (msgs.length
+              ? msgs.map((m) => '<div class="set-bubble ' + (m.direccion === 'in' ? 'in' : 'out') + '">' + esc(m.texto) + '<div class="set-bubble-tools">' + esc(String(m.created_at || '').slice(0, 16)) + ' · ' + esc(m.origen || m.direccion) + '</div></div>').join('')
+              : '<p class="hint">Sin mensajes en el hilo todavía.</p>') +
+          '</div>' +
+          '<div style="display:flex;gap:8px;margin-top:10px;align-items:flex-start;flex-wrap:wrap;">' +
+            '<select id="bandeja_dir" style="width:150px;"><option value="in">Respuesta del lead</option><option value="out">Lo que enviamos</option></select>' +
+            '<textarea id="bandeja_texto" style="flex:1;min-width:220px;min-height:44px;" placeholder="Pega aquí la respuesta del lead (o lo que enviaste)"></textarea>' +
+            '<button class="btn" id="bandeja_guardar">Guardar</button></div>' +
+          '<div class="hint" style="margin-top:8px;">Guardar una respuesta «in» abre la ventana de 24 h y reencola la entrega si la apertura ya salió y la fila seguía en «pendiente».</div>' +
+        '</div>';
+      $('#bandeja_cerrarhilo').onclick = () => { B.hilo = null; pintaBandeja(); };
+      document.querySelectorAll('[data-bacc]').forEach((b) => {
+        b.onclick = async () => {
+          b.disabled = true;
+          try {
+            await api('/api/admin/campanas/interaccion/' + i.id, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ accion: b.dataset.bacc }) });
+            fb('#bandeja_fb', 'Acción «' + b.dataset.bacc + '» guardada', true);
+            await cargarBandeja(true, true);
+            await abrirHilo(i.id);
+          } catch (e) { b.disabled = false; fb('#bandeja_fb', e.message, false); }
+        };
+      });
+      $('#bandeja_guardar').onclick = async () => {
+        const btn = $('#bandeja_guardar');
+        const texto = ($('#bandeja_texto').value || '').trim();
+        if (!texto) return fb('#bandeja_fb', 'Escribe o pega el mensaje', false);
+        btn.disabled = true;
+        try {
+          await api('/api/admin/bandeja/' + i.id + '/mensajes', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ direccion: $('#bandeja_dir').value, texto }) });
+          fb('#bandeja_fb', 'Mensaje guardado en el hilo', true);
+          await cargarBandeja(true, true);
+          await abrirHilo(i.id);
+        } catch (e) { btn.disabled = false; fb('#bandeja_fb', e.message, false); }
+      };
+      $('#bandeja_conv').onclick = async () => {
+        const btn = $('#bandeja_conv');
+        btn.disabled = true;
+        try {
+          const d = await api('/api/admin/setting');
+          const flujos = d.flujos || [];
+          const f = flujos.find((x) => Number(x.campana_id) === Number(i.campana_id)) || flujos.find((x) => Number(x.client_id) === Number(i.client_id)) || flujos[0];
+          if (!f) { btn.disabled = false; return fb('#bandeja_fb', 'Crea antes un flujo en «Agente de setting»', false); }
+          const r = await api('/api/admin/setting/conversaciones', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ flujo_id: f.id, ig_username: i.ig_username, interaccion_id: i.id }) });
+          const cv = r.conversacion || {};
+          fb('#bandeja_fb', 'Conversación de setting #' + cv.id + ' lista (flujo ' + f.id + ')' + (Number(cv.interaccion_id) === Number(i.id) ? ' · interacción ' + i.id : ' — reutilizada; su interacción se actualiza en F6') + '. Ábrela en «Agente de setting».', true);
+          btn.disabled = false;
+        } catch (e) { btn.disabled = false; fb('#bandeja_fb', e.message, false); }
+      };
     }
 
     // ================= AGENTE DE SETTING (2026-11-18, árbol de Ana) =================

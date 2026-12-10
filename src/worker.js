@@ -3985,14 +3985,21 @@ async function handle(req, env, ctx) {
       if (!env.IG_APP_ID || !env.IG_APP_SECRET) {
         return new Response(htmlAviso("La conexión con Instagram estará disponible en breve — Pablo la activa contigo (la infraestructura ya está montada)."), { headers: { "content-type": "text/html; charset=utf-8" } });
       }
-      const state = randHex(8) + "." + me.id;
+      // F2/F3: la cookie ig_state la exige el callback (/api/ig/callback). El conector del CLIENTE
+      // también tiene que ponerla (antes solo la ponía /api/ig/connect de admin y toda conexión del
+      // cliente acababa en «Conexión expirada o abierta en otra pestaña»). Mismo nonce en cookie y state.
+      const nonce = randHex(16);
+      const state = nonce + "." + me.id;
       const auth = new URL("https://www.instagram.com/oauth/authorize");
       auth.searchParams.set("client_id", env.IG_APP_ID);
       auth.searchParams.set("redirect_uri", `${baseDe(req, env)}/api/ig/callback`);
       auth.searchParams.set("response_type", "code");
       auth.searchParams.set("scope", "instagram_business_basic,instagram_business_content_publish,instagram_business_manage_insights,instagram_business_manage_comments,instagram_business_manage_messages");
       auth.searchParams.set("state", state);
-      return new Response(null, { status: 302, headers: { location: auth.toString() } });
+      return new Response(null, { status: 302, headers: {
+        location: auth.toString(),
+        "set-cookie": `ig_state=${nonce}; Path=/api/ig; HttpOnly; Secure; SameSite=Lax; Max-Age=900`,
+      } });
     }
     if (method === "POST" && pathname === "/api/myig/disconnect") {
       await db.prepare("DELETE FROM social_accounts WHERE client_id = ? AND platform = 'instagram'").bind(me.id).run();

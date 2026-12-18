@@ -1663,10 +1663,13 @@ const FUNNEL_CSS = `
     body:has(#borrador #pbDraft:not([hidden])) main>section:not(#borrador){display:none !important;}
     #borrador{padding:0;border:0;}
     #borrador .pb-layout{display:block;}
-    #borrador .pb-summary{display:none;}
+    #borrador .planner-heading{margin-bottom:14px;}
     #borrador .pb-edit{border:0;padding:0;}
+    #borrador .pb-item{gap:8px;margin-bottom:2px;}
+    #borrador .pb-item i{min-width:18px;padding-top:0;}
     #borrador .pb-card,#borrador .pb-script{break-inside:avoid;border:0;padding:0;}
     #borrador .pb-script>summary{display:none;}
+    #borrador .pb-script .pb-body{display:block;}
   }
   @media (prefers-reduced-motion: reduce){
     *{animation:none !important;transition:none !important;}
@@ -3675,8 +3678,11 @@ ${footer()}
     a.remove();
     setTimeout(function(){ URL.revokeObjectURL(url); }, 1000);
   }
-  function printDraft(){
+  function openAllScripts(){
     Array.prototype.forEach.call(draftEl.querySelectorAll('.pb-script'), function(item){ item.open = true; });
+  }
+  function printDraft(){
+    openAllScripts();
     window.print();
   }
   function reset(){
@@ -3713,7 +3719,7 @@ ${footer()}
     if (!has) return;
     var head = node('div','pb-summary');
     head.appendChild(node('span','chip accent', 'objetivo: ' + draft.brief.objetivo));
-    head.appendChild(node('span','chip', 'para ' + draft.brief.audiencia));
+    head.appendChild(node('span','chip', 'para ' + (playAudience(draft.brief.audiencia) || draft.brief.audiencia)));
     head.appendChild(node('span','chip', 'keyword: ' + draft.keyword));
     draftEl.appendChild(head);
     var bar = node('div','planner-toolbar no-print');
@@ -3761,7 +3767,7 @@ ${footer()}
     var next = node('div','pb-next');
     next.appendChild(node('p','', draft.diferente));
     next.appendChild(node('p','', draft.faltan));
-    next.appendChild(btn('Pedir la versión revisada', 'accent', askReviewed, 'pbAsk'));
+    next.appendChild(btn('Pedir la versión revisada', 'accent no-print', askReviewed, 'pbAsk'));
     draftEl.appendChild(next);
   }
   form.addEventListener('submit', function(ev){
@@ -3778,6 +3784,7 @@ ${footer()}
     show('Borrador listo. Toca cualquier frase para ponerla a tu voz.');
     if (window.matchMedia && window.matchMedia('(max-width: 980px)').matches) draftEl.scrollIntoView({ block:'start' });
   });
+  window.addEventListener('beforeprint', openAllScripts);
   var saved = null;
   try { saved = JSON.parse(localStorage.getItem(storageKey) || 'null'); } catch (_) { saved = null; }
   var restored = playHydrate(saved);

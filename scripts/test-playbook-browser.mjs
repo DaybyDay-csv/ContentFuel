@@ -67,6 +67,18 @@ try {
   await page.locator('#pbPrint').click();
   assert.equal(await page.evaluate(() => window.__printed), true);
   assert.equal(await page.locator('#pbScript7').evaluate(el => el.open), true);
+  await page.locator('#pbScript7 summary').click();
+  assert.equal(await page.locator('#pbScript7').evaluate(el => el.open), false);
+  await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
+  assert.equal(await page.locator('#pbScript7').evaluate(el => el.open), true);
+  await page.emulateMedia({ media: 'print' });
+  assert.equal(await page.locator('#pbScript7 .pb-body').isVisible(), true);
+  assert.equal(await page.locator('.pb-summary').isVisible(), true);
+  assert.equal(await page.locator('#pbAsk').isVisible(), false);
+  assert.equal(await page.locator('.pb-brief').isVisible(), false);
+  assert.equal(await page.locator('#muestraForm').isVisible(), false);
+  await page.emulateMedia({ media: 'screen' });
+  assert.equal(await page.locator('#muestraForm').isVisible(), true);
 
   await page.reload({ waitUntil:'domcontentloaded' });
   assert.equal(await page.locator('#pbDraft').isVisible(), true);

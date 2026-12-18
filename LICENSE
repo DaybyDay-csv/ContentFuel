@@ -1,0 +1,50 @@
+ContentFuel platform — Proprietary License
+Copyright © 2026 Pablo Santirso · Day by Day Consulting · content-fuel.com
+All rights reserved.
+
+1. Ownership
+
+This software and its accompanying documentation (the "Software") are proprietary
+to the copyright holder named above and are protected by copyright law and
+international treaties. No title to or ownership of the Software is transferred
+to you.
+
+2. No license granted
+
+Except as expressly permitted in section 3, you may not use, copy, modify, merge,
+publish, distribute, sublicense, sell, rent, lend or create derivative works of the
+Software, in whole or in part, nor permit any third party to do so. No implied
+license arises from this notice or from having access to the repository.
+
+3. Evaluation access
+
+If you have been granted access to this repository for evaluation or review (for
+example as part of a technical assessment program), you may read and run the
+Software solely for that internal evaluation purpose and subject to any
+confidentiality terms agreed with the copyright holder. Evaluation access grants
+no right to reuse the Software, in whole or in part, in any product or service,
+and no right to disclose it to third parties.
+
+4. Third-party components
+
+Some components are ported from third-party open-source software and remain
+under their original licenses. See THIRD_PARTY_NOTICES.md. This License does not
+limit the rights granted by those licenses.
+
+5. Trademarks
+
+"ContentFuel", "content.fuel" and associated marks belong to their owner. No
+license to use them is granted.
+
+6. No warranty
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+7. Contact
+
+Licensing questions: contact@content-fuel.com

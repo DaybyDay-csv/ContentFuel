@@ -1,6 +1,7 @@
 {
   "name": "portal-contenido",
   "private": true,
+  "license": "UNLICENSED",
   "type": "module",
   "scripts": {
     "dev": "node scripts/dev-local.mjs",

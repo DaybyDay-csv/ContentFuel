@@ -6,5 +6,17 @@ render/
 .mimosa/
 __pycache__/
 
+# Secretos y datos locales: nunca al repo
+.env
+.env.*
+*.pem
+*.key
+client_secret*.json
+*.sqlite
+*.sqlite3
+
+# Sistema
+.DS_Store
+
 # Cadena de medios (cf-media.py)
 .media-work/

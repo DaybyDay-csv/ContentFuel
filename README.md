@@ -1,115 +1,149 @@
-# portal-contenido — Portal del cliente (sistema de contenido DaybyDay)
+# content.fuel — content operations platform
 
-El software del servicio de contenido para marcas personales: el cliente entra,
-ve "Hoy te toca grabar X" con su etapa de funnel, bullets o guión palabra por
-palabra, suelta el vídeo grabado, ve sus estados y el rendimiento de lo publicado.
+**Live:** https://content-fuel.com · **Private production codebase** · License: proprietary, see [LICENSE](LICENSE)
 
-**Producción:** https://content-fuel.com · admin en `/admin`
-**Fallback workers.dev:** https://portal-contenido.bitter-smoke-89c0.workers.dev
-**Dominios legados** (sirven `/api/*` directo; el tráfico humano 301 al canónico):
-`contentfuel.` / `contentflow.` / `contenido.daybydayconsulting.com` y `www.content-fuel.com` → apex.
+ContentFuel is the content and acquisition department of a personal brand. The client only records on camera; the platform researches the niche, writes the scripts, runs the editing workflow, schedules and publishes, measures what works and turns attention into leads.
 
-## Stack
+This repository is the production source: one Cloudflare Worker (API and pages, no runtime dependencies), D1 migrations, the n8n workflow definitions and the Python automations that run next to it.
 
-Cloudflare Workers (una sola app, sin dependencias) + D1 (SQLite) + R2 (drops,
-pendiente de activar en la cuenta). Auth: email + código de acceso (hash SHA-256 en
-D1) y magic links (`/app?token=…`, `/admin?token=…`). Sesiones en D1 (30 días).
+## What it does
 
-## Estructura
+| Area | What it is |
+|---|---|
+| Client portal | Every day tells the client what to record, with funnel stage and a word-by-word script on a teleprompter. Takes are uploaded by drag and drop, reviewed and tracked (`planned → grabado → editing → scheduled → published`). Clients connect Instagram, YouTube and TikTok themselves and sync their recording calendar with Google Calendar or Outlook. |
+| Production workflow | A fortnightly 7/7/1 cycle (record, edit, schedule) with an engine that moves pieces between phases, script gates before a fortnight is sent, a style reference collected before onboarding and an onboarding dossier. |
+| Publishing | Instagram through the Graph API (queue, container, publish, posted), YouTube long-form and TikTok content posting. Social tokens are encrypted at rest. |
+| Analytics and forensics | Insights are ingested every six hours. A 0–100 virality score weighs shares, saves, comments and likes against an Instagram reference; per-client forensics break down the client's videos and competitors' videos hook by hook. |
+| Mini-chat | Owned DM automation: a keyword in a comment triggers a DM with a lead magnet, an opening question and delayed follow-ups. Campaigns, magnets, an interaction inbox and funnel counters; manual or automatic send. |
+| Setting copilot | An AI copilot over the sales decision tree: flows per awareness stage and a conversation inbox. Incoming messages are stored before the model runs, so drafts are visible in the panel before anything is sent. |
+| Public funnel | ContentFuel's own acquisition site: VSL pages, a monthly guide with a 20-video planner, a diagnostic quiz, a free sample with a delivery page, resources, thank-you pages, an interactive demo on synthetic data and a performance analyzer. |
+| Leads and attribution | Global inbox with lead states, a magnets library, signed download links, UTM attribution links, Meta Pixel and GA4 tracking from browser and server, and a daily sync of won opportunities. |
+| Billing | Stripe product, prices and payment links managed from the admin panel. |
+| Admin panel | Customers, onboarding, monthly plan editor, campaigns, forensics, attribution, setting, launch calendar, tracking and alerts. Write access is scoped per operator. |
 
-- `src/worker.js` — API + routing + auth + upload a R2. Sin frameworks.
-- `src/brand.js` — tokens de marca + helpers compartidos.
-- `src/pages-client.js` — login + app del cliente (HOY / CALENDARIO / ANÁLISIS).
-- `src/pages-admin.js` — panel interno: clientes, ficha de onboarding editable por
-  cliente (conectada a redacción y rendimiento), plan mensual en TABLA editable (hoja de cálculo: día, gancho, etapa, why, bullets, guión, formato, estado, rendimiento) con guardar-cambios por lotes, estados,
-  métricas, drops.
-- `schema.sql` — tablas D1 (clients, pieces, assets, metrics, sessions).
-- `seed/demo.sql` — cliente demo "Laura Martín" (15 piezas con guiones + métricas).
+## Architecture
 
-## Estados de una pieza
-
-`planned → grabado (al soltar el cliente) → editing → scheduled → published`
-(métricas guardadas marcan automáticamente `published`).
-
-## API
-
-Cliente (sesión): `POST /api/login` `{email, code}` · `GET /api/me` · `GET /api/today` ·
-`GET /api/plan` · `GET /api/assets` · `POST /api/upload` (FormData pieceId+file) ·
-`GET /api/analysis`.
-
-Admin (sesión): `POST /api/admin/login` `{code}` · `GET /api/admin/overview` ·
-`POST /api/admin/clients` `{name,email,code,strategy}` · `POST /api/admin/pieces`
-`{client_id, pieces:[{day,title,stage,why,bullets,script,format}]}` (upsert por día) ·
-`PATCH /api/admin/pieces/:id` `{status}` · `POST /api/admin/metrics` `{piece_id, views,
-likes, comments, shares, reach}`.
-
-Hook n8n (header `X-API-KEY: $N8N_KEY`): `GET /api/hooks/pending-drops` → últimos
-drops con cliente, pieza y `r2_key` (para mover a NAS/ClickUp en sprint 2).
-
-## Operar
-
-```bash
-wrangler deploy                                   # desplegar
-wrangler d1 execute portal-contenido --remote -y --file=schema.sql
-wrangler d1 execute portal-contenido --remote -y --file=seed/demo.sql
-printf '%s' "NUEVOCODIGO" | wrangler secret put ADMIN_CODE   # rotar código admin
-wrangler tail                                     # logs en vivo
+```
+Browser ──► Cloudflare Worker (src/worker.js) ── D1 (SQLite)   sessions, clients, pieces, leads, campaigns
+             pages: client · admin · funnel       R2 (objects)   takes, magnets, media
+                                                   Email binding  lead and delivery notifications
+                ▲             ▲             ▲
+      X-API-KEY │             │             │  HMAC-signed webhooks
+         n8n ───┘             │             └──── Meta (comments, deauthorize, data deletion)
+   6 workflows                 └──── Meta · Google · Microsoft · TikTok (OAuth and APIs)
+         │ hooks
+         ▼
+  Python automations (scripts/) ──► LLM API · ClickUp · HighLevel · Gemini (vision) · NAS
 ```
 
-Secrets en el Worker: `ADMIN_CODE` (panel interno), `N8N_KEY` (hook). Para el botón
-"Hablar con Pablo", cambia `[vars].PABLO_CONTACT` en `wrangler.toml`
-(p. ej. `https://wa.me/346…`) y re-despliega.
+The Worker has no timers of its own. n8n calls the `/api/hooks/*` endpoints on a schedule (see [n8n/README.md](n8n/README.md)).
 
-### Mini-chat: operar
+## Repository layout
 
-Validación pre-deploy (obligatoria antes de `wrangler deploy`):
+| Path | What it is |
+|---|---|
+| `src/worker.js` | The application: routing, auth, business logic, 200+ endpoints, the hook API and the admin API. No framework. |
+| `src/pages-client.js` | Client app, login, legal pages, landing and lead-magnet landing. |
+| `src/pages-admin.js` | Admin panel. |
+| `src/pages-funnel.js` | Acquisition landings and thank-you pages (VSL, guide, quiz, sample). |
+| `src/setting-inbox.js`, `src/setting-presets.js` | Setting copilot: inbox queue and stage presets. |
+| `src/planner-tools.js`, `src/performance-tools.js`, `src/demo-tools.js` | Deterministic public tools. The same code is tested in Node and injected into the browser. |
+| `src/launch-routing.js` | Routing of ContentFuel's own launch campaign, kept apart from client campaigns. |
+| `src/brand.js`, `src/icons-assets.js`, `src/landing-assets.js`, `src/seo-assets.js` | Brand tokens, logo and inlined assets. |
+| `migrations/` | Numbered D1 migrations, applied in order by `scripts/migra.sh`. Each file records itself in `_migraciones`. |
+| `schema.sql`, `seed/demo.sql` | Legacy baseline and a fictional demo client. |
+| `n8n/` | Versioned n8n workflow definitions. |
+| `scripts/` | Validation gate, tests, local development, post-deploy smoke test and Python automations. |
+| `wrangler.toml` | Worker configuration: routes, bindings and public vars. |
+
+## Integrations
+
+| Integration | Used for | Credentials |
+|---|---|---|
+| Instagram Graph API | OAuth, publishing, insights, comments, messaging | `IG_APP_ID`, `IG_APP_SECRET`; per-client tokens encrypted in D1 |
+| Meta webhooks | Real-time comments, deauthorize and data-deletion callbacks | `META_VERIFY_TOKEN`, `META_APP_SECRET` |
+| YouTube | Long-form upload and publishing | per-client tokens in D1 |
+| TikTok Content Posting API | Drafts and publishing | `TT_CLIENT_KEY`, `TT_CLIENT_SECRET` |
+| Google Calendar, Microsoft Outlook | Recording calendar sync | `GCAL_CLIENT_ID/SECRET`, `MSCAL_CLIENT_ID/SECRET` |
+| Stripe | Product, prices, payment links | `STRIPE_SECRET_KEY` |
+| OpenAI-compatible LLM (DeepSeek by default) | Setting copilot, sample generation, analysis pipeline | `LLM_API_KEY`; model name in `LLM_MODEL` |
+| Cloudflare Email Sending | Lead and delivery emails | `SEND_EMAIL` binding |
+| ClickUp, HighLevel, Gemini, YouTube | Editing tasks, won opportunities, media chain, reference collection | held by the automation host, not by the Worker |
+
+## Configuration and secrets
+
+Every secret is a Worker secret set with `npx wrangler secret put NAME`. No secret is stored in this repository. For local development they go in `.dev.vars`, which is git-ignored.
+
+| Name | Purpose |
+|---|---|
+| `ADMIN_CODE`, `ANA_CODE`, `MIGUEL_CODE` | Access codes for the admin panel, one per operator. The session carries the operator profile. |
+| `N8N_KEY` | Shared key for every `/api/hooks/*` endpoint, sent in the `X-API-KEY` header. |
+| `SOCIAL_KEY` | AES-GCM key for social tokens at rest and HMAC key for signed download links. |
+| `META_VERIFY_TOKEN`, `META_APP_SECRET` | Meta webhook verification and HMAC validation. |
+| `IG_APP_ID`, `IG_APP_SECRET` | Instagram Login app. |
+| `TT_CLIENT_KEY`, `TT_CLIENT_SECRET` | TikTok OAuth app. |
+| `GCAL_CLIENT_ID`, `GCAL_CLIENT_SECRET` | Google Calendar OAuth app. |
+| `MSCAL_CLIENT_ID`, `MSCAL_CLIENT_SECRET` | Microsoft Outlook OAuth app. |
+| `STRIPE_SECRET_KEY` | Stripe API. |
+| `LLM_API_KEY` | LLM API key. |
+| `PUBLIC_BASE`, `PABLO_CONTACT`, `LLM_MODEL` | Public vars in `wrangler.toml`: canonical URL, contact link, model name. |
+
+## Local development
+
+Built and tested with Node.js 26.
 
 ```bash
-npm run validate   # node --check de los 7 módulos de src/ + node:vm de los <script>
-                   # inline de las 11 variantes de página + chequeos legales
+npm ci
+npx playwright install chromium     # once, for the browser tests
+npm run dev                         # http://127.0.0.1:8793
 ```
 
-Migraciones (cadena numerada, cada fichero registra solo su propio nombre en `_migraciones`;
-el runner comprueba y aplica lo que falte, en orden):
+`npm run dev` applies pending migrations to a local D1 stored in `.wrangler/funnel-dev` and starts the Worker against it. That database is independent of production.
+
+## Validation and tests
 
 ```bash
-npm run migra      # sh scripts/migra.sh
+npm run validate      # syntax check of every module, compiles the inline <script> of every
+                      # page variant, validates emitted regexes and runs legal checks
+npm test              # node --test over scripts/test-*.mjs
+npm run test:browser  # browser flows of the public tools
 ```
 
-`migrations/0000_baseline.sql` es copia literal de `schema.sql` (no-op en producción: sirve
-para reproducir la base en un entorno nuevo); `0001_setting.sql` es el agente de setting.
+Tests run offline. The Worker is exercised in-process against an in-memory SQLite database with synthetic fixtures; no test reaches production.
 
-Secrets: se fijan con `wrangler secret put` (nunca en el repo). Los exports de n8n que se
-versionan llevan `REDACTED_n8n_api_key_prod` en el header `X-API-KEY`; la clave real se pega
-solo en la UI de n8n al importar el workflow.
+## Deployment
 
-Crons en n8n (regla de casa: no hay `[triggers]` en `wrangler.toml`; el worker solo atiende fetch):
-
-- `n8n/minichat-dm.json` — cada 5 min → `POST /api/hooks/dm-run` (cola de DMs y follow-ups).
-- lectura de audiencia cada 15 min → `POST /api/hooks/audiencia-run`.
-- `n8n/minichat-cuidador.json` — cada 10 min → dm-run + audiencia-run + `GET /api/health` y alerta
-  (`cola_pendientes > 100`, `clientes_atrasados > 0` o DM apagado con cola) por email y aviso en el
-  portal; y diario 09:00 → `POST /api/hooks/token-refresh` (renueva los tokens IG que caducan).
-
-Secrets nuevos del webhook de Meta (F3): `META_VERIFY_TOKEN` (cadena aleatoria, la misma que se
-pega en el panel de Meta) y `META_APP_SECRET` (App Secret, distinto de `SOCIAL_KEY`). Rotación de
-`N8N_KEY`: `wrangler secret put N8N_KEY` y actualizar la clave en los workflows de n8n a la vez.
-
-Smoke post-deploy (solo lecturas + honeypot):
+Deploys are manual and authorized by the owner. Nothing is deployed on push: the repository has no CI pipeline connected to Cloudflare.
 
 ```bash
-node scripts/smoke.mjs                       # contra https://content-fuel.com
-BASE=https://content-fuel.com node scripts/smoke.mjs
+npm run validate && npm test     # gate: both must pass
+npm run migra                    # apply pending migrations to the remote D1
+npx wrangler deploy
+node scripts/smoke.mjs           # post-deploy smoke test: reads plus one honeypot POST
 ```
 
-Comprueba `/api/health` (ok + `tablas_minichat >= 6`), `/l/noexiste` y `/m/noexiste` → 404,
-`/api/m/descarga` con honeypot → `{ok:true}` y `/api/meta` sin firma → 401 (OMITIDO si F3 no está).
+## Operating notes
 
-## Pendientes
+- **Hostnames.** The canonical domain is `content-fuel.com`. The older `*.daybydayconsulting.com` hostnames still serve `/api/*` and redirect human traffic to the canonical domain. Hooks must not go through a redirect, because the redirect drops the `X-API-KEY` header.
+- **Schedules.** They live in n8n, not in the Worker: DM queue every 5 minutes, audience read and publisher every 15 minutes, insights every 6 hours, audience every 12 hours, plus a watchdog every 10 minutes and a daily token refresh at 09:00.
+- **Rotating `N8N_KEY`.** Set the new value with `wrangler secret put N8N_KEY` and update every n8n workflow at the same time. The definitions in `n8n/` are versioned with the key redacted.
+- **R2.** `wrangler r2 object get` can report "key does not exist" for freshly written keys. Verify with list or head instead.
 
-- **Nombre del producto:** cambiar `routes[0].pattern` + `PUBLIC_BASE` en
-  `wrangler.toml` y re-desplegar (el DNS del custom domain se crea solo).
-- **Calendario del cliente** (sync Google Calendar) y análisis de competidores: fase 2.
-- R2 activado y verificado end-to-end el 2026-09-25 (drop → R2 → D1 → hook).
-  Nota: `wrangler r2 object get` puede devolver "key does not exist" sobre claves
-  recién escritas aunque existan — verificar con list/head, no con get del CLI.
+## Security, privacy and license
+
+- [SECURITY.md](SECURITY.md): security model, known limitations and how to report a vulnerability.
+- [PRIVACY.md](PRIVACY.md): what this repository contains and how the production service handles personal data.
+- [LICENSE](LICENSE): proprietary license. Access is granted for evaluation only; nothing here is open source.
+- [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md): parts of the DM automation are ported from the MIT-licensed project FewChat and remain under its license.
+
+## Development practice
+
+This codebase is built with AI coding assistants. Every change goes to production through the same gate: the validation script and the test suite pass on the exact snapshot being shipped, the deploy is manual and signed off by the owner, and a smoke test runs afterwards.
+
+A few deliberate trade-offs:
+
+- **One dependency-free Worker** instead of a framework. Cold starts are minimal and there is no supply chain to track, at the cost of a large `worker.js`.
+- **The server owns state.** Pieces move between stages only through explicit transitions in the Worker; metrics and hooks never write state directly.
+- **Deterministic public tools.** The planner and the performance analyzer are pure functions with no network or model calls, so their recommendations can be explained and tested.
+- **Outbound requests go through one allow-listed helper**, which blocks server-side request forgery by construction.
+- **Ports are labeled.** Where logic is ported from FewChat, the comment names the upstream file and lines.

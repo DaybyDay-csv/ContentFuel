@@ -61,8 +61,12 @@
 //                    los DMs solo llegan a cuentas con rol → modo manual interino.
 
 import { head, ico, FAVICON_SVG } from "./brand.js";
+import { encolarSetting, procesarSettingInbox } from "./setting-inbox.js";
+import { settingArbolPorEtapa } from "./setting-presets.js";
+import { launchCampaign, launchResource, launchInteraction } from "./launch-routing.js";
 import { loginPage, appPage, landingPage, privacyPage, termsPage, magnetPage, delegarPage, servicioPage } from "./pages-client.js";
 import { adminLoginPage, adminPage } from "./pages-admin.js";
+import { vslSistema, vslDemo, vslRendimiento, guiaPage, guiaContent, diagnosticoPage, QUIZ_DATA, muestraPage, muestraEntregaPage, muestraNoDisponiblePage, vslLlamada, recursosPage, graciasPage } from "./pages-funnel.js";
 import { OG_PNG_B64 } from "./seo-assets.js";
 import { FAVICON_ICO, FAVICON_16_PNG, FAVICON_32_PNG, APPLE_TOUCH_ICON_PNG, ICON_192_PNG, ICON_512_PNG, MASKABLE_512_PNG, WEBMANIFEST } from "./icons-assets.js";
 
@@ -76,6 +80,12 @@ Disallow: /admin
 Disallow: /login
 Disallow: /api/
 Disallow: /m/
+Disallow: /vsl/
+Disallow: /guia-mes
+Disallow: /diagnostico
+Disallow: /muestra
+Disallow: /gracias/
+Disallow: /recursos
 
 Sitemap: https://content-fuel.com/sitemap.xml
 `;
@@ -185,6 +195,7 @@ const ADMIN_WRITE_MIGUEL = [
   /^\/api\/admin\/links(?:\/|$)/,
   /^\/api\/admin\/magnets(?:\/|$)/,
   /^\/api\/admin\/campanas(?:\/|$)/,
+  /^\/api\/admin\/muestra\/\d+(?:\/(?:generar|enviar))?$/,
   /^\/api\/admin\/avisos\/\d+$/,
 ];
 // Áreas de escritura de Ana (performance y loop de aprendizaje): métricas, informes, bandeja,
@@ -199,6 +210,7 @@ const ADMIN_WRITE_ANA = [
   /^\/api\/admin\/client\/\d+\/forense-cliente\/(?:aprobar|descartar)$/,
   /^\/api\/admin\/client\/\d+\/ponderaciones(?:\/confirmar)?$/,
   /^\/api\/admin\/(?:leads|lead\/\d+(?:\/convert)?)$/,
+  /^\/api\/admin\/muestra\/\d+(?:\/(?:generar|enviar))?$/,
   /^\/api\/admin\/links(?:\/|$)/,
   /^\/api\/admin\/avisos\/\d+$/,
 ];
@@ -364,20 +376,21 @@ const htmlAviso = (msg, ok) => `<meta charset='utf-8'><body style='font-family:H
 async function sendLeadEmail(env, l) {
   if (!env.SEND_EMAIL) return false;
   const fila = (k, v) => `<tr><td style="padding:4px 14px 4px 0;color:#6E6C75;vertical-align:top;">${k}</td><td style="padding:4px 0;">${escHtml(v || "—")}</td></tr>`;
+  const titulo = l.tipo === "guia" ? "Nueva descarga de la guía" : l.tipo === "muestra" ? "Nueva solicitud de muestra de 7 guiones" : "Nueva solicitud de llamada de cualificación";
   const html = `<div style="font-family:Helvetica,Arial,sans-serif;max-width:560px;color:#14131A;">
-    <h2 style="font-weight:600;">Nueva solicitud de llamada de cualificación</h2>
+    <h2 style="font-weight:600;">${titulo}</h2>
     <table style="border-collapse:collapse;font-size:15px;">
       ${fila("Nombre", l.nombre)}${fila("Email", l.email)}${fila("Teléfono", l.telefono)}
       ${fila("Marca / nicho", l.marca)}${fila("Instagram", l.instagram)}${fila("Mensaje", l.mensaje)}
       ${fila("Recibida", l.created_at + " UTC")}
     </table></div>`;
-  const text = `Nueva solicitud de llamada de cualificación\nNombre: ${l.nombre}\nEmail: ${l.email}\nTeléfono: ${l.telefono || "—"}\nMarca/nicho: ${l.marca}\nInstagram: ${l.instagram || "—"}\nMensaje: ${l.mensaje || "—"}\nRecibida: ${l.created_at} UTC`;
+  const text = `${titulo}\nNombre: ${l.nombre}\nEmail: ${l.email}\nTeléfono: ${l.telefono || "—"}\nMarca/nicho: ${l.marca}\nInstagram: ${l.instagram || "—"}\nMensaje: ${l.mensaje || "—"}\nRecibida: ${l.created_at} UTC`;
   try {
     await env.SEND_EMAIL.send({
       to: "contact@content-fuel.com",
       from: { email: "no-reply@content-fuel.com", name: "content.fuel" },
       replyTo: l.email,
-      subject: "Solicitud de llamada — " + l.marca + " (" + l.nombre + ")",
+      subject: (l.tipo === "guia" ? "Guía mensual — " : l.tipo === "muestra" ? "Solicitud de muestra — " : "Solicitud de llamada — ") + l.marca + " (" + l.nombre + ")",
       html, text,
     });
     return true;
@@ -404,6 +417,85 @@ async function enviarEmailLead(env, { to, nombre, magnet, url, marca }) {
     });
     return true;
   } catch (e) { return false; }
+}
+
+// Muestra de 7 guiones: contrato único entre formulario, motor, revisión y entrega.
+const MUESTRA_INPUT_LIMITS = {
+  perfil: 120, oferta: 200, audiencia: 200, objetivo: 30, cta: 200,
+  preguntas: 1000, referentes: 600, grabacion: 600, probado: 600,
+};
+function normalizaMuestraInputs(value) {
+  const src = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  const out = {};
+  for (const [key, max] of Object.entries(MUESTRA_INPUT_LIMITS)) out[key] = String(src[key] ?? "").trim().slice(0, max);
+  return out;
+}
+function normalizaMuestraResultado(value) {
+  let src = value;
+  if (typeof src === "string") src = JSON.parse(src || "{}");
+  if (!src || typeof src !== "object" || Array.isArray(src)) throw new Error("El resultado debe ser un objeto JSON");
+  const txt = (v, max = 4000) => String(v ?? "").trim().slice(0, max);
+  const list = (v, count, max = 500) => Array.isArray(v) ? v.slice(0, count).map((x) => txt(x, max)).filter(Boolean) : [];
+  const pb = src.playbook && typeof src.playbook === "object" && !Array.isArray(src.playbook) ? src.playbook : {};
+  const guiones = Array.isArray(src.guiones) ? src.guiones.slice(0, 7).filter((g) => g && typeof g === "object" && !Array.isArray(g)).map((g) => ({
+    fase: txt(g.fase, 40), titulo: txt(g.titulo, 200), hook: txt(g.hook, 800),
+    promesa: txt(g.promesa, 800), desarrollo: txt(g.desarrollo, 2500), payoff: txt(g.payoff, 800), cta: txt(g.cta, 400),
+  })) : [];
+  return {
+    playbook: { temas: list(pb.temas, 5), hooks: list(pb.hooks, 5), ctas: list(pb.ctas, 3), hueco: txt(pb.hueco, 1200) },
+    guiones,
+    diferente: txt(src.diferente, 4000),
+    faltan: txt(src.faltan, 4000),
+  };
+}
+function muestraResultadoListo(value) {
+  try {
+    const r = normalizaMuestraResultado(value);
+    return r.playbook.temas.length === 5 && r.playbook.hooks.length === 5 && r.playbook.ctas.length === 3 && !!r.playbook.hueco &&
+      r.guiones.length === 7 && r.guiones.every((g) => g.fase && g.titulo && g.hook && g.promesa && g.desarrollo && g.payoff && g.cta) &&
+      !!r.diferente && !!r.faltan;
+  } catch (_) {
+    return false;
+  }
+}
+function adminMuestra(m) {
+  if (!m) return m;
+  let resultado = {};
+  try { resultado = normalizaMuestraResultado(m.resultado || "{}"); } catch (_) {}
+  return { ...m, inputs: normalizaMuestraInputs(jsonObj(m.inputs)), resultado };
+}
+function muestraPrompts(m) {
+  const datos = { nombre: m.nombre, marca: m.marca, inputs: normalizaMuestraInputs(jsonObj(m.inputs)) };
+  return {
+    system: [
+      "Eres el estratega de contenido de content.fuel. Preparas un borrador que una persona revisará antes de entregarlo.",
+      "Escribe en español de tú, con claridad y sin jerga de agencia. No inventes métricas, clientes, resultados ni datos del prospecto.",
+      "Usa únicamente la información aportada. Si falta un dato, indícalo en 'faltan'; no lo rellenes por intuición.",
+      "Cada guion debe tener una función concreta y un solo CTA. Reparte las fases entre educar, conectar y convertir.",
+      "Devuelve SOLO JSON válido con esta forma exacta:",
+      '{"playbook":{"temas":["5 temas"],"hooks":["5 hooks"],"ctas":["3 CTAs"],"hueco":"texto"},"guiones":[{"fase":"educar|conectar|convertir","titulo":"...","hook":"...","promesa":"...","desarrollo":"...","payoff":"...","cta":"..."}],"diferente":"texto","faltan":"texto"}',
+      "Debe haber exactamente 5 temas, 5 hooks, 3 CTAs y 7 guiones.",
+    ].join("\n"),
+    user: "Prepara la muestra de playbook + 7 guiones con estos datos. No consultes ni simules scraping externo:\n" + JSON.stringify(datos, null, 2),
+  };
+}
+async function enviarEmailMuestra(env, { to, nombre, url }) {
+  if (!env.SEND_EMAIL || !to) return false;
+  try {
+    await env.SEND_EMAIL.send({
+      to,
+      from: { email: "no-reply@content-fuel.com", name: "content.fuel" },
+      replyTo: "contact@content-fuel.com",
+      subject: "Tu muestra: playbook + 7 guiones",
+      html: `<div style="font-family:Helvetica,Arial,sans-serif;max-width:560px;color:#14131A;">
+        <p>Hola ${escHtml(nombre)},</p><p>Tu muestra ya está revisada. Incluye el playbook inicial, 7 guiones y qué haríamos distinto si fueras cliente.</p>
+        <p><a href="${url}" style="display:inline-block;padding:10px 18px;background:#413326;color:#F8F4E9;border-radius:8px;text-decoration:none;">Ver mi muestra</a></p>
+        <p style="color:#6E6C75;font-size:13px;">Si el botón no funciona, copia este enlace: ${url}</p>
+        <p>content.fuel</p></div>`,
+      text: `Hola ${nombre}: tu muestra de playbook + 7 guiones ya está revisada. Puedes verla aquí: ${url}`,
+    });
+    return true;
+  } catch (e) { console.error("SEND_EMAIL muestra error:", (e && e.message) || e); return false; }
 }
 
 async function upsertCal(db, env, clientId, provider, email, refreshToken) {
@@ -1127,6 +1219,11 @@ async function intentarPrivateReply(db, env, interaccionId, modo = "entrega", vi
      WHERE i.id = ?`
   ).bind(interaccionId).first();
   if (!i) return { error: "Interacción no encontrada", status: 404 };
+  if (await launchCampaign(db,i.campana_id)) {
+    const launch = await launchResource(db,i.client_id,i.campana_id,i.media_ref);
+    if (!launch) return { error:"El vídeo de origen no está vinculado a su recurso", status:409 };
+    i.link_slug = launch.link_slug;
+  }
   if (modo === "apertura") {
     if (i.apertura_enviada) return { ok: true, ya_enviada: true };
     if (!textoApertura(i)) return { error: "La campaña no tiene caja de apertura", status: 400 };
@@ -1290,6 +1387,8 @@ async function procesarCampañas(db, env, clientId, comentarios) {
   if (!Array.isArray(comentarios) || !comentarios.length) return { nuevas: 0, caducados: 0 };
   const { results: camps } = await db.prepare("SELECT * FROM campanas WHERE client_id = ? AND estado = 'activa' ORDER BY id").bind(clientId).all();
   if (!camps || !camps.length) return { nuevas: 0, caducados: 0 };
+  const scoped = new Set();
+  for (const camp of camps) if (await launchCampaign(db,camp.id)) scoped.add(camp.id);
   const limiteTs = new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 19).replace("T", " ");
   let nuevas = 0, caducados = 0;
   for (const com of comentarios) {
@@ -1303,12 +1402,16 @@ async function procesarCampañas(db, env, clientId, comentarios) {
       if (!kw || kw.length < 3) continue; // kw muy corta = falsos positivos («el», «de»)
       const re = new RegExp("(^|[^a-z0-9áéíóúüñ])" + kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "($|[^a-z0-9áéíóúüñ])");
       if (!re.test(texto)) continue;
+      const launch = scoped.has(camp.id) ? await launchResource(db,clientId,camp.id,com.media_ref) : null;
+      // Las palabras del lanzamiento solo disparan en sus reels vinculados. Nunca enviar otro recurso.
+      if (scoped.has(camp.id) && !launch) continue;
       // un DM por persona y campaña (port comments.ts:163-171): si ya tiene una fila viva, no insistir
       const autor = String(com.autor || "").slice(0, 120);
       if (autor) {
         const dup = await db.prepare(
-          "SELECT 1 FROM campana_interacciones WHERE campana_id = ? AND ig_username = ? AND estado IN ('pendiente','encolada','enviada','manual') LIMIT 1"
-        ).bind(camp.id, autor).first();
+          "SELECT 1 FROM campana_interacciones WHERE campana_id = ? AND ig_username = ? AND estado IN ('pendiente','encolada','enviada','manual')" +
+          (launch ? " AND media_ref=?" : "") + " LIMIT 1"
+        ).bind(...(launch ? [camp.id, autor, String(com.media_ref)] : [camp.id, autor])).first();
         if (dup) break;
       }
       const due = followupDue(camp);
@@ -1352,6 +1455,8 @@ async function drainColaDM(db, env, clientId) {
     `SELECT id FROM campana_interacciones
      WHERE client_id = ? AND estado = 'encolada' AND intentos < 12
        AND (prox_intento = '' OR prox_intento <= datetime('now'))
+       AND EXISTS (SELECT 1 FROM campanas c WHERE c.id=campana_interacciones.campana_id
+                   AND c.estado='activa' AND c.autoenvio=1)
      ORDER BY id LIMIT ?`
   ).bind(clientId, room).all();
   let enviadas = 0;
@@ -1373,10 +1478,12 @@ async function drainColaDM(db, env, clientId) {
 // entrada del lead sea de hace ≤24 h (un follow-up fuera de ventana lo rechaza Meta). Sale por
 // IGSID (enviarDMig de C1.2), no gasta private reply.
 async function procesarFollowups(db, env, clientId) {
+  const on = await db.prepare("SELECT value FROM app_config WHERE key='dm_enabled'").first();
+  if (on?.value !== "1") return 0;
   const { results } = await db.prepare(
     `SELECT i.id, i.igsid, i.campana_id, c.mensajes, c.link_id
      FROM campana_interacciones i JOIN campanas c ON c.id = i.campana_id
-     WHERE i.client_id = ? AND i.followup_estado = 'pendiente' AND i.followup_due != ''
+     WHERE i.client_id = ? AND c.estado='activa' AND c.autoenvio=1 AND i.followup_estado = 'pendiente' AND i.followup_due != ''
        AND i.followup_due <= datetime('now') AND i.igsid != ''
        AND (NULLIF(i.apertura_respondida,'') IS NOT NULL
             OR EXISTS (SELECT 1 FROM dm_mensajes m WHERE m.interaccion_id = i.id AND m.direccion = 'in'))
@@ -1530,10 +1637,11 @@ function settingPrecioOk(txt, preciosStr) {
 }
 const normalizaCifra = (c) => String(c).replace(/\./g, "").replace(",", ".").replace(/ €|€| euros?/g, "").trim();
 // llamada al LLM (DeepSeek, JSON mode). Devuelve {data} o {error}; nunca lanza.
-async function settingLLM(env, system, user) {
+// El agente de setting usa los defaults; la muestra necesita más tokens y tiempo.
+async function settingLLM(env, system, user, opts = {}) {
   if (!env.LLM_API_KEY) return { error: "LLM_API_KEY no configurada en el worker" };
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 20000);
+  const timer = setTimeout(() => ctrl.abort(), Number(opts.timeoutMs) || 20000);
   try {
     const r = await sfFetch("https://api.deepseek.com/chat/completions", {
       method: "POST",
@@ -1543,7 +1651,7 @@ async function settingLLM(env, system, user) {
         messages: [{ role: "system", content: system }, { role: "user", content: user }],
         response_format: { type: "json_object" },
         temperature: 0.4,
-        max_tokens: 900,
+        max_tokens: Number(opts.maxTokens) || 900,
       }),
       signal: ctrl.signal,
     }).then((x) => x.json().catch(() => null)).catch(() => null);
@@ -1624,7 +1732,9 @@ async function settingVarsDe(db, env, flujo, interaccionId) {
   const cfg = await configGetAll(db, "setting_");
   if (cfg.setting_calendario) vars.calendario = String(cfg.setting_calendario).trim();
   if (!flujo || !flujo.campana_id) return vars;
-  const cp = await db.prepare("SELECT link_id, magnet_id FROM campanas WHERE id = ?").bind(flujo.campana_id).first();
+  const launch = interaccionId && await launchCampaign(db,flujo.campana_id)
+    ? await launchInteraction(db,interaccionId) : null;
+  const cp = launch || await db.prepare("SELECT link_id, magnet_id FROM campanas WHERE id = ?").bind(flujo.campana_id).first();
   if (cp && cp.link_id) {
     const l = await db.prepare("SELECT slug FROM links WHERE id = ?").bind(cp.link_id).first();
     if (l) vars.enlace = env.PUBLIC_BASE + "/l/" + l.slug + (interaccionId ? "?d=" + interaccionId : "");
@@ -1683,7 +1793,10 @@ async function settingReply(env, flujo, nodoId, historial, entrada, datos, vars,
   const dudoso = confianza < 0.55 || saltoInvalido;
   if (invalido || dudoso) {
     // el fallback inyecta el enlace real si el flujo lo tiene (setting-11): no se borra el [ENLACE]
-    const guia = String(nodo.guia || "").replace(/[«»]/g, "").replace(/\[ENLACE[^\]]*\]/gi, enlace || "").trim();
+    const guia = String(nodo.guia || "").replace(/[«»]/g, "")
+      .replace(/\[ENLACE CALENDARIO\]/gi, calendario || "el enlace del calendario")
+      .replace(/\[ENLACE\]/gi, enlace || "el enlace")
+      .replace(/\s*\[ENLACE[^\]]*\]\s*/gi, " ").trim();
     if (invalido && !guia && siguiente !== SETTING_DERIVAR) {
       return { reply: "Esto lo ve mejor una persona del equipo. ¿Te escribe Ana y lo habláis?", nodo: SETTING_DERIVAR, datos: datosOut, confianza, fallback: true };
     }
@@ -2541,6 +2654,14 @@ async function handle(req, env, ctx) {
          WHERE i.id = ? AND c.client_id = ? AND c.magnet_id = ?`
       ).bind(del, m.client_id, m.id).first();
       if (it) { campanaId = it.campana_id; interaccionId = it.id; }
+      // El recurso específico de un reel puede ser distinto al magnet por defecto de su keyword.
+      const launch = await launchInteraction(db,del);
+      if (launch && launch.magnet_id === m.id) {
+        const original = await db.prepare("SELECT campana_id FROM campana_interacciones WHERE id=? AND client_id=?").bind(del,m.client_id).first();
+        if (original) { campanaId=original.campana_id; interaccionId=del; }
+      } else if (it && launch && launch.magnet_id !== m.id) {
+        campanaId=null; interaccionId=null;
+      }
     }
     if (!campanaId && utmCampaign) {
       const kwNorm = normKw(utmCampaign).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
@@ -2607,6 +2728,109 @@ async function handle(req, env, ctx) {
       "content-type": MAG_CT[ext] || "application/octet-stream",
       "content-disposition": 'attachment; filename="' + (m.filename || "recurso").replace(/["\\]/g, "") + '"',
     } });
+  }
+
+  // ---------- captación propia: quiz / muestra ----------
+  if (method === "POST" && pathname === "/api/public/quiz") {
+    const b = await req.json().catch(() => ({}));
+    if (b.web) return j({ ok: true });
+    const ipHash = await sha256hex((req.headers.get("cf-connecting-ip") || "") + (req.headers.get("user-agent") || ""));
+    const recientes = await db.prepare("SELECT COUNT(*) AS n FROM quiz_sesiones WHERE ip_hash = ? AND created_at > datetime('now', '-1 hour')").bind(ipHash).first();
+    if ((recientes?.n || 0) >= 30) return err("Demasiadas solicitudes desde esta conexión — prueba más tarde", 429);
+    const rawAnswers = b.answers && typeof b.answers === "object" && !Array.isArray(b.answers) ? b.answers : {};
+    const answers = {};
+    const scores = {};
+    for (const group of QUIZ_DATA) {
+      const source = rawAnswers[group.id];
+      if (!Array.isArray(source) || source.length !== group.questions.length) return err("Completa las 14 preguntas antes de enviar el diagnóstico");
+      const values = source.map(Number);
+      if (values.some((v) => !Number.isInteger(v) || v < 0 || v > 2)) return err("Hay respuestas no válidas en el diagnóstico");
+      answers[group.id] = values;
+      scores[group.id] = values.reduce((sum, v) => sum + v, 0);
+    }
+    const debil = Object.keys(scores).reduce((a, b) => scores[b] <= scores[a] ? b : a, Object.keys(scores)[0]);
+    const email = String(b.email || "").trim().toLowerCase().slice(0, 160);
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return err("Email no válido");
+    const token = randSlug();
+    await db.prepare(
+      `INSERT INTO quiz_sesiones (token, answers, scores, debil, email, utm_source, utm_medium, utm_campaign, utm_content, ip_hash)
+       VALUES (?,?,?,?,?,?,?,?,?,?)`
+    ).bind(token, JSON.stringify(answers), JSON.stringify(scores), debil, email,
+      String(b.utm_source || "").slice(0, 60), String(b.utm_medium || "").slice(0, 60),
+      String(b.utm_campaign || "").slice(0, 60), String(b.utm_content || "").slice(0, 60), ipHash).run();
+    return j({ ok: true, token });
+  }
+
+  if (method === "POST" && pathname === "/api/public/muestra") {
+    const b = await req.json().catch(() => ({}));
+    if (b.web) return j({ ok: true });
+    const ipHash = await sha256hex((req.headers.get("cf-connecting-ip") || "") + (req.headers.get("user-agent") || ""));
+    const recientes = await db.prepare("SELECT COUNT(*) AS n FROM muestras WHERE ip_hash = ? AND created_at > datetime('now', '-1 hour')").bind(ipHash).first();
+    if ((recientes?.n || 0) >= 5) return err("Demasiadas solicitudes desde esta conexión — prueba más tarde", 429);
+    const nombre = String(b.nombre || "").trim();
+    const email = String(b.email || "").trim().toLowerCase();
+    const marca = String(b.marca || "").trim();
+    const inputs = normalizaMuestraInputs(b.inputs);
+    if (nombre.length < 2 || nombre.length > 80 || marca.length < 2 || marca.length > 120) return err("Nombre y nicho son obligatorios");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 160) return err("Email no válido");
+    if (!inputs.perfil || !inputs.oferta || !inputs.audiencia || !inputs.cta) return err("Completa perfil, oferta, audiencia y CTA");
+    if (!["visibilidad", "contacto", "llamada", "venta"].includes(inputs.objetivo)) return err("Elige un objetivo válido");
+    const ya = await db.prepare("SELECT id FROM muestras WHERE lower(email) = lower(?)").bind(email).first();
+    if (ya) return j({ ok: true, dedupe: true });
+    const token = randHex(12);
+    const utms = [b.utm_source, b.utm_medium, b.utm_campaign, b.utm_content].map(x => String(x || "").trim().slice(0, 60));
+    await db.prepare(
+      `INSERT INTO muestras (token, email, nombre, marca, inputs, ip_hash, utm_source, utm_medium, utm_campaign, utm_content)
+       VALUES (?,?,?,?,?,?,?,?,?,?)`
+    ).bind(token, email, nombre, marca, JSON.stringify(inputs), ipHash, ...utms).run();
+    if (!await db.prepare("SELECT 1 FROM leads WHERE lower(email) = lower(?)").bind(email).first()) {
+      await db.prepare("INSERT INTO leads (nombre, email, marca, mensaje, status, origen, utm_source, utm_medium, utm_campaign, utm_content) VALUES (?,?,?,?,'recibida','muestra',?,?,?,?)")
+        .bind(nombre, email, marca, "Muestra de playbook + 7 guiones · " + inputs.objetivo, ...utms).run();
+    }
+    ctx.waitUntil(sendLeadEmail(env, { tipo: "muestra", nombre, email, marca, mensaje: "Solicitud de muestra 7 guiones · " + inputs.objetivo, created_at: new Date().toISOString().slice(0, 16).replace("T", " ") }));
+    return j({ ok: true, token });
+  }
+
+  // ---------- landings de campaña (VSL / guía / quiz / muestra / llamada) ----------
+  if (method === "GET" && pathname === "/vsl/sistema") {
+    return new Response(vslSistema(), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+  }
+  if (method === "GET" && pathname === "/vsl/demo") {
+    return new Response(vslDemo(), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+  }
+  if (method === "GET" && pathname === "/vsl/rendimiento") {
+    return new Response(vslRendimiento(), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+  }
+  if (method === "GET" && pathname === "/guia-mes") {
+    return new Response(guiaPage(), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+  }
+  if (method === "GET" && pathname === "/diagnostico") {
+    return new Response(diagnosticoPage(), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+  }
+  if (method === "GET" && pathname === "/muestra") {
+    return new Response(muestraPage(), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+  }
+  const mMuestraPublica = method === "GET" && pathname.match(/^\/muestra\/([A-Za-z0-9]{7,64})$/);
+  if (mMuestraPublica) {
+    const m = await db.prepare("SELECT token, nombre, marca, estado, resultado FROM muestras WHERE token = ?").bind(mMuestraPublica[1]).first();
+    const disponible = m && ["lista_para_enviar", "enviada"].includes(m.estado) && muestraResultadoListo(m.resultado || "{}");
+    const html = disponible ? muestraEntregaPage(m) : muestraNoDisponiblePage();
+    return new Response(html, { status: disponible ? 200 : 404, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+  }
+  if (method === "GET" && pathname === "/vsl/llamada") {
+    const cfg = await configGetAll(db, "setting_");
+    return new Response(vslLlamada(String(cfg.setting_calendario || "")), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+  }
+  if (method === "GET" && pathname === "/recursos") {
+    return new Response(recursosPage(), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+  }
+  if (method === "GET" && pathname.startsWith("/gracias/")) {
+    const tipo = pathname.split("/")[2];
+    if (!["sistema", "demo", "rendimiento", "guia", "quiz", "muestra", "llamada"].includes(tipo)) return err("No encontrado", 404);
+    const track = await configGetAll(db, "track_");
+    const setting = await configGetAll(db, "setting_");
+    const guiaHtml = tipo === "guia" ? guiaContent() : "";
+    return new Response(graciasPage({ tipo, pixelId: track.track_pixel_id || "", ga4Id: track.track_ga4_id || "", appointmentUrl: String(setting.setting_calendario || ""), guiaHtml }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
   }
 
   // ---------- páginas ----------
@@ -2726,7 +2950,7 @@ async function handle(req, env, ctx) {
         const igsid = String((ev.sender && ev.sender.id) || "");
         if (!igsid || igsid === String(entry.id)) continue; // eco/mensaje propio: no es respuesta del lead
         const inter = await db.prepare(
-          "SELECT id, client_id FROM campana_interacciones WHERE client_id = ? AND igsid = ? ORDER BY id DESC LIMIT 1"
+          "SELECT id, client_id, campana_id FROM campana_interacciones WHERE client_id = ? AND igsid = ? ORDER BY id DESC LIMIT 1"
         ).bind(cuenta.client_id, igsid).first();
         if (!inter) continue; // respuesta de alguien sin interacción viva: no hay hilo donde colgarla
         await db.prepare(
@@ -2735,7 +2959,8 @@ async function handle(req, env, ctx) {
         await db.prepare(
           "UPDATE campana_interacciones SET apertura_respondida = COALESCE(NULLIF(apertura_respondida,''), datetime('now')) WHERE id = ?"
         ).bind(inter.id).run();
-        await db.prepare(
+        const setting = await encolarSetting(db, inter, mid, texto);
+        if (!setting) await db.prepare(
           "UPDATE campana_interacciones SET estado = 'encolada', prox_intento = datetime('now') WHERE id = ? AND apertura_enviada = 1 AND estado = 'pendiente'"
         ).bind(inter.id).run();
       }
@@ -2806,6 +3031,8 @@ async function handle(req, env, ctx) {
     const v = (x) => String(x ?? "").trim();
     const nombre = v(b.nombre), email = v(b.email), marca = v(b.marca);
     const telefono = v(b.telefono).slice(0, 40), instagram = v(b.instagram).slice(0, 60), mensaje = v(b.mensaje).slice(0, 1000);
+    const origen = v(b.origen).slice(0, 40);
+    const utms = [b.utm_source, b.utm_medium, b.utm_campaign, b.utm_content].map(x => v(x).slice(0, 60));
     if (nombre.length < 2 || nombre.length > 80 || marca.length < 2 || marca.length > 120) return err("Nombre y marca son obligatorios");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 120) return err("Email no válido");
     // rate limit: máximo 5 solicitudes por IP en la última hora
@@ -2813,9 +3040,9 @@ async function handle(req, env, ctx) {
     const recientes = await db.prepare("SELECT COUNT(*) AS n FROM leads WHERE ip_hash = ? AND created_at > datetime('now', '-1 hour')").bind(ipHash).first();
     if ((recientes?.n || 0) >= 5) return err("Demasiadas solicitudes desde esta conexión — prueba más tarde", 429);
     const r = await db.prepare(
-      `INSERT INTO leads (nombre, email, telefono, marca, instagram, mensaje, ip_hash, status) VALUES (?,?,?,?,?,?,?, 'recibida')`
-    ).bind(nombre, email, telefono, marca, instagram, mensaje, ipHash).run();
-    const sent = await sendLeadEmail(env, { nombre, email, telefono, marca, instagram, mensaje, created_at: new Date().toISOString().slice(0, 16).replace("T", " ") });
+      `INSERT INTO leads (nombre, email, telefono, marca, instagram, mensaje, ip_hash, status, origen, utm_source, utm_medium, utm_campaign, utm_content) VALUES (?,?,?,?,?,?,?, 'recibida', ?,?,?,?,?)`
+    ).bind(nombre, email, telefono, marca, instagram, mensaje, ipHash, origen, ...utms).run();
+    const sent = await sendLeadEmail(env, { tipo: origen, nombre, email, telefono, marca, instagram, mensaje, created_at: new Date().toISOString().slice(0, 16).replace("T", " ") });
     if (sent && r.meta?.last_row_id) await db.prepare("UPDATE leads SET email_sent = 1 WHERE id = ?").bind(r.meta.last_row_id).run();
     return j({ ok: true });
   }
@@ -3051,6 +3278,14 @@ async function handle(req, env, ctx) {
   // arreglo directo de infra-04/seguridad-02 — hoy /api/hooks/audiencia-cola entrega el token descifrado).
   if (method === "POST" && pathname === "/api/hooks/dm-run") {
     if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
+    const setting = await procesarSettingInbox(db, env, {
+      vars: settingVarsDe, reply: settingReply,
+      send: async (db, env, clientId, igsid, texto) => {
+        const sa = await db.prepare("SELECT token_enc, ig_user_id FROM social_accounts WHERE client_id=? AND platform='instagram' AND status='activa'").bind(clientId).first();
+        if (!sa?.ig_user_id) return { ok: false, error: "Instagram no conectado" };
+        return enviarDMig(env, await decryptToken(env, sa.token_enc), sa.ig_user_id, igsid, texto);
+      }
+    });
     const { results: clientes } = await db.prepare(
       `SELECT DISTINCT i.client_id FROM campana_interacciones i
        JOIN social_accounts s ON s.client_id = i.client_id AND s.platform = 'instagram' AND s.status = 'activa'
@@ -3064,7 +3299,7 @@ async function handle(req, env, ctx) {
     }
     const pend = await db.prepare("SELECT COUNT(*) AS n FROM campana_interacciones WHERE estado = 'encolada'").first();
     const fallidas = await db.prepare("SELECT COUNT(*) AS n FROM campana_interacciones WHERE estado = 'error'").first();
-    return j({ ok: true, resumen, pendientes: pend?.n || 0, fallidas: fallidas?.n || 0 });
+    return j({ ok: true, resumen, setting, pendientes: pend?.n || 0, fallidas: fallidas?.n || 0 });
   }
   if (method === "POST" && pathname === "/api/hooks/metrics") {
     if (req.headers.get("x-api-key") !== env.N8N_KEY) return err("No autorizado", 401);
@@ -4189,6 +4424,84 @@ async function handle(req, env, ctx) {
       ).all();
       const { results: leads } = await db.prepare("SELECT * FROM leads ORDER BY id DESC LIMIT 20").all();
       return j({ reports: results || [], votos: votos || [], leads: leads || [] });
+    }
+
+    // ---------- lead magnets propios (quiz / muestra) ----------
+    if (method === "GET" && pathname === "/api/admin/funnel") {
+      const { results: quiz } = await db.prepare(
+        `SELECT id, token, debil, email, utm_campaign, created_at FROM quiz_sesiones ORDER BY id DESC LIMIT 25`
+      ).all();
+      const { results: muestras } = await db.prepare(
+        `SELECT id, token, nombre, email, marca, estado, email_enviado, entregado_manual, created_at FROM muestras ORDER BY id DESC LIMIT 25`
+      ).all();
+      return j({ quiz: quiz || [], muestras: muestras || [] });
+    }
+    const mMuestraGenerar = pathname.match(/^\/api\/admin\/muestra\/(\d+)\/generar$/);
+    if (mMuestraGenerar && method === "POST") {
+      const m = await db.prepare("SELECT * FROM muestras WHERE id = ?").bind(Number(mMuestraGenerar[1])).first();
+      if (!m) return err("Muestra no encontrada", 404);
+      const prompts = muestraPrompts(m);
+      const generated = await settingLLM(env, prompts.system, prompts.user, { maxTokens: 5000, timeoutMs: 60000 });
+      if (generated.error) return err("El motor no pudo generar el borrador: " + generated.error, 502);
+      let resultado;
+      try { resultado = normalizaMuestraResultado(generated.data); } catch (e) { return err("El motor devolvió un JSON que no encaja con la muestra", 502); }
+      await db.prepare("UPDATE muestras SET resultado = ?, estado = 'en_revision', revisor = ?, updated_at = datetime('now') WHERE id = ?")
+        .bind(JSON.stringify(resultado), perfilAdmin(s), m.id).run();
+      const actualizada = await db.prepare("SELECT * FROM muestras WHERE id = ?").bind(m.id).first();
+      return j({ ok: true, incompleta: !muestraResultadoListo(resultado), muestra: adminMuestra(actualizada) });
+    }
+    const mMuestraEnviar = pathname.match(/^\/api\/admin\/muestra\/(\d+)\/enviar$/);
+    if (mMuestraEnviar && method === "POST") {
+      const m = await db.prepare("SELECT * FROM muestras WHERE id = ?").bind(Number(mMuestraEnviar[1])).first();
+      if (!m) return err("Muestra no encontrada", 404);
+      if (!["lista_para_enviar", "enviada"].includes(m.estado) || !muestraResultadoListo(m.resultado || "{}")) return err("Primero marca una muestra completa como lista para enviar", 409);
+      if (m.email_enviado) return j({ ok: true, dedupe: true, muestra: adminMuestra(m) });
+      const base = String(env.PUBLIC_BASE || new URL(req.url).origin).replace(/\/+$/, "");
+      const url = base + "/muestra/" + m.token;
+      const sent = await enviarEmailMuestra(env, { to: m.email, nombre: m.nombre, url });
+      if (!sent) return err("El email no está operativo. Copia el enlace y usa la entrega manual.", 502);
+      await db.prepare("UPDATE muestras SET email_enviado = 1, estado = 'enviada', revisor = ?, updated_at = datetime('now') WHERE id = ?").bind(perfilAdmin(s), m.id).run();
+      const actualizada = await db.prepare("SELECT * FROM muestras WHERE id = ?").bind(m.id).first();
+      return j({ ok: true, url, muestra: adminMuestra(actualizada) });
+    }
+    const mMuestra = pathname.match(/^\/api\/admin\/muestra\/(\d+)$/);
+    if (mMuestra && method === "GET") {
+      const m = await db.prepare("SELECT * FROM muestras WHERE id = ?").bind(Number(mMuestra[1])).first();
+      if (!m) return err("Muestra no encontrada", 404);
+      return j({ muestra: adminMuestra(m) });
+    }
+    if (mMuestra && method === "PATCH") {
+      const b = await req.json().catch(() => ({}));
+      const actual = await db.prepare("SELECT * FROM muestras WHERE id = ?").bind(Number(mMuestra[1])).first();
+      if (!actual) return err("Muestra no encontrada", 404);
+      const ESTADOS = ["recibida", "en_revision", "lista_para_enviar", "enviada", "error"];
+      const sets = [];
+      const vals = [];
+      let resultado = null;
+      if ("resultado" in b) {
+        try { resultado = normalizaMuestraResultado(b.resultado); } catch (e) { return err(e.message || "Resultado JSON no válido"); }
+        sets.push("resultado = ?");
+        vals.push(JSON.stringify(resultado));
+      }
+      if ("estado" in b) {
+        if (!ESTADOS.includes(b.estado)) return err("estado no válido");
+        if (["lista_para_enviar", "enviada"].includes(b.estado)) {
+          const candidato = resultado || actual.resultado || "{}";
+          if (!muestraResultadoListo(candidato)) return err("La muestra necesita 5 temas, 5 hooks, 3 CTAs, el hueco, 7 guiones completos y los dos cierres");
+        }
+        sets.push("estado = ?");
+        vals.push(b.estado);
+      }
+      if ("email_enviado" in b) { sets.push("email_enviado = ?"); vals.push(b.email_enviado ? 1 : 0); }
+      if ("entregado_manual" in b) { sets.push("entregado_manual = ?"); vals.push(b.entregado_manual ? 1 : 0); }
+      if ("notas" in b) { sets.push("notas = ?"); vals.push(String(b.notas ?? "").slice(0, 10000)); }
+      if (!sets.length) return err("Nada que actualizar");
+      sets.push("revisor = ?");
+      vals.push(perfilAdmin(s));
+      sets.push("updated_at = datetime('now')");
+      await db.prepare(`UPDATE muestras SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, actual.id).run();
+      const m = await db.prepare("SELECT * FROM muestras WHERE id = ?").bind(actual.id).first();
+      return j({ ok: true, muestra: adminMuestra(m) });
     }
     // alta manual de solicitud (Ana pasa un contacto por teléfono/WhatsApp)
     if (method === "POST" && pathname === "/api/admin/leads") {
@@ -5451,6 +5764,23 @@ async function handle(req, env, ctx) {
       }
       return j({ ok: true, campanas: (results || []).length, colisiones });
     }
+    // Calendario de lanzamiento: una fila por archivo y hora, no una pieza de grabación por día.
+    if (method === "GET" && pathname === "/api/admin/contentfuel-launch") {
+      const {results} = await db.prepare(
+        `SELECT q.*,m.nombre AS magnet_nombre,m.url_externa AS landing,l.slug AS link_slug,
+                f.nombre AS flujo_nombre,f.estado AS flujo_estado,c.estado AS campana_estado,
+                sa.status AS instagram_estado
+         FROM contentfuel_launch q
+         LEFT JOIN magnets m ON m.id=q.magnet_id
+         LEFT JOIN links l ON l.id=q.link_id
+         LEFT JOIN setting_flujos f ON f.id=q.flujo_id
+         LEFT JOIN campanas c ON c.id=q.campana_id
+         LEFT JOIN social_accounts sa ON sa.client_id=q.client_id AND sa.platform='instagram'
+         ORDER BY q.publish_at`
+      ).all();
+      return j({slots:results||[]});
+    }
+
     // GET /api/admin/campanas — con contadores de embudo: interacciones → entregas → clicks → descargas
     if (method === "GET" && pathname === "/api/admin/campanas") {
       const { results } = await db.prepare(
@@ -5696,7 +6026,12 @@ async function handle(req, env, ctx) {
          LEFT JOIN magnets m ON m.id = cp.magnet_id
          ORDER BY f.id DESC LIMIT 100`
       ).all();
-      return j({ on: cfg.setting_on === "1", calendario: cfg.setting_calendario || "", precios: cfg.setting_precios || SETTING_PRECIOS, flujos: results || [] });
+      const inbox = await db.prepare(
+        `SELECT q.estado,q.error,q.interaccion_id,q.mensaje_id,q.created_at,f.nombre AS flujo
+         FROM setting_inbox q LEFT JOIN setting_flujos f ON f.id=q.flujo_id
+         ORDER BY q.rowid DESC LIMIT 20`
+      ).all();
+      return j({ on: cfg.setting_on === "1", calendario: cfg.setting_calendario || "", precios: cfg.setting_precios || SETTING_PRECIOS, flujos: results || [], inbox: inbox.results || [] });
     }
     if (method === "POST" && pathname === "/api/admin/setting/on") {
       const b = await req.json().catch(() => ({}));
@@ -5719,7 +6054,7 @@ async function handle(req, env, ctx) {
         campanaId = cp.id;
         conMagnet = Boolean(cp.magnet_id);
       }
-      const v = settingValidaArbol(b.arbol || settingSeedArbol(), conMagnet);
+      const v = settingValidaArbol(b.arbol || settingArbolPorEtapa(settingSeedArbol(), String(b.etapa || "")), conMagnet);
       if (v.error) return err(v.error);
       const nombre = String(b.nombre || "").trim().slice(0, 120) || (cli.name + " · setting");
       const r = await db.prepare(

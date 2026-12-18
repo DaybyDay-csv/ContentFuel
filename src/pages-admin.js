@@ -430,14 +430,112 @@ export function adminPage() {
       return d;
     }
     function fb(id, msg, ok) { const el = $(id); if (el) { el.textContent = msg; el.className = 'fb ' + (ok ? 'ok' : 'bad'); } }
+    function muestraDetalleHtml(m) {
+      const inputs = m.inputs || {};
+      const etiquetas = { perfil: 'Perfil público', oferta: 'Oferta', audiencia: 'Audiencia', objetivo: 'Objetivo', cta: 'CTA actual', preguntas: 'Preguntas de la audiencia', referentes: 'Referentes', grabacion: 'Cómo graba', probado: 'Qué ha probado' };
+      const datos = Object.keys(etiquetas).map((k) =>
+        '<div style="margin-bottom:10px;"><b>' + etiquetas[k] + '</b><p style="white-space:pre-wrap;color:var(--gris);">' + esc(inputs[k] || '—') + '</p></div>'
+      ).join('');
+      const lista = ['lista_para_enviar', 'enviada'].includes(m.estado);
+      const url = location.origin + '/muestra/' + m.token;
+      return '<div style="margin-top:18px;padding:18px;border:1px solid var(--linea);border-radius:12px;">' +
+        '<div class="row" style="align-items:flex-start;"><div><h3 style="margin:0 0 4px;">Muestra de ' + esc(m.nombre) + '</h3><p class="hint">' + esc(m.email) + ' · ' + esc(m.marca) + ' · ' + esc(m.estado) + '</p></div><span class="sp"></span><button class="btn sec mini" id="mr_cerrar" type="button">Cerrar</button></div>' +
+        '<div class="row c4" style="margin-top:16px;align-items:flex-start;"><div><h4>Datos del formulario</h4>' + datos + '</div>' +
+        '<div style="grid-column:span 3;"><label for="mr_resultado">Resultado JSON · playbook + 7 guiones</label><textarea id="mr_resultado" class="mono" style="min-height:360px;font-size:12px;white-space:pre;">' + esc(JSON.stringify(m.resultado || {}, null, 2)) + '</textarea>' +
+        '<p class="hint">5 temas · 5 hooks · 3 CTAs · hueco · 7 guiones con fase/título/hook/promesa/desarrollo/payoff/CTA · diferente · faltan.</p></div></div>' +
+        '<div style="margin-top:14px;"><label for="mr_notas">Notas internas</label><textarea id="mr_notas" style="min-height:70px;">' + esc(m.notas || '') + '</textarea></div>' +
+        '<div class="row" style="margin-top:14px;"><button class="btn sec" id="mr_generar" type="button">Generar borrador con el motor</button><button class="btn sec" id="mr_guardar" type="button">Guardar borrador</button><button class="btn" id="mr_lista" type="button">Marcar lista para enviar</button></div>' +
+        '<div class="row" style="margin-top:12px;"><button class="btn sec" id="mr_copiar" type="button"' + (lista ? '' : ' disabled') + '>Copiar enlace</button><button class="btn" id="mr_enviar" type="button"' + (lista && !m.email_enviado ? '' : ' disabled') + '>Enviar por email</button><button class="btn sec" id="mr_manual" type="button">Marcar entrega manual</button>' + (lista ? '<a class="btn sec" href="' + esc(url) + '" target="_blank" rel="noopener">Abrir entrega</a>' : '') + '</div>' +
+        '<p class="hint">Enlace: <span class="mono">' + esc(url) + '</span><br>Email: ' + (m.email_enviado ? 'enviado' : 'no enviado') + ' · Manual: ' + (m.entregado_manual ? 'sí' : 'no') + ' · Revisor: ' + esc(m.revisor || '—') + '</p>' +
+        '<div class="fb" id="mr_fb" aria-live="polite"></div></div>';
+    }
+    function actualizarMuestraLocal(m) {
+      S.muestraDetalle = m;
+      const lista = S.funnel && S.funnel.muestras || [];
+      const pos = lista.findIndex((x) => x.id === m.id);
+      if (pos !== -1) lista[pos] = { ...lista[pos], ...m, inputs: undefined, resultado: undefined };
+      renderFunnel();
+    }
+    async function copiarTexto(texto) {
+      if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(texto);
+      const area = document.createElement('textarea');
+      area.value = texto; area.style.position = 'fixed'; area.style.opacity = '0';
+      document.body.appendChild(area); area.select(); document.execCommand('copy'); area.remove();
+    }
+    function cablearMuestraDetalle() {
+      const m = S.muestraDetalle;
+      if (!m || !$('#mr_resultado')) return;
+      const aviso = (msg, ok) => fb('#mr_fb', msg, !!ok);
+      const payload = () => {
+        let resultado;
+        try { resultado = JSON.parse($('#mr_resultado').value); } catch (_) { throw new Error('El resultado no es JSON válido'); }
+        return { resultado, notas: $('#mr_notas').value };
+      };
+      const guardar = async (extra) => {
+        const body = Object.assign(payload(), extra || {});
+        const r = await api('/api/admin/muestra/' + m.id, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+        actualizarMuestraLocal(r.muestra);
+        fb('#mr_fb', 'Guardado.', true);
+      };
+      $('#mr_cerrar').onclick = () => { S.muestraDetalle = null; renderFunnel(); };
+      $('#mr_guardar').onclick = async () => { try { await guardar(m.estado === 'recibida' ? { estado: 'en_revision' } : {}); } catch (e) { aviso(e.message); } };
+      $('#mr_lista').onclick = async () => { try { await guardar({ estado: 'lista_para_enviar' }); } catch (e) { aviso(e.message); } };
+      $('#mr_generar').onclick = async () => {
+        const b = $('#mr_generar'); b.disabled = true; b.textContent = 'Generando borrador…';
+        try {
+          const r = await api('/api/admin/muestra/' + m.id + '/generar', { method: 'POST' });
+          actualizarMuestraLocal(r.muestra);
+          fb('#mr_fb', r.incompleta ? 'Borrador guardado, pero está incompleto: revísalo antes de marcarlo listo.' : 'Borrador generado. Revísalo antes de marcarlo listo.', true);
+        } catch (e) { b.disabled = false; b.textContent = 'Generar borrador con el motor'; aviso(e.message); }
+      };
+      $('#mr_copiar').onclick = async () => {
+        try { await copiarTexto(location.origin + '/muestra/' + m.token); aviso('Enlace copiado.', true); } catch (e) { aviso('No se pudo copiar el enlace'); }
+      };
+      $('#mr_enviar').onclick = async () => {
+        if (!window.confirm('¿Enviar la muestra revisada a ' + m.email + '?')) return;
+        try {
+          const r = await api('/api/admin/muestra/' + m.id + '/enviar', { method: 'POST' });
+          actualizarMuestraLocal(r.muestra); fb('#mr_fb', 'Muestra enviada por email.', true);
+        } catch (e) { aviso(e.message); }
+      };
+      $('#mr_manual').onclick = async () => { try { await guardar({ estado: 'enviada', entregado_manual: true }); } catch (e) { aviso(e.message); } };
+    }
+    function renderFunnel() {
+      const box = $('#tfunnel');
+      if (!box) return;
+      const d = S.funnel || { quiz: [], muestras: [] };
+      const quizRows = (d.quiz || []).map((q) =>
+        '<tr><td>' + esc(q.created_at) + '</td><td>' + esc(q.debil || '—') + '</td><td>' + esc(q.email || '—') + '</td><td>' + esc(q.utm_campaign || '') + '</td></tr>'
+      ).join('');
+      const muestraRows = (d.muestras || []).map((m) =>
+        '<tr><td>' + esc(m.created_at) + '</td><td>' + esc(m.nombre) + '</td><td>' + esc(m.email) + '</td><td>' + esc(m.estado) + '</td><td>' + (m.email_enviado ? 'sí' : 'no') + '</td><td><button class="btn sec mini" data-mid="' + m.id + '">Revisar</button></td></tr>'
+      ).join('');
+      box.innerHTML =
+        '<div class="fb" id="funnel_fb"></div><h3 style="font-size:14px;margin-top:0;">Quiz de 7 eslabones</h3>' +
+        (quizRows ? '<table><tr><th>Fecha</th><th>Eslabón débil</th><th>Email</th><th>Campaña</th></tr>' + quizRows + '</table>' : '<p style="color:var(--gris);">Sin respuestas aún.</p>') +
+        '<h3 style="font-size:14px;margin-top:20px;">Muestras de 7 guiones</h3>' +
+        (muestraRows ? '<table><tr><th>Fecha</th><th>Nombre</th><th>Email</th><th>Estado</th><th>Email enviado</th><th></th></tr>' + muestraRows + '</table>' : '<p style="color:var(--gris);">Sin muestras aún.</p>') +
+        '<div id="muestraDetalle">' + (S.muestraDetalle ? muestraDetalleHtml(S.muestraDetalle) : '') + '</div>';
+      box.querySelectorAll('[data-mid]').forEach((b) => {
+        b.onclick = async () => {
+          try {
+            const r = await api('/api/admin/muestra/' + Number(b.dataset.mid));
+            S.muestraDetalle = r.muestra; renderFunnel();
+            const detalle = $('#muestraDetalle');
+            if (detalle) detalle.scrollIntoView({ block: 'start' });
+          } catch (e) { fb('#funnel_fb', e.message || 'No se pudo abrir la muestra'); }
+        };
+      });
+      cablearMuestraDetalle();
+    }
 
     // ================= VISTA PANEL =================
     // Perfiles del panel (tour 06-11): todos ven TODOS los apartados; cada uno tiene su zona
     // arriba, su título y sus secciones ordenadas. Pablo = panel completo tal cual.
     const PERFILES = {
-      pablo: { nombre: 'Pablo', rol: 'gestión', titulo: 'Operación diaria', sub: 'clientes · fichas · planes · estados · métricas · drops', zona: 'Accesos rápidos', orden: ['setting', 'mesa', 'camp', 'attr', 'forense', 'stripe'], primarias: 0, secciones: ['buzon', 'leads', 'clientes', 'plan', 'drops'] },
-      ana: { nombre: 'Ana', rol: 'venta', titulo: 'Tu zona, Ana', sub: 'agente de setting para cualificar por DM · campañas con sus aperturas y follow-ups · atribución de qué kw renta', zona: 'Tu zona de venta', orden: ['setting', 'camp', 'forense', 'attr', 'mesa', 'stripe'], primarias: 2, secciones: ['leads', 'buzon', 'clientes', 'plan', 'drops'] },
-      miguel: { nombre: 'Miguel', rol: 'producción', titulo: 'Tu zona, Miguel', sub: 'mesa de guiones para el feedback de edición · fichas y drops para la producción · lead magnets y sus DMs del CTA', zona: 'Tu zona de producción', orden: ['mesa', 'camp', 'attr', 'forense', 'stripe'], primarias: 1, secciones: ['clientes', 'drops', 'buzon', 'leads', 'plan'] },
+      pablo: { nombre: 'Pablo', rol: 'gestión', titulo: 'Operación diaria', sub: 'clientes · fichas · planes · estados · métricas · drops', zona: 'Accesos rápidos', orden: ['setting', 'mesa', 'camp', 'attr', 'forense', 'stripe'], primarias: 0, secciones: ['funnel', 'buzon', 'leads', 'clientes', 'plan', 'drops'] },
+      ana: { nombre: 'Ana', rol: 'venta', titulo: 'Tu zona, Ana', sub: 'agente de setting para cualificar por DM · campañas con sus aperturas y follow-ups · atribución de qué kw renta', zona: 'Tu zona de venta', orden: ['setting', 'camp', 'forense', 'attr', 'mesa', 'stripe'], primarias: 2, secciones: ['funnel', 'leads', 'buzon', 'clientes', 'plan', 'drops'] },
+      miguel: { nombre: 'Miguel', rol: 'producción', titulo: 'Tu zona, Miguel', sub: 'mesa de guiones para el feedback de edición · fichas y drops para la producción · lead magnets y sus DMs del CTA', zona: 'Tu zona de producción', orden: ['mesa', 'camp', 'attr', 'forense', 'stripe'], primarias: 1, secciones: ['clientes', 'funnel', 'drops', 'buzon', 'leads', 'plan'] },
     };
     const NAV_DEFS = {
       setting: ['magnet', 'Agente de setting', 'cualifica por DM con el árbol de Ana'],
@@ -455,6 +553,7 @@ export function adminPage() {
       const d = await api('/api/admin/overview');
       S.clients = d.clients || []; S.drops = d.drops || [];
       try { S.inbox = await api('/api/admin/inbox'); } catch (_) { S.inbox = { reports: [], votos: [] }; }
+      try { S.funnel = await api('/api/admin/funnel'); } catch (_) { S.funnel = { quiz: [], muestras: [] }; }
       renderPanel();
     }
     function renderPanel() {
@@ -466,6 +565,9 @@ export function adminPage() {
       };
       // secciones (variables para poder ordenarlas por perfil; el cableado va por ID y no cambia)
       const SEC = {};
+      SEC.funnel =
+        '<section><h2>Lead magnets propios (VSL / quiz / muestra)</h2>' +
+          '<div id="tfunnel"><p style="color:var(--gris);">Cargando…</p></div></section>';
       SEC.buzon =
         '<section><h2>Buzón de feedback</h2><div id="tbuzon"></div></section>';
       SEC.leads =
@@ -514,6 +616,7 @@ export function adminPage() {
       $('#tdrops').innerHTML = S.drops.length ? '<table><tr><th>Fecha</th><th>Cliente</th><th>Pieza</th><th>Fichero</th><th>Tamaño</th></tr>' +
         S.drops.map((a) => '<tr><td>' + esc(a.uploaded_at) + '</td><td>' + esc(a.client_name) + '</td><td>' + esc(a.day) + ' — ' + esc(a.title) + '</td><td class="mono">' + esc(a.filename) + '</td><td>' + mb(a.size) + '</td></tr>').join('') + '</table>'
         : '<p style="color:var(--gris);">Sin vídeos recibidos aún.</p>';
+      renderFunnel();
       $('#navmesa').onclick = () => abrirMesa();
       $('#navforense').onclick = () => abrirForense();
       $('#navcamp').onclick = () => abrirCampanas();
@@ -3292,7 +3395,7 @@ export function adminPage() {
       S.view = 'setting'; S.cid = null; S.D = null; S.lid = null; S.lead = null;
       S.set = { on: false, calendario: '', precios: '', avisos: [], flujos: [], campanas: [], flujo: null, convs: [], conv: null, mensajes: [], sim: { nodo: 'saludo', hist: [], datos: {} }, arbolEdit: { nodos: [] }, selNodo: '', pan: { x: 20, y: 10, z: 0.85 }, panFlujo: null };
       const d = await api('/api/admin/setting');
-      S.set.on = !!d.on; S.set.calendario = d.calendario || ''; S.set.precios = d.precios || ''; S.set.flujos = d.flujos || [];
+      S.set.on = !!d.on; S.set.calendario = d.calendario || ''; S.set.precios = d.precios || ''; S.set.flujos = d.flujos || []; S.set.inbox = d.inbox || [];
       try { S.set.campanas = (await api('/api/admin/campanas')).campanas || []; } catch (e) { S.set.campanas = []; }
       renderSetting();
     }
@@ -3302,7 +3405,7 @@ export function adminPage() {
       const clientes = (S.clients && S.clients.length) ? S.clients : [];
       let html = '<div class="set-page">' +
         '<div class="set-head"><div><h1>Agente de setting</h1>' +
-        '<p class="set-sub">Copiloto sobre el árbol de Ana: el agente elige la rama y redacta; tú copias y lo mandas desde Instagram. Nada se envía solo.</p></div>' +
+        '<p class="set-sub">El agente sigue el árbol de Ana. En copiloto prepara borradores. En automático envía si la campaña y los interruptores de envío lo permiten.</p></div>' +
         '<div class="set-head-actions"><button class="set-switch" id="set_on" aria-pressed="' + (st.on ? 'true' : 'false') + '">' +
           '<span class="track"><span class="knob"></span></span><span>' + (st.on ? 'Encendido' : 'Apagado') + '</span></button>' +
         '<span class="hint">' + (st.on ? 'genera en conversaciones reales' : 'solo simulador') + '</span></div></div>' +
@@ -3313,6 +3416,10 @@ export function adminPage() {
         '<div class="row c4"><div style="grid-column:span 3;"><textarea id="set_precios" style="min-height:70px;">' + esc(st.precios || '') + '</textarea></div>' +
           '<div><button class="btn sec" id="set_precios_save">Guardar tabla</button><div class="fb" id="set_precios_fb"></div></div></div></section>';
 
+      if (st.inbox && st.inbox.length) {
+        html += '<section><h2>Actividad recibida de Meta</h2><table><tr><th>Flujo</th><th>Interacción</th><th>Estado</th><th>Detalle</th></tr>' +
+          st.inbox.map((q) => '<tr><td>' + esc(q.flujo || '—') + '</td><td>#' + esc(q.interaccion_id) + '</td><td>' + esc(q.estado) + '</td><td>' + esc(q.error || '') + '</td></tr>').join('') + '</table></section>';
+      }
       // --- flujos ---
       html += '<section><h2>Flujos</h2><p class="hint">Un flujo por keyword y recurso. Al abrirlo se edita el árbol y se simula.</p>' +
         (st.flujos.length
@@ -3325,6 +3432,7 @@ export function adminPage() {
             '<div><label>Cliente</label><select id="set_nc_client">' + clientes.map((c) => '<option value="' + c.id + '">' + esc(c.name) + '</option>').join('') + '</select></div>' +
             '<div><label>Campaña (hereda keyword y recurso)</label><select id="set_nc_camp"><option value="">— sin campaña —</option></select></div>' +
             '<div><label>Nombre</label><input id="set_nc_nombre" placeholder="Setting · guía captación"></div>' +
+            '<div><label>Etapa de consciencia</label><select id="set_nc_etapa"><option value="">Árbol general</option><option value="UA">UA · Descubrimiento</option><option value="PA">PA · Problema</option><option value="SA">SA · Solución</option><option value="PrA">PrA · Producto</option><option value="MA">MA · Decisión</option></select></div>' +
             '<div style="align-self:end;"><button class="btn" id="set_nc_crear">Crear flujo</button></div>' +
           '</div><div class="fb" id="set_nc_fb"></div>' +
         '</div></section>';
@@ -3336,7 +3444,7 @@ export function adminPage() {
           '<div class="row c4 mb">' +
             '<div><label>Nombre</label><input id="set_f_nombre" value="' + esc(f.nombre) + '"></div>' +
             '<div><label>Estado</label><select id="set_f_estado">' + ['borrador', 'activo', 'pausado'].map((e) => '<option value="' + e + '"' + (f.estado === e ? ' selected' : '') + '>' + e + '</option>').join('') + '</select></div>' +
-            '<div><label>Modo</label><select id="set_f_modo"><option value="copiloto"' + (f.modo === 'copiloto' ? ' selected' : '') + '>copiloto (manual)</option><option value="auto"' + (f.modo === 'auto' ? ' selected' : '') + '>auto (fase 2)</option></select></div>' +
+            '<div><label>Modo</label><select id="set_f_modo"><option value="copiloto"' + (f.modo === 'copiloto' ? ' selected' : '') + '>copiloto (manual)</option><option value="auto"' + (f.modo === 'auto' ? ' selected' : '') + '>automático</option></select></div>' +
             '<div style="align-self:end;"><span class="hint">' + (st.convs || []).length + ' conversaciones</span></div>' +
           '</div>' +
           '<div class="mb"><label>Tono (manda sobre todo)</label><textarea id="set_f_tono" style="min-height:80px;">' + esc(f.tono || '') + '</textarea></div>' +
@@ -3427,7 +3535,7 @@ export function adminPage() {
       if (crear) crear.onclick = async () => {
         crear.disabled = true;
         try {
-          const r = await api('/api/admin/setting/flujos', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_id: Number($('#set_nc_client').value), campana_id: Number($('#set_nc_camp').value) || null, nombre: $('#set_nc_nombre').value }) });
+          const r = await api('/api/admin/setting/flujos', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_id: Number($('#set_nc_client').value), campana_id: Number($('#set_nc_camp').value) || null, nombre: $('#set_nc_nombre').value, etapa: $('#set_nc_etapa').value }) });
           await abrirSetting(); await abrirFlujo(r.id, r.avisos);
         } catch (e) { crear.disabled = false; fb('#set_nc_fb', e.message, false); }
       };
